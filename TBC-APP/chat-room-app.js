@@ -101,11 +101,14 @@ async function loadWeekEvents() {
     const endStr = dateKey(end);
     const snap = await db.collection('events').get();
     weekEvents = [];
-    snap.forEach(doc => {
-      const d = doc.data() || {};
+    const raw = [];
+    snap.forEach(doc => { raw.push(Object.assign({ id: doc.id }, doc.data() || {})); });
+    // expand recurring series for the 7-day window when the recurrence module is loaded
+    const expanded = window.TBCRecurrence ? window.TBCRecurrence.expandAll(raw, startStr, endStr) : raw;
+    expanded.forEach(d => {
       if (!d.date) return;
-      if (d.date >= startStr && d.date < endStr) {
-        weekEvents.push(Object.assign({ id: doc.id }, d));
+      if (d.date >= startStr && d.date <= endStr) {
+        weekEvents.push(d);
       }
     });
     renderWeekHeader();

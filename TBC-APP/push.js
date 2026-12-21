@@ -169,13 +169,81 @@
     refresh();
   }
 
+
+  /* ---------- event reminder preferences (users/{uid}.reminderPrefs) ---------- */
+  var REMINDER_MINISTRIES = ['Whole Church', 'Music Ministry', 'Sentry', 'Nursery', 'Media'];
+  function renderReminderBox() {
+    var pushBox = document.getElementById('push-settings');
+    if (!pushBox || document.getElementById('reminder-settings') || !auth.currentUser) return;
+    var uid = auth.currentUser.uid;
+    var label = document.createElement('label');
+    label.textContent = 'Event Reminders';
+    var box = document.createElement('div');
+    box.id = 'reminder-settings';
+    box.className = 'push-settings';
+    function check(id, text) {
+      var l = document.createElement('label');
+      l.style.cssText = 'display:flex;align-items:center;gap:8px;margin:4px 0;font-weight:500';
+      var c = document.createElement('input'); c.type = 'checkbox'; c.id = id;
+      var s = document.createElement('span'); s.textContent = text;
+      l.appendChild(c); l.appendChild(s);
+      return l;
+    }
+    box.appendChild(check('rem-enabled', 'Send me event reminders'));
+    box.appendChild(check('rem-all', 'All public events'));
+    var ml = document.createElement('p'); ml.textContent = 'Or choose ministries:'; ml.style.marginTop = '8px';
+    box.appendChild(ml);
+    REMINDER_MINISTRIES.forEach(function (m, i) { box.appendChild(check('rem-min-' + i, m)); });
+    var ol = document.createElement('p'); ol.textContent = 'Remind me:'; ol.style.marginTop = '8px';
+    box.appendChild(ol);
+    box.appendChild(check('rem-off-1440', '1 day before'));
+    box.appendChild(check('rem-off-60', '1 hour before'));
+    var save = document.createElement('button');
+    save.type = 'button'; save.className = 'menu-btn'; save.id = 'rem-save'; save.textContent = 'Save reminder settings';
+    var msg = document.createElement('p'); msg.id = 'rem-msg';
+    box.appendChild(save); box.appendChild(msg);
+    pushBox.parentNode.insertBefore(label, pushBox.nextSibling);
+    pushBox.parentNode.insertBefore(box, label.nextSibling);
+
+    db.collection('users').doc(uid).get().then(function (doc) {
+      var p = ((doc.data() || {}).reminderPrefs) || {};
+      document.getElementById('rem-enabled').checked = !!p.enabled;
+      document.getElementById('rem-all').checked = !!p.allPublic;
+      REMINDER_MINISTRIES.forEach(function (m, i) {
+        document.getElementById('rem-min-' + i).checked = Array.isArray(p.ministries) && p.ministries.indexOf(m) !== -1;
+      });
+      var offs = Array.isArray(p.offsets) ? p.offsets : [1440];
+      document.getElementById('rem-off-1440').checked = offs.indexOf(1440) !== -1;
+      document.getElementById('rem-off-60').checked = offs.indexOf(60) !== -1;
+    }).catch(function () {});
+
+    save.addEventListener('click', function () {
+      var mins = REMINDER_MINISTRIES.filter(function (m, i) { return document.getElementById('rem-min-' + i).checked; });
+      var offs = [];
+      if (document.getElementById('rem-off-1440').checked) offs.push(1440);
+      if (document.getElementById('rem-off-60').checked) offs.push(60);
+      var prefs = {
+        enabled: document.getElementById('rem-enabled').checked,
+        allPublic: document.getElementById('rem-all').checked,
+        ministries: mins,
+        offsets: offs.length ? offs : [1440]
+      };
+      db.collection('users').doc(uid).get().then(function (doc) {
+        var prev = ((doc.data() || {}).reminderPrefs) || {};
+        if (Array.isArray(prev.eventIds)) prefs.eventIds = prev.eventIds;
+        return db.collection('users').doc(uid).set({ reminderPrefs: prefs }, { merge: true });
+      }).then(function () { msg.textContent = 'Saved.'; })
+        .catch(function (e) { msg.textContent = 'Could not save: ' + (e.message || e); });
+    });
+  }
+
   window.TBCPush = { status: status, enable: enable, disable: function () { return removeToken(auth.currentUser && auth.currentUser.uid); }, hashToken: hashToken };
 
   function boot() {
     if (typeof auth === 'undefined') { setTimeout(boot, 200); return; }
     auth.onAuthStateChanged(function (user) {
       if (!user) return;
-      if (/profile\.html$/.test(location.pathname)) setTimeout(renderProfileBox, 300);
+      if (/profile\.html$/.test(location.pathname)) { setTimeout(renderProfileBox, 300); setTimeout(renderReminderBox, 900); }
       var saved = null;
       try { saved = localStorage.getItem('tbc-push-token'); } catch (e) {}
       if (saved && supported() && Notification.permission === 'granted') listenForeground();

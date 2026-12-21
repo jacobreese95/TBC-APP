@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Upcoming Events - Temple Baptist Church</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="comms.css">
+<style>
+.pub-head{text-align:center;margin:8px 0 4px}
+.pub-sub{text-align:center;color:var(--muted,#7a8fac);font-size:.88rem;margin:0 0 12px}
+.pub-filters{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:8px 0 16px}
+.pub-filters button{border:1px solid var(--border,#ccc);background:var(--surface,#fff);color:var(--text);border-radius:18px;padding:7px 13px;font-weight:700;font-size:.8rem;cursor:pointer;margin:0}
+.pub-filters button.on{background:#4cb8b9;color:#fff;border-color:#4cb8b9}
+.pub-day{margin:14px 0 6px;font-weight:800;color:var(--teal,#4cb8b9);font-size:.9rem;text-transform:uppercase;letter-spacing:.03em}
+.pub-event{background:var(--surface,#fff);border:1px solid var(--border,#ddd);border-left:5px solid #7bafdd;border-radius:12px;padding:10px 12px;margin:6px 0}
+.pub-event h3{margin:0 0 3px;font-size:1rem;color:var(--text)}
+.pub-meta{font-size:.82rem;color:var(--muted,#7a8fac)}
+.pub-desc{margin-top:5px;font-size:.9rem;color:var(--text);white-space:pre-wrap}
+.pub-empty{text-align:center;color:var(--muted,#7a8fac);padding:24px 0}
+.pub-links{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:22px 0}
+.pub-links a{color:#4cb8b9;font-weight:700;text-decoration:none}
+</style>
+</head>
+<body>
+<header><h1>Upcoming Events</h1></header>
+<div class="container">
+<p class="pub-head" style="font-weight:700">Temple Baptist Church</p>
+<p class="pub-sub">Public events for the next 90 days · no login needed</p>
+<div class="pub-filters" id="pub-filters" role="group" aria-label="Filter by ministry"></div>
+<div id="pub-list"><p class="pub-empty">Loading events…</p></div>
+<div class="pub-links">
+<a href="https://tbcwichita.com" rel="noopener">Church website</a>
+<a href="index.html">Member app</a>
+</div>
+</div>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="calendar-recurrence.js"></script>
+<script>
+(function () {
+  var firebaseConfig = {
+    apiKey: "AIzaSyChN8xvRz0R2Zo6NUEeHRBHib2XoxVb4nE",
+    authDomain: "tbc-app-60125.firebaseapp.com",
+    projectId: "tbc-app-60125"
+  };
+  firebase.initializeApp(firebaseConfig);
+  var fdb = firebase.firestore();
+  var MINISTRIES = ['Whole Church', 'Music Ministry', 'Sentry', 'Nursery', 'Media'];
+  var COLORS = { 'Whole Church': '#7bafdd', 'Music Ministry': '#8845a5', 'Sentry': '#e67e22', 'Nursery': '#27ae60', 'Media': '#4cb8b9' };
+  var selected = new Set(MINISTRIES);
+  var instances = [];
+
+  function key(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function isPublic(ev) { return typeof ev.public === 'boolean' ? ev.public : (ev.ministry || 'Whole Church') === 'Whole Church'; }
+  function fmtTime(t) {
+    if (!t) return '';
+    var p = String(t).split(':'), h = parseInt(p[0], 10);
+    if (isNaN(h)) return t;
+    return (h % 12 === 0 ? 12 : h % 12) + ':' + (p[1] || '00') + ' ' + (h >= 12 ? 'PM' : 'AM');
+  }
+
+  function renderFilters() {
+    var box = document.getElementById('pub-filters');
+    box.textContent = '';
+    MINISTRIES.forEach(function (m) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = m;
+      b.className = selected.has(m) ? 'on' : '';
+      b.setAttribute('aria-pressed', selected.has(m) ? 'true' : 'false');
+      b.addEventListener('click', function () {
+        if (selected.has(m)) selected.delete(m); else selected.add(m);
+        if (!selected.size) MINISTRIES.forEach(function (x) { selected.add(x); });
+        renderFilters(); renderList();
+      });
+      box.appendChild(b);
+    });
+  }
+
+  function renderList() {
+    var list = document.getElementById('pub-list');
+    list.textContent = '';
+    var shown = instances.filter(function (e) { return selected.has(e.ministry || 'Whole Church'); });
+    if (!shown.length) {
+      var p = document.createElement('p'); p.className = 'pub-empty'; p.textContent = 'No upcoming public events.';
+      list.appendChild(p); return;
+    }
+    var day = '';
+    shown.forEach(function (e) {
+      if (e.date !== day) {
+        day = e.date;
+        var h = document.createElement('div'); h.className = 'pub-day';
+        var parts = day.split('-');
+        h.textContent = new Date(+parts[0], +parts[1] - 1, +parts[2]).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+        list.appendChild(h);
+      }
+      var c = document.createElement('div'); c.className = 'pub-event';
+      c.style.borderLeftColor = COLORS[e.ministry] || '#4cb8b9';
+      var t = document.createElement('h3'); t.textContent = e.title || 'Church event';
+      var m = document.createElement('div'); m.className = 'pub-meta';
+      m.textContent = (e.time ? fmtTime(e.time) + ' · ' : '') + (e.ministry || 'Whole Church') + (e.isRecurring ? ' · repeats' : '');
+      c.appendChild(t); c.appendChild(m);
+      if (e.description) { var ds = document.createElement('div'); ds.className = 'pub-desc'; ds.textContent = e.description; c.appendChild(ds); }
+      list.appendChild(c);
+    });
+  }
+
+  async function loadRaw() {
+    // 1) Direct Firestore read. Only works once the rules allow unauthenticated reads of public events.
+    try {
+      var snap = await fdb.collection('events').where('public', '==', true).get();
+      var out = [];
+      snap.forEach(function (doc) { out.push(Object.assign({ id: doc.id }, doc.data())); });
+      // Legacy Whole Church events without the flag: allowed only if rules permit reading them.
+      try {
+        var legacy = await fdb.collection('events').where('ministry', '==', 'Whole Church').get();
+        var seen = {}; out.forEach(function (e) { seen[e.id] = 1; });
+        legacy.forEach(function (doc) { if (!seen[doc.id]) out.push(Object.assign({ id: doc.id }, doc.data())); });
+      } catch (e2) {}
+      return { source: 'firestore', events: out };
+    } catch (err) {
+      // 2) Worker fallback (reads with the server service account, returns only public-safe fields).
+      var res = await fetch('/api/public-events');
+      var j = await res.json().catch(function () { return {}; });
+      return { source: 'worker', configured: j.configured !== false, events: j.events || [] };
+    }
+  }
+
+  loadRaw().then(function (r) {
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    var end = new Date(today); end.setDate(end.getDate() + 90);
+    var raw = (r.events || []).filter(isPublic).map(function (e) {
+      // drop member data client-side too
+      return { id: e.id, title: e.title || e.groupName || 'Church event', date: e.date, time: e.time || null, ministry: e.ministry || 'Whole Church', description: e.description || '', recurrence: e.recurrence || null, exceptions: e.exceptions || null, public: e.public };
+    });
+    instances = window.TBCRecurrence.expandAll(raw, key(today), key(end));
+    renderFilters(); renderList();
+    if (!instances.length && r.source === 'worker' && r.configured === false) {
+      var list = document.getElementById('pub-list');
+      var p = document.createElement('p'); p.className = 'pub-empty';
+      p.textContent = 'The public events list is not available yet.';
+      list.appendChild(p);
+    }
+  }).catch(function () {
+    var list = document.getElementById('pub-list'); list.textContent = '';
+    var p = document.createElement('p'); p.className = 'pub-empty'; p.textContent = 'Could not load events right now.';
+    list.appendChild(p);
+  });
+})();
+</script>
+</body>
+</html>
