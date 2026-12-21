@@ -270,6 +270,7 @@
         alert('Sentry workers assigned. Requests sent.');
         document.getElementById('event-date').value = '';
         clearSentryAssignments();
+        if (typeof window.tbcOnEventCreated === 'function') { try { await window.tbcOnEventCreated(eventRef.id); } catch (e) { console.warn(e); } }
         if (typeof loadEvents === 'function') await loadEvents();
       } catch (err) {
         alert('Error: ' + err.message);

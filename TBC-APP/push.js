@@ -243,7 +243,7 @@
     if (typeof auth === 'undefined') { setTimeout(boot, 200); return; }
     auth.onAuthStateChanged(function (user) {
       if (!user) return;
-      if (/profile\.html$/.test(location.pathname)) { setTimeout(renderProfileBox, 300); setTimeout(renderReminderBox, 900); }
+      if (/\/profile(\.html)?$/.test(location.pathname)) { setTimeout(renderProfileBox, 300); setTimeout(renderReminderBox, 900); }
       var saved = null;
       try { saved = localStorage.getItem('tbc-push-token'); } catch (e) {}
       if (saved && supported() && Notification.permission === 'granted') listenForeground();

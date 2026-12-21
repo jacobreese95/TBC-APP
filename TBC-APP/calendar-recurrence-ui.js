@@ -367,9 +367,71 @@
     } catch (e) { console.warn('series requests', e); }
   }
 
+  // Role modules re-patch window.addEvent on timers and detect their patch via flags on the
+  // function. Carry every *Patched flag across wrappers so neither side re-wraps repeatedly.
+  function patchedFlags(fn) {
+    var out = [];
+    for (var k in fn) if (/Patched$/.test(k) && fn[k]) out.push(k);
+    return out;
+  }
+  function chainHasRecurPatch(fn) {
+    var seen = 0;
+    while (fn && seen++ < 20) {
+      if (fn._recurPatched) return true;
+      fn = fn._recurOrig;
+    }
+    return false;
+  }
+
+  /* New-event hook: called explicitly by each create path (base addEvent in calendar-app-part2.js and the
+   * Media/Nursery/Sentry overrides), because those modules replace window.addEvent independently. */
+  var pendingCreate = null;
+  var processing = false;
+  window.tbcOnEventCreated = function (eventId) {
+    if (!pendingCreate || !eventId) return Promise.resolve();
+    return processPendingCreate(eventId);
+  };
+  async function processPendingCreate(eventId) {
+    if (!pendingCreate || processing) return;
+    processing = true;
+    try {
+      var pc = pendingCreate;
+      pendingCreate = null;
+      var ref = db.collection('events').doc(eventId);
+      var snap = await ref.get();
+      if (!snap.exists) return;
+      var data = snap.data() || {};
+      var u2 = { public: pc.isPub };
+      if (pc.rule) { u2.recurrence = pc.rule; u2.exceptions = {}; u2.recurEnd = R.lastPossibleDate(data.date, pc.rule); }
+      await ref.update(u2);
+      if (pc.rule) await createSeriesRequests(eventId, data, pc.rule);
+      if (window.TBCComms) window.TBCComms.notifyPush({ kind: 'event', eventId: eventId });
+      await loadEvents();
+    } catch (e) { console.warn('recurrence save', e); }
+    finally { processing = false; }
+  }
+
+
+  function installSaveCapture() {
+    var btn = $('saveEventBtn');
+    if (!btn || btn.dataset.recurCapture === '1') return;
+    btn.dataset.recurCapture = '1';
+    btn.addEventListener('click', function () {
+      buildForm();
+      if (editingEventId) { pendingCreate = null; return; }
+      pendingCreate = {
+        rule: readRule(),
+        isPub: $('event-public') ? $('event-public').checked : false,
+        ministry: $('event-ministry') ? $('event-ministry').value : '',
+        at: Date.now()
+      };
+    }, true);
+  }
+
   function installAddEvent() {
-    if (typeof addEvent !== 'function' || addEvent._recurPatched) return;
+    if (typeof addEvent !== 'function' || chainHasRecurPatch(window.addEvent)) return;
     var orig = window.addEvent;
+    var carried = patchedFlags(orig);
     window.addEvent = async function () {
       buildForm();
       var rule = readRule();
@@ -390,8 +452,6 @@
         return;
       }
 
-      var beforeIds = {};
-      rawEvents.forEach(function (e) { beforeIds[e.id] = 1; });
       var roleHandled = ['Media', 'Nursery', 'Sentry'].indexOf(ministry) !== -1 && !wasEdit;
       var editId = wasEdit ? editingEventId : null;
       var beforeCount = rawEvents.length;
@@ -403,32 +463,16 @@
           upd.recurrence = rule ? rule : firebase.firestore.FieldValue.delete();
           upd.recurEnd = rule ? R.lastPossibleDate($('event-date').value || (seriesDoc(editId) || {}).date, rule) : firebase.firestore.FieldValue.delete();
           await db.collection('events').doc(editId).update(upd);
-        } else if (roleHandled) {
-          var newId = await tagCreatedEvent(beforeIds, rule, isPub);
-          if (newId && window.TBCComms) window.TBCComms.notifyPush({ kind: 'event', eventId: newId });
-        } else {
-          // base addEvent: locate the newest event created by me that wasn't there before
-          var snap = await db.collection('events').where('createdByUid', '==', auth.currentUser.uid).get();
-          var created = null;
-          snap.forEach(function (doc) {
-            if (beforeIds[doc.id]) return;
-            var dd = doc.data() || {};
-            if (!created || ((dd.createdAt && created.data.createdAt) ? dd.createdAt.toMillis() > created.data.createdAt.toMillis() : true)) created = { id: doc.id, data: dd };
-          });
-          if (created) {
-            var u2 = { public: isPub };
-            if (rule) { u2.recurrence = rule; u2.exceptions = {}; u2.recurEnd = R.lastPossibleDate(created.data.date, rule); }
-            await db.collection('events').doc(created.id).update(u2);
-            if (rule) await createSeriesRequests(created.id, created.data, rule);
-            if (window.TBCComms) window.TBCComms.notifyPush({ kind: 'event', eventId: created.id });
-          }
         }
+        // new events: pendingCreate was recorded by the Save button listener before any handler ran
       } catch (e) { console.warn('recurrence save', e); }
       await loadEvents();
       resetForm();
       return result;
     };
     window.addEvent._recurPatched = true;
+    window.addEvent._recurOrig = orig;
+    carried.forEach(function (k) { window.addEvent[k] = true; });
   }
 
   /* ---------- day modal: recurrence badge ---------- */
@@ -484,6 +528,7 @@
 
   function install() {
     buildForm();
+    installSaveCapture();
     installAddEvent();
     decorateDayModal();
   }
@@ -494,6 +539,6 @@
   var tries = 0;
   var iv = setInterval(function () {
     install();
-    if (++tries > 20) clearInterval(iv);
+    if (++tries > 80) clearInterval(iv);
   }, 300);
 })();

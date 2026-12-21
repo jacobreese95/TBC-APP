@@ -67,6 +67,7 @@ await db.collection('scheduleRequests').add({eventId:eventRef.id,date,title,mini
 if(isMusic&&song&&isSongLead){try{await db.collection('users').doc(person.uid).update({songs:firebase.firestore.FieldValue.arrayUnion(song)})}catch(e){}}
 }
 }
+if(!editingEventId&&typeof window.tbcOnEventCreated==='function'){try{await window.tbcOnEventCreated(eventRef.id);}catch(e){console.warn(e)}}
 var wasEdit=!!editingEventId;
 alert(wasEdit?'Event updated.':(isMusic&&groupName?'Saved group "'+groupName+'" with '+selectedPeople.length+' people.':'Event added!'));
 if(typeof cancelEditEvent==='function'){cancelEditEvent();}

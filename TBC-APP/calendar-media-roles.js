@@ -257,6 +257,7 @@
         document.getElementById('event-title').value = '';
         document.getElementById('event-desc').value = '';
         clearMediaAssignments();
+        if (typeof window.tbcOnEventCreated === 'function') { try { await window.tbcOnEventCreated(eventRef.id); } catch (e) { console.warn(e); } }
         if (typeof loadEvents === 'function') await loadEvents();
       } catch (err) {
         alert('Error: ' + err.message);
