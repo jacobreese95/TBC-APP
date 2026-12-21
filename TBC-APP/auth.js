@@ -297,3 +297,24 @@ function getAssetPrefixForPage() {
     inject();
   }
 })();
+
+/* Load web push config + registration helper (no-op until the VAPID key is configured) */
+(function loadPushScripts() {
+  function add(src, attr) {
+    if (document.querySelector('script[' + attr + ']')) return;
+    var prefix = (typeof getAssetPrefixForPage === 'function') ? getAssetPrefixForPage() : '';
+    var s = document.createElement('script');
+    s.src = prefix + src;
+    s.setAttribute(attr, '1');
+    (document.head || document.body || document.documentElement).appendChild(s);
+  }
+  function inject() {
+    add('push-config.js', 'data-tbc-pushcfg');
+    setTimeout(function () { add('push.js', 'data-tbc-push'); }, 0);
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', inject);
+  } else {
+    inject();
+  }
+})();
