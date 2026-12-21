@@ -7,6 +7,8 @@ const siteRoot = qa.siteRoot || ".";
 
 module.exports = defineConfig({
   testDir: "./tests",
+  // Only Playwright specs; the Firestore rules suite (tests/rules/*.suite.mjs) runs under node --test via scripts/test-rules.mjs.
+  testMatch: /.*\.spec\.js$/,
   timeout: 60_000,
   fullyParallel: true,
   workers: process.env.CI ? 2 : undefined,

@@ -71,7 +71,7 @@ pass them as `env:` on the "Run tests" step.
 
 ## Firestore rules tests
 
-`scripts/test-rules.mjs` runs `tests/rules/firestore.rules.test.mjs` with
+`scripts/test-rules.mjs` runs `tests/rules/firestore.rules.suite.mjs` with
 `@firebase/rules-unit-testing` inside `firebase emulators:exec --only firestore`
 (project `demo-tbc-qa`, so nothing touches the live project). Config: `firebase.json`,
 `.firebaserc`. Needs Java 21+.
