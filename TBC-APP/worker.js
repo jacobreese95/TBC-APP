@@ -826,9 +826,9 @@ async function runEventReminders(env, scheduledTime) {
     const startMs = chicagoToUtcMs(inst.date, inst.time || '09:00');
     for (const u of subs) {
       const prefs = u.reminderPrefs || {};
-      const wants = prefs.allPublic ? isPublicEvent(inst)
-        : ((Array.isArray(prefs.eventIds) && prefs.eventIds.includes(inst.seriesId)) ||
-           (Array.isArray(prefs.ministries) && prefs.ministries.includes(inst.ministry || 'Whole Church')));
+      const wants = (prefs.allPublic && isPublicEvent(inst)) ||
+        (Array.isArray(prefs.eventIds) && prefs.eventIds.includes(inst.seriesId)) ||
+        (Array.isArray(prefs.ministries) && prefs.ministries.includes(inst.ministry || 'Whole Church'));
       if (!wants) continue;
       const offsets = Array.isArray(prefs.offsets) && prefs.offsets.length ? prefs.offsets : [1440];
       for (const offRaw of offsets) {
