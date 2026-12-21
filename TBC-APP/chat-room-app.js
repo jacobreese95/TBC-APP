@@ -137,9 +137,26 @@ function avatarHtml(photoURL, name) {
   return '<div class="msg-avatar-ph">' + escapeHtml(initial) + '</div>';
 }
 
+let lastRenderedDocs = [];
+let chatReadMap = {};
+let chatReadsUnsub = null;
+
+function chatSeenLabel(m) {
+  if (!currentUser || m.uid !== currentUser.uid) return '';
+  const ms = m.createdAt && m.createdAt.toMillis ? m.createdAt.toMillis() : 0;
+  if (!ms) return '';
+  let n = 0;
+  Object.keys(chatReadMap).forEach(uid => {
+    if (uid !== currentUser.uid && chatReadMap[uid] >= ms) n++;
+  });
+  return n ? '<div class="chat-seen">Seen by ' + n + '</div>' : '<div class="chat-seen">Sent</div>';
+}
+
 async function renderMessages(docs) {
+  lastRenderedDocs = docs;
   const container = document.getElementById('chat-messages');
   if (!container) return;
+  const nearBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 80;
   const items = [];
   for (let i = 0; i < docs.length; i++) {
     const doc = docs[i];
@@ -161,13 +178,22 @@ async function renderMessages(docs) {
     html += '<strong>' + escapeHtml(name) + '</strong>';
     html += '<div>' + escapeHtml(m.text || '') + '</div>';
     if (m.isPrayer) html += '<div class="prayer-tag">🙏 Prayer Request</div>';
+    html += chatSeenLabel(m);
     html += '</div>';
     const div = document.createElement('div');
     div.className = classes;
     div.innerHTML = html;
     container.appendChild(div);
   });
-  container.scrollTop = container.scrollHeight;
+  if (nearBottom || !container.dataset.rendered) container.scrollTop = container.scrollHeight;
+  container.dataset.rendered = '1';
+}
+
+let markChatTimer = null;
+function scheduleMarkChatRead() {
+  if (!window.TBCComms || document.visibilityState !== 'visible') return;
+  clearTimeout(markChatTimer);
+  markChatTimer = setTimeout(function () { window.TBCComms.markChatRead(room); }, 400);
 }
 
 async function loadMessages() {
@@ -199,6 +225,7 @@ function sendMessage(isPrayer) {
   }).then(function () {
     isSending = false;
     input.focus();
+    if (window.TBCComms) window.TBCComms.notifyPush({ kind: 'chat', room: room, prayer: !!isPrayer });
   }).catch(function (e) {
     isSending = false;
     alert('Error sending: ' + e.message);
@@ -235,10 +262,24 @@ async function init() {
   await loadWeekEvents();
   await loadMessages();
 
+  for (let w = 0; !window.TBCComms && w < 40; w++) {
+    await new Promise(r => setTimeout(r, 100));
+  }
+  if (window.TBCComms) {
+    chatReadsUnsub = window.TBCComms.listenChatReads(room, function (reads) {
+      chatReadMap = reads || {};
+      if (lastRenderedDocs.length) renderMessages(lastRenderedDocs);
+    });
+    scheduleMarkChatRead();
+    document.addEventListener('visibilitychange', scheduleMarkChatRead);
+    window.addEventListener('focus', scheduleMarkChatRead);
+  }
+
   db.collection('chats').doc(room).collection('messages')
     .orderBy('createdAt')
     .onSnapshot(function (snap) {
       renderMessages(snap.docs);
+      scheduleMarkChatRead();
     }, function (err) {
       console.warn(err);
     });

@@ -78,9 +78,43 @@
                         '<span class="tile-icon" aria-hidden="true">' + (ministryIcons[ministry] || '💬') + '</span>' +
                         '<span class="tile-label">' + ministry + '</span>';
                     btn.onclick = () => window.location.href = 'chat-room.html?room=' + encodeURIComponent(ministry);
+                    btn.setAttribute('data-room', ministry);
                     container.appendChild(btn);
+                    loadRoomUnread(btn, ministry, profile.uid);
                 }
             });
+        }
+
+        // Unread count per ministry room: messages from others newer than my chatReads[room]
+        async function loadRoomUnread(btn, room, uid) {
+            try {
+                for (let w = 0; !window.TBCComms && w < 40; w++) await new Promise(r => setTimeout(r, 100));
+                if (!window.TBCComms) return;
+                const mode = await TBCComms.detectMode();
+                let readAt = 0;
+                if (mode === 'conversations') {
+                    const r = await db.collection('chats').doc(room).collection('reads').doc(uid).get();
+                    readAt = r.exists ? TBCComms.tsMillis((r.data() || {}).lastReadAt) : 0;
+                } else {
+                    const u = await db.collection('users').doc(uid).get();
+                    readAt = TBCComms.tsMillis((((u.data() || {}).chatReads) || {})[room]);
+                }
+                const snap = await db.collection('chats').doc(room).collection('messages').orderBy('createdAt', 'desc').limit(50).get();
+                let n = 0;
+                snap.forEach(doc => {
+                    const m = doc.data() || {};
+                    if (m.uid !== uid && TBCComms.tsMillis(m.createdAt) > readAt) n++;
+                });
+                if (!n) return;
+                const pill = document.createElement('span');
+                pill.className = 'chat-unread-pill';
+                pill.textContent = n >= 50 ? '50+' : String(n);
+                pill.setAttribute('aria-label', n + ' unread');
+                const label = btn.querySelector('.tile-label');
+                (label || btn).appendChild(pill);
+            } catch (e) {
+                console.warn('room unread', room, e && e.code);
+            }
         }
 
         renderChatList();
