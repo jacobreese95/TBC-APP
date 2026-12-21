@@ -28,10 +28,14 @@ test.describe("TBC-APP authenticated smoke (opt-in)", () => {
       await expect(page).toHaveTitle(/Pending/);
     } else {
       await expect(page.locator("h1.home-title")).toBeVisible();
-      // An approved member should be able to open the directory without bouncing to login.
+      // directory.html sends pending users to pending.html; approved users stay.
+      // (The home page itself does not redirect pending users.)
       await page.goto("/directory.html");
       await page.waitForLoadState("networkidle", { timeout: 10_000 }).catch(() => {});
-      expect(new URL(page.url()).pathname, "approved user redirected away from directory").toMatch(/directory\.html$/);
+      await page.waitForTimeout(2000);
+      const dir = new URL(page.url()).pathname;
+      test.info().annotations.push({ type: "directory-landed-on", description: dir });
+      expect(dir, "signed-in user ended up somewhere unexpected from directory.html").toMatch(/\/(directory|pending)\.html$/);
     }
     const problems = [...w.pageErrors.map((e) => `uncaught exception: ${e}`)];
     expect(problems).toEqual([]);

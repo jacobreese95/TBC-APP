@@ -60,7 +60,9 @@ TBC_TEST_EMAIL=... TBC_TEST_PASSWORD=... npm run test:smoke
 ```
 
 It signs in through `login.html` and checks that the account reaches the home screen
-(and can open `directory.html`) or the pending-approval page. It only reads data.
+or the pending-approval page, then opens `directory.html`, which must end on either
+`directory.html` (approved) or `pending.html` (pending). Note: after login the home page
+does not redirect pending users; `directory.html` does. It only reads data.
 It signs in against the **live** Firebase project the app uses. Use a dedicated test
 account. On the QA box the test accounts are listed in
 `/workspace/tbc-app-feat-tests/accounts.json`; no credentials are stored in this repo.
@@ -197,7 +199,11 @@ TBC-APP/upload-photos.html:112:19 attribute-allowed-values - Attribute "src" has
   - `bible/old-testament/genesis/chapter-8/index.html:19`: uncaught `SyntaxError: Unexpected identifier 'shown'`, caused by the unescaped apostrophe in `'ri'shown'`.
   - `index.html`: HTTP 404 for `/welcome.mp4`.
   - `sermons.html`: `console.error` "Error: Permission denied on the service." after the YouTube API returned HTTP 403 (external API; logged by the page).
-- Firestore rules tests: SKIP (no `firestore.rules` in the repo yet).
+- Firestore rules tests: SKIP (no `firestore.rules` in the repo yet). Checked separately
+  against the Security Bot's `origin/security/firestore-rules` `firestore.rules` (copied to a
+  temp path, and also tried at `TBC-APP/firestore.rules`): 41/41 passed. With an
+  allow-all rules file 34 failed, and with a deny-all file 7 failed, so the tests do
+  catch violations.
 
 Because `npm test` fails on these existing bugs, the deploy gate added to
 `.github/workflows/deploy.yml` will block deploys from `main` until they are fixed
