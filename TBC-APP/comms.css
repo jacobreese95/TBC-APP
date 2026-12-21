@@ -1,0 +1,81 @@
+/* TBC App – direct messages, read receipts, push settings, recurrence form */
+.dm-nav-badge, .dm-tile-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 20px; height: 20px; padding: 0 6px; margin-left: 8px;
+  border-radius: 10px; background: #8845a5; color: #fff; font-size: .7rem; font-weight: 700;
+}
+.dm-tile-badge { position: absolute; top: 8px; right: 8px; margin: 0; }
+#btn-messages { position: relative; }
+
+.dm-page .dm-container { display: flex; flex-direction: column; min-height: calc(100dvh - 90px); }
+.dm-toolbar { display: flex; justify-content: flex-end; margin-bottom: 10px; }
+.dm-new-btn { width: auto; padding: 10px 16px; margin: 0; }
+.dm-subhead { margin: 6px 0 10px; color: var(--text); }
+.dm-mode-note { font-size: .78rem; color: var(--muted, #7a8fac); text-align: center; margin: 0 0 8px; }
+.dm-conv-list { display: flex; flex-direction: column; gap: 8px; }
+.dm-empty { text-align: center; color: var(--muted, #7a8fac); padding: 20px 0; }
+.dm-conv {
+  display: flex; align-items: center; gap: 12px; width: 100%; text-align: left;
+  padding: 12px; margin: 0; border-radius: 14px; cursor: pointer;
+  background: var(--surface, #fff); color: var(--text); border: 1px solid var(--border, #ddd);
+  font-family: inherit;
+}
+.dm-conv:hover { border-color: #4cb8b9; filter: none; }
+.dm-avatar, .dm-avatar-ph {
+  width: 44px; height: 44px; border-radius: 50%; flex-shrink: 0; object-fit: cover;
+}
+.dm-avatar-ph { display: flex; align-items: center; justify-content: center; background: #dedcd0; color: #7a8fac; font-weight: 700; }
+.dm-conv-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dm-conv-name { font-weight: 700; }
+.dm-conv-last { font-size: .85rem; color: var(--muted, #7a8fac); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dm-conv-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font-size: .72rem; color: var(--muted, #7a8fac); }
+.dm-unread {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px;
+  padding: 0 6px; border-radius: 11px; background: #4cb8b9; color: #fff; font-weight: 700; font-size: .75rem;
+}
+.dm-conv.has-unread .dm-conv-name, .dm-conv.has-unread .dm-conv-last { color: var(--text); font-weight: 800; }
+
+.dm-thread { flex: 1; display: flex; flex-direction: column; min-height: 0; height: calc(100dvh - 110px); }
+.dm-thread-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.dm-thread-bar .back-btn { margin: 0; }
+.dm-thread-bar strong { font-size: 1.05rem; color: var(--text); }
+.dm-messages {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 12px; border-radius: 12px;
+  background: var(--surface, #f9f9f9); border: 1px solid var(--border, #eee); margin-bottom: 8px;
+}
+.dm-messages .message { margin: 6px 0; padding: 9px 13px; border-radius: 18px; max-width: 80%; word-wrap: break-word; display: flex; flex-direction: column; }
+.dm-messages .message.sent { background: #4cb8b9; color: #fff; margin-left: auto; align-items: flex-end; }
+.dm-messages .message.received { background: var(--surface, #fff); border: 1px solid var(--border, #ddd); margin-right: auto; color: var(--text); }
+.dm-messages .message.pending { opacity: .65; }
+.dm-msg-time { font-size: .68rem; opacity: .75; margin-top: 3px; }
+.dm-day-sep { text-align: center; font-size: .72rem; color: var(--muted, #7a8fac); margin: 10px 0 4px; }
+.dm-seen { text-align: right; font-size: .72rem; color: var(--muted, #7a8fac); margin: 2px 4px 6px 0; }
+.dm-composer { display: flex; gap: 8px; align-items: center; }
+.dm-composer textarea {
+  flex: 1; min-width: 0; height: 44px; padding: 10px 14px; border: 1px solid var(--border, #ddd);
+  border-radius: 22px; font-size: 16px; resize: none; box-sizing: border-box; font-family: inherit;
+  background: var(--surface, #fff); color: var(--text);
+}
+.dm-composer button { background: #4cb8b9; color: #fff; border: none; border-radius: 22px; padding: 0 18px; height: 44px; font-weight: 700; cursor: pointer; }
+
+.chat-seen { font-size: .7rem; opacity: .8; margin-top: 3px; text-align: right; }
+.chat-unread-pill {
+  display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 10px;
+  background: #8845a5; color: #fff; font-size: .68rem; font-weight: 700; vertical-align: middle;
+}
+
+.push-settings { border: 1px solid var(--border, #ddd); border-radius: 12px; padding: 12px; background: var(--surface, #fff); }
+.push-settings p { margin: 0 0 8px; font-size: .88rem; color: var(--muted, #7a8fac); }
+.push-settings button { margin: 4px 6px 0 0; width: auto; padding: 10px 14px; }
+
+.recur-box { border: 1px dashed var(--border, #ccc); border-radius: 10px; padding: 10px 12px; margin: 10px 0; }
+.recur-box label.form-label { margin-top: 6px; }
+.recur-weekdays { display: flex; gap: 4px; flex-wrap: wrap; }
+.recur-weekdays button {
+  width: 38px; height: 36px; border-radius: 8px; border: 1px solid var(--border, #ccc); background: var(--surface, #fff);
+  color: var(--text); font-weight: 700; cursor: pointer; padding: 0; margin: 0;
+}
+.recur-weekdays button.on { background: #4cb8b9; color: #fff; border-color: #4cb8b9; }
+.recur-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.recur-row input, .recur-row select { width: auto; flex: 1; min-width: 90px; }
+.recur-badge { font-size: .75rem; color: #8845a5; font-weight: 700; margin-top: 4px; }

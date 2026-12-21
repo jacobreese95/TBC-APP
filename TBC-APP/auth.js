@@ -273,3 +273,27 @@ function getAssetPrefixForPage() {
     inject();
   }
 })();
+
+/* Load shared comms module (direct messages, read receipts, nav entries) + its styles */
+(function loadCommsScript() {
+  function inject() {
+    var prefix = (typeof getAssetPrefixForPage === 'function') ? getAssetPrefixForPage() : '';
+    if (!document.querySelector('link[data-tbc-comms]')) {
+      var l = document.createElement('link');
+      l.rel = 'stylesheet';
+      l.href = prefix + 'comms.css';
+      l.setAttribute('data-tbc-comms', '1');
+      (document.head || document.documentElement).appendChild(l);
+    }
+    if (document.querySelector('script[data-tbc-comms]')) return;
+    var s = document.createElement('script');
+    s.src = prefix + 'comms.js';
+    s.setAttribute('data-tbc-comms', '1');
+    (document.head || document.body || document.documentElement).appendChild(s);
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', inject);
+  } else {
+    inject();
+  }
+})();
