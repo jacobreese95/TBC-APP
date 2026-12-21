@@ -461,7 +461,7 @@ async function handlePushSend(request, env) {
       if (!ev) return json({ ok: false, error: 'Event not found' }, 404);
       const isAdmin = roleOf(sender) === 'admin';
       const leaderOf = Array.isArray(sender.leaderOf) ? sender.leaderOf : [];
-      if (!isAdmin && !(roleOf(sender) === 'leader' && leaderOf.includes(ev.ministry)) && ev.createdByUid !== senderUid) {
+      if (!isAdmin && !leaderOf.includes(ev.ministry) && ev.createdByUid !== senderUid) {
         return json({ ok: false, error: 'Not allowed to announce this event' }, 403);
       }
       const users = await fsRunQuery({ from: [{ collectionId: 'users' }], where: { fieldFilter: { field: { fieldPath: 'approved' }, op: 'EQUAL', value: { booleanValue: true } } } }, tok);

@@ -16,8 +16,8 @@ function canEditEvent(ev){
   if(!currentProfile||!ev)return false;
   if(currentProfile.role==='admin')return true;
   var leaderOf=currentProfile.leaderOf||[];
-  if(leaderOf.indexOf(ev.ministry)!==-1)return true;
-  if(ev.createdByUid&&auth.currentUser&&ev.createdByUid===auth.currentUser.uid)return true;
+  // Leadership is per group (Jacob, Dec 21 2026): only leaders of this event's ministry (or admins).
+  if(ev.ministry&&leaderOf.indexOf(ev.ministry)!==-1)return true;
   return false;
 }
 function startEditEvent(eventId){
@@ -73,7 +73,8 @@ async function deleteEvent(eventId){
   try{
     await db.collection('events').doc(eventId).delete();
     try{
-      var rs=await db.collection('scheduleRequests').where('eventId','==',eventId).get();
+      // Rules (94681ab): leaders may list requests only for ministries they lead, so constrain by ministry.
+      var rs=await db.collection('scheduleRequests').where('eventId','==',eventId).where('ministry','==',ev.ministry||'').get();
       var batch=db.batch();
       rs.forEach(function(doc){batch.delete(doc.ref)});
       await batch.commit();

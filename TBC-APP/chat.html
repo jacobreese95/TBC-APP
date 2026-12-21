@@ -70,7 +70,7 @@
             const isAdmin = profile.role === 'admin';
 
             allMinistries.forEach(ministry => {
-                if (ministry === 'Whole Church' || isAdmin || userMinistries.includes(ministry)) {
+                if (ministry === 'Whole Church' || isAdmin || userMinistries.includes(ministry) || (profile.leaderOf || []).includes(ministry)) {
                     const btn = document.createElement('button');
                     btn.type = 'button';
                     btn.className = 'option-tile';

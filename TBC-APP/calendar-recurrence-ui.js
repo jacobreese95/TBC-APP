@@ -272,7 +272,7 @@
           if (!confirm('Delete every occurrence of this series?')) return;
           await db.collection('events').doc(inst.seriesId).delete();
           try {
-            var rs = await db.collection('scheduleRequests').where('eventId', '==', inst.seriesId).get();
+            var rs = await db.collection('scheduleRequests').where('eventId', '==', inst.seriesId).where('ministry', '==', inst.ministry || '').get();
             var batch = db.batch();
             rs.forEach(function (doc) { batch.delete(doc.ref); });
             await batch.commit();
@@ -282,7 +282,7 @@
           upd['exceptions.' + inst.occurrenceDate] = { cancelled: true };
           await db.collection('events').doc(inst.seriesId).update(upd);
           try {
-            var rs2 = await db.collection('scheduleRequests').where('eventId', '==', inst.seriesId).get();
+            var rs2 = await db.collection('scheduleRequests').where('eventId', '==', inst.seriesId).where('ministry', '==', inst.ministry || '').get();
             var b2 = db.batch(), n = 0;
             rs2.forEach(function (doc) { if ((doc.data() || {}).date === inst.occurrenceDate) { b2.delete(doc.ref); n++; } });
             if (n) await b2.commit();
@@ -321,7 +321,7 @@
     await db.collection('events').doc(seriesId).update(upd);
     if (ex.date) {
       try {
-        var rs = await db.collection('scheduleRequests').where('eventId', '==', seriesId).get();
+        var rs = await db.collection('scheduleRequests').where('eventId', '==', seriesId).where('ministry', '==', series.ministry || '').get();
         var b = db.batch(), n = 0;
         rs.forEach(function (doc) { if ((doc.data() || {}).date === occ) { b.update(doc.ref, { date: ex.date }); n++; } });
         if (n) await b.commit();
@@ -348,7 +348,7 @@
 
   async function createSeriesRequests(seriesId, seriesData, rule) {
     try {
-      var rs = await db.collection('scheduleRequests').where('eventId', '==', seriesId).get();
+      var rs = await db.collection('scheduleRequests').where('eventId', '==', seriesId).where('ministry', '==', seriesData.ministry || '').get();
       if (rs.empty) return;
       var occ = seriesOccurrences(seriesData.date, rule).filter(function (d) { return d !== seriesData.date; });
       if (!occ.length) return;
@@ -357,7 +357,7 @@
         var base = doc.data() || {};
         occ.forEach(function (d) {
           if (n >= 450) return;
-          var copy = Object.assign({}, base, { date: d, seriesId: seriesId, occurrenceDate: d, status: 'pending' });
+          var copy = Object.assign({}, base, { date: d, seriesId: seriesId, occurrenceDate: d, status: 'pending', ministry: base.ministry || seriesData.ministry || '' });
           delete copy.respondedAt;
           batch.set(db.collection('scheduleRequests').doc(), copy);
           n++;
@@ -518,7 +518,7 @@
             });
             kids[i].appendChild(rb);
           }
-          if (isPublic(ev) && currentProfile && (currentProfile.role === 'admin' || currentProfile.role === 'leader')) {
+          if (isPublic(ev) && currentProfile && (currentProfile.role === 'admin' || (currentProfile.leaderOf || []).indexOf(ev.ministry) !== -1)) {
             var p = document.createElement('div');
             p.style.cssText = 'font-size:.72rem;color:#7a8fac;margin-top:2px';
             p.textContent = '🌐 Public';

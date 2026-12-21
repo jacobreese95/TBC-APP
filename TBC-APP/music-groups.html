@@ -301,7 +301,8 @@ currentProfile=profile;
 const isAdmin=profile.role==='admin';
 const leaderOf=profile.leaderOf||[];
 const mins=profile.ministries||[];
-canManage=isAdmin||profile.role==='leader'&&(leaderOf.includes('Music Ministry')||mins.includes('Music Ministry'));
+// Per-group leadership: only admins and users who lead Music Ministry (leaderOf), not Music members.
+canManage=isAdmin||leaderOf.includes('Music Ministry');
 if(canManage){
 document.getElementById('manage-section').classList.remove('hidden');
 }else{
