@@ -482,9 +482,13 @@
     window.showDayEvents = function (dateStr, events) {
       orig(dateStr, events);
       try {
-        var kids = $('day-modal-events').children;
+        var kids = [].slice.call($('day-modal-events').children).filter(function (k) { return k.classList.contains('day-event'); });
         (events || []).forEach(function (ev, i) {
           if (!kids[i]) return;
+          if (kids[i].querySelector('.recur-decor')) return;
+          var mark = document.createElement('span');
+          mark.className = 'recur-decor'; mark.style.display = 'none';
+          kids[i].appendChild(mark);
           if (ev.isRecurring) {
             var b = document.createElement('div');
             b.className = 'recur-badge';
