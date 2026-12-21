@@ -33,11 +33,13 @@ service firebase.storage {
     }
     function underMB(n) { return request.resource.size < n * 1024 * 1024; }
 
-    // Profile pictures: any signed-in owner (incl. pending users, who can open profile.html)
-    // may upload their own; admins may upload for anyone. Max 5 MB (client resizes first).
+    // Profile pictures. Decision (d): only APPROVED owners may upload their own avatar;
+    // pending users may not. Admins may upload for anyone. Max 5 MB (client resizes first).
+    // Approval lives in Firestore users/{uid}.approved, read here via cross-service rules
+    // (firestore.get). isApproved() above already does this lookup.
     match /profile-pics/{uid}/{fileName} {
       allow read: if isApproved() || isOwner(uid);
-      allow create, update: if (isOwner(uid) || isAdmin()) && fileName == 'avatar.jpg' &&
+      allow create, update: if ((isOwner(uid) && isApproved()) || isAdmin()) && fileName == 'avatar.jpg' &&
                                isSafeImage() && underMB(5);
       allow delete: if isOwner(uid) || isAdmin();
     }

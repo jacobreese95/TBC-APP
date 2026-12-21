@@ -31,15 +31,14 @@ service cloud.firestore {
     function leadsMinistry(m) {
       return isAdmin() || (isApproved() && m is string && m in me().get('leaderOf', []));
     }
-    function isAnyLeader() {
-      return isAdmin() || (isApproved() && me().get('leaderOf', []).size() > 0);
+    // Music song/group manager: admin, or approved user who LEADS Music Ministry.
+    // (Previously also role=='leader' && 'Music Ministry' in ministries, i.e. a leader of
+    // another group who is merely a Music member. Removed per decision 1: leadership is
+    // scoped to leaderOf.)
+    function isMusicSongManager() {
+      return isAdmin() || (isApproved() && 'Music Ministry' in me().get('leaderOf', []));
     }
-    function isMusicManager() {
-      return isAdmin() || (isApproved() && (
-        'Music Ministry' in me().get('leaderOf', []) ||
-        (me().get('role', '') == 'leader' && 'Music Ministry' in me().get('ministries', []))
-      ));
-    }
+
     function isSoulWinningManager() {
       return isAdmin() || (isApproved() && 'Soul Winning' in me().get('leaderOf', []));
     }
@@ -82,20 +81,27 @@ service cloud.firestore {
              d.get('leaderOf', []).size() == 0 &&
              d.get('ministries', []).size() == 0 &&
              !('admin' in d) && !('isAdmin' in d) &&
+             !d.keys().hasAny(['photoURL', 'photoPath', 'photoUpdatedAt']) &&
              d.keys().size() <= 20;
     }
     // Owner edits: cannot touch privilege fields; only known safe fields.
+    // Decision (d): unapproved users cannot set avatar fields on their own doc.
+    function avatarKeys() { return ['photoURL', 'photoPath', 'photoUpdatedAt']; }
     function ownerSafeUpdate() {
       return !changedKeys().hasAny(privilegeKeys()) &&
+             (isApproved() || !changedKeys().hasAny(avatarKeys())) &&
              changedKeys().hasOnly([
                'name', 'email', 'phone', 'address', 'birthday', 'churchJoinedYear', 'churchJoinedDate',
                'photoURL', 'photoPath', 'photoUpdatedAt', 'theme', 'songs',
                'websiteHome', 'chatReads', 'dmReads', 'fcmTokens', 'reminderPrefs'
              ]);
     }
-    // Music leaders/admins mirror group membership and songs onto member profiles.
+    // Decision (c): the Music Ministry leader (leaderOf) or an admin may edit the songs
+    // list on ANY member's profile, and may mirror music group membership
+    // (musicGroupIds / musicGroupNames) onto profiles. Other ministries' leaders get no
+    // rights here. Members edit only their own songs (ownerSafeUpdate).
     function musicMirrorUpdate() {
-      return isMusicManager() && changedKeys().hasOnly(['musicGroupIds', 'musicGroupNames', 'songs']);
+      return isMusicSongManager() && changedKeys().hasOnly(['musicGroupIds', 'musicGroupNames', 'songs']);
     }
 
     match /users/{userId} {
@@ -137,20 +143,22 @@ service cloud.firestore {
     function validEvent(d) {
       return isStr(d.get('title', ''), 200) && optStr(d, 'description', 5000) &&
              optStr(d, 'date', 10) && optStr(d, 'time', 20) && optStr(d, 'ministry', 60) &&
-             optBool(d, 'public') && optList(d, 'assignedPeople', 50);
+             optBool(d, 'public') && optList(d, 'assignedPeople', 50) &&
+             // assignedUids (fix/rules-compat) must be a list when present.
+             optList(d, 'assignedUids', 50);
     }
-    function isAssignedToEvent(d) {
-      return d.get('assignedToUid', '') == uid() || d.get('songLeadUid', '') == uid();
-    }
-    // Volunteer reply: calendar-app-part2.js respondRequest() writes
-    //   { assignmentStatus } or, for a music song lead, { assignmentStatus, song, title }.
-    function volunteerReply() {
-      return isApproved() && isAssignedToEvent(resource.data) &&
-             'assignmentStatus' in changedKeys() &&
-             (!changedKeys().hasAny(['song', 'title']) ||
-               resource.data.get('songLeadUid', '') == uid()) &&
-             changedKeys().hasOnly(['assignmentStatus', 'song', 'title']) &&
-             request.resource.data.get('assignmentStatus', '') in ['available', 'unavailable', 'pending'] &&
+    // Decision (b), strict default: event status (assignmentStatus) is edited ONLY by
+    // admins and leaders of the event's ministry (canManageEvent below). No assignee,
+    // assignedUids member, assignedToUid or songLeadUid may write assignmentStatus.
+    // Members answer on their own scheduleRequests doc instead.
+    //
+    // Song lead song/title: kept ONLY for writes that do not touch assignmentStatus
+    // ({ song } and/or { title }). The current app (respondRequest) always sends
+    // assignmentStatus together with song/title, so that combined write is denied.
+    function songLeadSongEdit() {
+      return isApproved() && resource.data.get('songLeadUid', '') == uid() &&
+             !('assignmentStatus' in changedKeys()) &&
+             changedKeys().hasOnly(['song', 'title']) &&
              optStr(request.resource.data, 'song', 200) && optStr(request.resource.data, 'title', 300);
     }
     function canManageEvent(d) {
@@ -165,26 +173,32 @@ service cloud.firestore {
       allow update: if (canManageEvent(resource.data) &&
                         (isAdmin() || canManageEvent(request.resource.data)) &&
                         validEvent(request.resource.data)) ||
-                       volunteerReply();
+                       songLeadSongEdit();
       allow delete: if canManageEvent(resource.data);
     }
 
     // ---------------- scheduleRequests ----------------
+    // Decision 1: a leader manages scheduleRequests only for ministries in their leaderOf.
+    // A request with no ministry can be managed only by admins (legacy docs).
+    function leadsRequest(d) {
+      return isAdmin() || (isApproved() && d.get('ministry', '') is string &&
+                           d.get('ministry', '') != '' && d.get('ministry', '') in me().get('leaderOf', []));
+    }
     match /scheduleRequests/{reqId} {
-      allow get: if isApproved() && (isAnyLeader() ||
+      allow get: if isApproved() && (leadsRequest(resource.data) ||
                    resource.data.get('assignedToUid', '') == uid() ||
                    resource.data.get('createdByUid', '') == uid());
-      allow list: if isApproved() && (isAnyLeader() ||
+      allow list: if isApproved() && (leadsRequest(resource.data) ||
                    resource.data.get('assignedToUid', '') == uid() ||
                    resource.data.get('createdByUid', '') == uid());
-      allow create: if isAnyLeader() && request.resource.data.get('createdByUid', '') == uid() &&
+      allow create: if leadsRequest(request.resource.data) && request.resource.data.get('createdByUid', '') == uid() &&
                        isStr(request.resource.data.get('assignedToUid', ''), 128);
       // Assignee responds: status / respondedAt / song only.
-      allow update: if isAnyLeader() ||
+      allow update: if (leadsRequest(resource.data) && leadsRequest(request.resource.data)) ||
                        (isApproved() && resource.data.get('assignedToUid', '') == uid() &&
                         changedKeys().hasOnly(['status', 'respondedAt', 'song']) &&
                         request.resource.data.get('status', '') in ['pending', 'available', 'unavailable']);
-      allow delete: if isAnyLeader();
+      allow delete: if leadsRequest(resource.data);
     }
 
     // ---------------- ministry chats ----------------
@@ -281,10 +295,10 @@ service cloud.firestore {
     // ---------------- music groups ----------------
     match /musicGroups/{groupId} {
       allow read: if isApproved();
-      allow create, update: if isMusicManager() &&
+      allow create, update: if isMusicSongManager() &&
                                isStr(request.resource.data.get('name', ''), 120) &&
                                optList(request.resource.data, 'memberUids', 50);
-      allow delete: if isMusicManager();
+      allow delete: if isMusicSongManager();
     }
 
     // ---------------- soul winning ----------------

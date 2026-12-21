@@ -36,6 +36,29 @@ async function seed() {
     await setDoc(doc(db, 'events', 'legacyNur'), { title: 'Legacy Nursery', ministry: 'Nursery', date: '2026-12-29' });
     await setDoc(doc(db, 'events', 'sched'), { title: 'Song', ministry: 'Music Ministry', assignedToUid: 'music', songLeadUid: 'music',
       assignedPeople: [{ uid: 'music', name: 'music' }], assignmentStatus: 'pending', date: '2026-12-27' });
+    // assignedUids fixtures (group / multi-person assignments)
+    const grp = { title: 'Group', ministry: 'Music Ministry', date: '2026-12-27', createdByUid: 'leader', assignedToUid: 'music',
+      songLeadUid: 'music', assignedPeople: [{ uid: 'music', name: 'm' }, { uid: 'music2', name: 'm2' }],
+      assignedUids: ['music', 'music2'], groupName: 'Group', assignmentStatus: 'pending' };
+    await setDoc(doc(db, 'events', 'grp'), grp);
+    await setDoc(doc(db, 'events', 'grp2'), grp);
+    await setDoc(doc(db, 'events', 'mediaGrp'), { title: 'Media', ministry: 'Media', date: '2026-12-27', createdByUid: 'admin',
+      assignedToUid: 'plain', assignedPeople: [{ uid: 'plain', name: 'p' }, { uid: 'music2', name: 'm2' }],
+      assignedUids: ['plain', 'music2'], assignmentStatus: 'pending' }); // no songLeadUid (Media/Nursery/Sentry)
+    await setDoc(doc(db, 'events', 'auStr'), { ...grp, assignedUids: 'music2' });
+    await setDoc(doc(db, 'events', 'auMap'), { ...grp, assignedUids: { music2: true } });
+    await setDoc(doc(db, 'events', 'auNull'), { ...grp, assignedUids: null });
+    await setDoc(doc(db, 'events', 'pendGrp'), { ...grp, assignedUids: ['music', 'unappr'] });
+    await setDoc(doc(db, 'users', 'unappr'), { name: 'unappr', approved: false, role: 'member', leaderOf: [], ministries: [] });
+    await setDoc(doc(db, 'events', 'nurGrp'), { ...grp, ministry: 'Nursery', assignedToUid: 'nursery', songLeadUid: 'nursery', assignedUids: ['nursery'] });
+    await setDoc(doc(db, 'scheduleRequests', 'rq2'), { eventId: 'grp', assignedToUid: 'music2', createdByUid: 'leader', status: 'pending', ministry: 'Music Ministry', assignedUids: ['music', 'music2'] });
+    await setDoc(doc(db, 'scheduleRequests', 'rqU'), { eventId: 'grp', assignedToUid: 'unappr', createdByUid: 'leader', status: 'pending', ministry: 'Music Ministry' });
+    await setDoc(doc(db, 'scheduleRequests', 'rqN'), { eventId: 'nurGrp', assignedToUid: 'nursery', createdByUid: 'nurlead', status: 'pending', ministry: 'Nursery' });
+    await setDoc(doc(db, 'scheduleRequests', 'rqN2'), { eventId: 'nurGrp', assignedToUid: 'nursery', createdByUid: 'nurlead', status: 'pending', ministry: 'Nursery' });
+    await setDoc(doc(db, 'scheduleRequests', 'rqNoMin'), { assignedToUid: 'music', createdByUid: 'leader', status: 'pending' });
+    await setDoc(doc(db, 'users', 'musicrole'), { name: 'musicrole', approved: true, role: 'leader', leaderOf: ['Nursery'], ministries: ['Music Ministry', 'Nursery'] });
+    await setDoc(doc(db, 'users', 'music2'), { name: 'music2', approved: true, role: 'member', leaderOf: [], ministries: ['Music Ministry'] });
+    await setDoc(doc(db, 'users', 'nurlead'), { name: 'nurlead', approved: true, role: 'leader', leaderOf: ['Nursery'], ministries: ['Nursery'] });
     await setDoc(doc(db, 'scheduleRequests', 'r1'), { eventId: 'sched', assignedToUid: 'music', createdByUid: 'leader', status: 'pending', ministry: 'Music Ministry' });
     await setDoc(doc(db, 'chats', 'Nursery'), {});
     await setDoc(doc(db, 'chats/Nursery/messages', 'm1'), { text: 'hi', uid: 'nursery', name: 'nursery', isPrayer: false });
@@ -71,6 +94,7 @@ async function main() {
   const anon = dbOf(null), pending = dbOf('pending'), sneaky = dbOf('sneaky');
   const music = dbOf('music'), nursery = dbOf('nursery'), leader = dbOf('leader'), admin = dbOf('admin');
   const claimadm = dbOf('claimadm', { admin: true }), swlead = dbOf('swlead'), plain = dbOf('plain');
+  const music2 = dbOf('music2'), nurlead = dbOf('nurlead'), unappr = dbOf('unappr'), musicrole = dbOf('musicrole'), pend2 = dbOf('pend2');
 
   console.log('\n== Unauthenticated reads');
   await t('anon cannot list users', () => deny(getDocs(collection(anon, 'users'))));
@@ -164,9 +188,14 @@ async function main() {
   await t('music leader cannot create Nursery event', () => deny(addDoc(collection(leader, 'events'), { title: 'X', ministry: 'Nursery', date: '2027-01-03', createdByUid: 'leader' })));
   await t('member cannot create event', () => deny(addDoc(collection(music, 'events'), { title: 'X', ministry: 'Whole Church', createdByUid: 'music' })));
   await t('admin creates event for any ministry', () => allow(addDoc(collection(admin, 'events'), { title: 'X', ministry: 'Nursery', createdByUid: 'admin', public: false })));
-  await t('assigned member can set own assignmentStatus', () => allow(updateDoc(doc(music, 'events/sched'), { assignmentStatus: 'available' })));
-  await t('assigned song lead can set assignmentStatus+song+title', () => allow(updateDoc(doc(music, 'events/sched'), { assignmentStatus: 'unavailable', song: 'Amazing Grace', title: 'music — Amazing Grace' })));
-  await t('assigned member cannot change event title alone', () => deny(updateDoc(doc(music, 'events/sched'), { title: 'hijack' })));
+  await t('[leaders-only] assignedToUid/songLeadUid cannot set assignmentStatus on event', () => deny(updateDoc(doc(music, 'events/sched'), { assignmentStatus: 'available' })));
+  await t('[leaders-only] song lead cannot set assignmentStatus+song+title (respondRequest shape)', () => deny(updateDoc(doc(music, 'events/sched'), { assignmentStatus: 'unavailable', song: 'Amazing Grace', title: 'music — Amazing Grace' })));
+  await t('[song lead] song lead CAN set title alone (no assignmentStatus) - flagged for decision', () => allow(updateDoc(doc(music, 'events/sched'), { title: 'music - New Song' })));
+  await t('[song lead] song lead CAN set song+title without assignmentStatus - flagged for decision', () => allow(updateDoc(doc(music, 'events/sched'), { song: 'New Song', title: 'music - New Song' })));
+  await t('[song lead] song lead cannot set song together with assignmentStatus', () => deny(updateDoc(doc(music, 'events/sched'), { assignmentStatus: 'available', song: 'New Song' })));
+  await t('[song lead] song lead cannot change date alongside song', () => deny(updateDoc(doc(music, 'events/sched'), { song: 'New Song', date: '2030-01-01' })));
+  await t('[song lead] song lead cannot change assignedUids alongside song', () => deny(updateDoc(doc(music, 'events/sched'), { song: 'New Song', assignedUids: ['music', 'nursery'] })));
+  await t('[song lead] song lead cannot set oversized song', () => deny(updateDoc(doc(music, 'events/sched'), { song: 'x'.repeat(201) })));
   await t('assigned member cannot change event date', () => deny(updateDoc(doc(music, 'events/sched'), { assignmentStatus: 'available', date: '2030-01-01' })));
   await t('assigned member cannot change public flag', () => deny(updateDoc(doc(music, 'events/sched'), { public: true })));
   await t('assigned member cannot set invalid assignmentStatus', () => deny(updateDoc(doc(music, 'events/sched'), { assignmentStatus: 'whatever' })));
@@ -174,16 +203,114 @@ async function main() {
   await t('member cannot delete event', () => deny(deleteDoc(doc(music, 'events/sched'))));
   await t('music leader can edit/delete Music event', () => allow(deleteDoc(doc(leader, 'events/sched'))));
 
+  console.log('\n== Events: assignedUids group members');
+  await t('[leaders-only] assignedUids member (not assignedToUid/songLead) cannot set assignmentStatus', () => deny(updateDoc(doc(music2, 'events/grp'), { assignmentStatus: 'available' })));
+  await t('[leaders-only] assignedUids member cannot set assignmentStatus unavailable', () => deny(updateDoc(doc(music2, 'events/grp'), { assignmentStatus: 'unavailable' })));
+  await t('assignedUids member cannot set song/title (not song lead)', () => deny(updateDoc(doc(music2, 'events/grp'), { assignmentStatus: 'available', song: 'X', title: 'Group — X' })));
+  await t('assignedUids member cannot change title alone', () => deny(updateDoc(doc(music2, 'events/grp'), { title: 'hijack' })));
+  await t('assignedUids member cannot change event date', () => deny(updateDoc(doc(music2, 'events/grp'), { assignmentStatus: 'available', date: '2030-01-01' })));
+  await t('assignedUids member cannot set invalid assignmentStatus', () => deny(updateDoc(doc(music2, 'events/grp'), { assignmentStatus: 'whatever' })));
+  await t('assignedUids member cannot change assignedUids', () => deny(updateDoc(doc(music2, 'events/grp'), { assignedUids: ['music', 'music2', 'nursery'] })));
+  await t('assignedUids member cannot change assignedUids alongside status', () => deny(updateDoc(doc(music2, 'events/grp'), { assignmentStatus: 'available', assignedUids: ['music2'] })));
+  await t('assignedUids member cannot change assignedToUid', () => deny(updateDoc(doc(music2, 'events/grp'), { assignmentStatus: 'available', assignedToUid: 'music2' })));
+  await t('assignedUids member cannot change songLeadUid', () => deny(updateDoc(doc(music2, 'events/grp'), { assignmentStatus: 'available', songLeadUid: 'music2' })));
+  await t('assignedUids member cannot change assignedPeople', () => deny(updateDoc(doc(music2, 'events/grp'), { assignmentStatus: 'available', assignedPeople: [] })));
+  await t('assignedUids member cannot change public flag', () => deny(updateDoc(doc(music2, 'events/grp'), { assignmentStatus: 'available', public: true })));
+  await t('[leaders-only] song lead cannot set assignmentStatus+song+title on group event', () => deny(updateDoc(doc(music, 'events/grp2'), { assignmentStatus: 'available', song: 'Amazing Grace', title: 'Group — Amazing Grace' })));
+  await t('[leaders-only] Media group member in assignedUids (no songLeadUid) cannot set assignmentStatus', () => deny(updateDoc(doc(music2, 'events/mediaGrp'), { assignmentStatus: 'available' })));
+  await t('[leaders-only] Media primary assignee (assignedToUid, no songLeadUid) cannot set assignmentStatus', () => deny(updateDoc(doc(plain, 'events/mediaGrp'), { assignmentStatus: 'unavailable' })));
+  await t('Media assignedUids member cannot set song', () => deny(updateDoc(doc(music2, 'events/mediaGrp'), { assignmentStatus: 'available', song: 'X' })));
+  await t('non-member (not in assignedUids) cannot change assignmentStatus', () => deny(updateDoc(doc(nursery, 'events/grp'), { assignmentStatus: 'available' })));
+  await t('non-member of Media group cannot change assignmentStatus', () => deny(updateDoc(doc(nursery, 'events/mediaGrp'), { assignmentStatus: 'available' })));
+  await t('pending user listed in assignedUids cannot reply (not approved)', () => deny(updateDoc(doc(unappr, 'events/pendGrp'), { assignmentStatus: 'available' })));
+  await t('non-assignee cannot self-add to assignedUids', () => deny(updateDoc(doc(nursery, 'events/grp'), { assignedUids: ['music', 'music2', 'nursery'] })));
+  await t('non-assignee cannot self-add to assignedUids in same write as status', () => deny(updateDoc(doc(nursery, 'events/grp'), { assignmentStatus: 'available', assignedUids: ['music', 'music2', 'nursery'] })));
+  await t('non-assignee cannot self-add via assignedToUid in same write', () => deny(updateDoc(doc(nursery, 'events/grp'), { assignmentStatus: 'available', assignedToUid: 'nursery' })));
+  await t('non-assignee cannot self-add via songLeadUid in same write', () => deny(updateDoc(doc(nursery, 'events/grp'), { assignmentStatus: 'available', songLeadUid: 'nursery' })));
+  await t('member cannot create event already assigning self', () => deny(setDoc(doc(nursery, 'events/newSelf'), { title: 'X', ministry: 'Music Ministry', createdByUid: 'nursery', assignedUids: ['nursery'] })));
+  await t('assignedUids stored as string: uid is not treated as member', () => deny(updateDoc(doc(music2, 'events/auStr'), { assignmentStatus: 'available' })));
+  await t('assignedUids stored as map: uid key is not treated as member', () => deny(updateDoc(doc(music2, 'events/auMap'), { assignmentStatus: 'available' })));
+  await t('[leaders-only] assignedUids null: song lead cannot set assignmentStatus', () => deny(updateDoc(doc(music, 'events/auNull'), { assignmentStatus: 'available' })));
+  await t('assignedUids null: non-assignee denied', () => deny(updateDoc(doc(music2, 'events/auNull'), { assignmentStatus: 'available' })));
+  await t('music leader can set assignedUids on Music event', () => allow(updateDoc(doc(leader, 'events/grp'), { assignedUids: ['music', 'music2', 'nursery'] })));
+  await t('admin can set assignedUids on any event', () => allow(updateDoc(doc(admin, 'events/mediaGrp'), { assignedUids: ['plain'] })));
+  await t('nursery leader can set assignedUids on Nursery event', () => allow(updateDoc(doc(nurlead, 'events/nurGrp'), { assignedUids: ['nursery', 'music2'] })));
+  await t('music leader cannot set assignedUids on Nursery event', () => deny(updateDoc(doc(leader, 'events/nurGrp'), { assignedUids: ['leader'] })));
+  await t('nursery leader cannot set assignedUids on Music event', () => deny(updateDoc(doc(nurlead, 'events/grp'), { assignedUids: ['nurlead'] })));
+  await t('leader creates event with assignedUids list', () => allow(addDoc(collection(leader, 'events'), { title: 'G', ministry: 'Music Ministry', date: '2027-01-03', createdByUid: 'leader', assignedToUid: 'music', assignedUids: ['music', 'music2'] })));
+  await t('leader cannot write assignedUids as string', () => deny(updateDoc(doc(leader, 'events/grp'), { assignedUids: 'music' })));
+  await t('leader cannot write assignedUids as map', () => deny(addDoc(collection(leader, 'events'), { title: 'G', ministry: 'Music Ministry', createdByUid: 'leader', assignedUids: { music: true } })));
+  await t('member cannot create event with assignedUids', () => deny(addDoc(collection(music2, 'events'), { title: 'G', ministry: 'Music Ministry', createdByUid: 'music2', assignedUids: ['music2'] })));
+
+  console.log('\n== Events: leaders-only assignmentStatus (decision b, strict)');
+  await t('music leader can set assignmentStatus on Music event', () => allow(updateDoc(doc(leader, 'events/grp'), { assignmentStatus: 'available' })));
+  await t('admin can set assignmentStatus on any event', () => allow(updateDoc(doc(admin, 'events/mediaGrp'), { assignmentStatus: 'unavailable' })));
+  await t('nursery leader can set assignmentStatus on Nursery event', () => allow(updateDoc(doc(nurlead, 'events/nurGrp'), { assignmentStatus: 'available' })));
+  await t('nursery leader cannot set assignmentStatus on Music event', () => deny(updateDoc(doc(nurlead, 'events/grp'), { assignmentStatus: 'available' })));
+  await t('music leader cannot set assignmentStatus on Nursery event', () => deny(updateDoc(doc(leader, 'events/nurGrp'), { assignmentStatus: 'available' })));
+  await t('non-song-lead assignedUids member cannot set song/title alone', () => deny(updateDoc(doc(music2, 'events/grp'), { song: 'X' })));
+  await t('non-song-lead assignedUids member cannot set title alone', () => deny(updateDoc(doc(music2, 'events/grp'), { title: 'hijack' })));
+  await t('Media assignedToUid (no songLeadUid) cannot set song/title', () => deny(updateDoc(doc(plain, 'events/mediaGrp'), { title: 'hijack' })));
+  await t('unapproved song lead cannot set song', () => deny(updateDoc(doc(unappr, 'events/pendGrp'), { song: 'X' })));
+
   console.log('\n== scheduleRequests');
   await t('assignee queries own requests', () => allow(getDocs(query(collection(music, 'scheduleRequests'), where('assignedToUid', '==', 'music')))));
   await t('member cannot list all requests', () => deny(getDocs(collection(music, 'scheduleRequests'))));
   await t('other member cannot query someone elses requests', () => deny(getDocs(query(collection(music, 'scheduleRequests'), where('assignedToUid', '==', 'nursery')))));
-  await t('leader lists all requests', () => allow(getDocs(collection(leader, 'scheduleRequests'))));
+  await t('[scope] nursery leader lists all requests -> see scoped tests', () => deny(getDocs(collection(leader, 'scheduleRequests'))));
   await t('assignee responds to own request', () => allow(updateDoc(doc(music, 'scheduleRequests/r1'), { status: 'available', respondedAt: new Date() })));
   await t('other member cannot respond to request', () => deny(updateDoc(doc(plain, 'scheduleRequests/r1'), { status: 'available' })));
+  await t('group member music2 answers own scheduleRequest (status/respondedAt)', () => allow(updateDoc(doc(music2, 'scheduleRequests/rq2'), { status: 'unavailable', respondedAt: new Date() })));
+  await t('song lead answers own scheduleRequest with song', () => allow(updateDoc(doc(music, 'scheduleRequests/r1'), { status: 'available', respondedAt: new Date(), song: 'Amazing Grace' })));
+  await t('assignee cannot set invalid status on own request', () => deny(updateDoc(doc(music, 'scheduleRequests/r1'), { status: 'maybe' })));
+  await t('assignee cannot change assignedUids on own request', () => deny(updateDoc(doc(music2, 'scheduleRequests/rq2'), { status: 'available', assignedUids: ['music2', 'nursery'] })));
+  await t('assignee cannot change eventId on own request', () => deny(updateDoc(doc(music2, 'scheduleRequests/rq2'), { status: 'available', eventId: 'sched' })));
+  await t('unapproved user cannot answer a request assigned to them', () => deny(updateDoc(doc(unappr, 'scheduleRequests/rqU'), { status: 'available' })));
+  await t('assignedUids member cannot answer another member\'s request', () => deny(updateDoc(doc(music2, 'scheduleRequests/r1'), { status: 'available' })));
   await t('assignee cannot reassign request', () => deny(updateDoc(doc(music, 'scheduleRequests/r1'), { assignedToUid: 'nursery' })));
   await t('member cannot create request', () => deny(addDoc(collection(music, 'scheduleRequests'), { assignedToUid: 'nursery', createdByUid: 'music', status: 'pending' })));
-  await t('leader creates request', () => allow(addDoc(collection(leader, 'scheduleRequests'), { assignedToUid: 'music', createdByUid: 'leader', status: 'pending' })));
+  await t('music leader creates request with ministry', () => allow(addDoc(collection(leader, 'scheduleRequests'), { assignedToUid: 'music', createdByUid: 'leader', status: 'pending', ministry: 'Music Ministry' })));
+
+  console.log('\n== scheduleRequests: leadership scoped to own ministry (decision 1)');
+  await t('[scope] music leader lists Music requests (ministry==Music Ministry)', () => allow(getDocs(query(collection(leader, 'scheduleRequests'), where('ministry', '==', 'Music Ministry')))));
+  await t('[scope] music leader lists requests they created (createdByUid==me)', () => allow(getDocs(query(collection(leader, 'scheduleRequests'), where('createdByUid', '==', 'leader')))));
+  await t('[scope] music leader cannot list all requests (includes other ministries)', () => deny(getDocs(collection(leader, 'scheduleRequests'))));
+  await t('[scope] music leader cannot read a Nursery request', () => deny(getDoc(doc(leader, 'scheduleRequests/rqN'))));
+  await t('[scope] nursery leader reads a Nursery request', () => allow(getDoc(doc(nurlead, 'scheduleRequests/rqN'))));
+  await t('[scope] music leader creates Music request', () => allow(addDoc(collection(leader, 'scheduleRequests'), { assignedToUid: 'music', createdByUid: 'leader', status: 'pending', ministry: 'Music Ministry' })));
+  await t('[scope] music leader cannot create Nursery request', () => deny(addDoc(collection(leader, 'scheduleRequests'), { assignedToUid: 'nursery', createdByUid: 'leader', status: 'pending', ministry: 'Nursery' })));
+  await t('[scope] leader cannot create request without ministry', () => deny(addDoc(collection(leader, 'scheduleRequests'), { assignedToUid: 'music', createdByUid: 'leader', status: 'pending' })));
+  await t('[scope] music leader updates Music request', () => allow(updateDoc(doc(leader, 'scheduleRequests/r1'), { status: 'pending' })));
+  await t('[scope] nursery leader cannot update Music request', () => deny(updateDoc(doc(nurlead, 'scheduleRequests/r1'), { status: 'pending' })));
+  await t('[scope] music leader cannot move a request to Nursery', () => deny(updateDoc(doc(leader, 'scheduleRequests/r1'), { ministry: 'Nursery' })));
+  await t('[scope] nursery leader cannot update Music request status of assignee', () => deny(updateDoc(doc(nurlead, 'scheduleRequests/rq2'), { respondedAt: new Date() })));
+  await t('[scope] nursery leader deletes Nursery request', () => allow(deleteDoc(doc(nurlead, 'scheduleRequests/rqN'))));
+  await t('[scope] music leader cannot delete Nursery request', () => deny(deleteDoc(doc(leader, 'scheduleRequests/rqN2'))));
+  await t('[scope] admin lists all requests', () => allow(getDocs(collection(admin, 'scheduleRequests'))));
+  await t('[scope] admin deletes request with no ministry', () => allow(deleteDoc(doc(admin, 'scheduleRequests/rqNoMin'))));
+  await t('[scope] leader cannot delete request with no ministry', () => deny(deleteDoc(doc(leader, 'scheduleRequests/rqNoMin'))));
+
+  console.log('\n== Songs (decision c)');
+  await t('[songs] member updates own songs', () => allow(updateDoc(doc(music, 'users/music'), { songs: ['Amazing Grace'] })));
+  await t('[songs] member cannot edit another member songs', () => deny(updateDoc(doc(music2, 'users/music'), { songs: ['X'] })));
+  await t('[songs] music leader adds songs to another member profile', () => allow(updateDoc(doc(leader, 'users/nursery'), { songs: ['How Great Thou Art'] })));
+  await t('[songs] admin edits another member songs', () => allow(updateDoc(doc(admin, 'users/nursery'), { songs: ['It Is Well'] })));
+  await t('[songs] nursery leader cannot edit another member songs', () => deny(updateDoc(doc(nurlead, 'users/music'), { songs: ['X'] })));
+  await t('[songs] soul winning leader cannot edit another member songs', () => deny(updateDoc(doc(swlead, 'users/music'), { songs: ['X'] })));
+  await t('[songs] leader-role Music member who does not lead Music cannot edit others songs', () => deny(updateDoc(doc(musicrole, 'users/music'), { songs: ['X'] })));
+  await t('[songs] music leader updates songs on a musicGroups doc (any group)', () => allow(updateDoc(doc(leader, 'musicGroups/g1'), { songs: ['Amazing Grace'] })));
+  await t('[songs] nursery leader cannot write musicGroups songs', () => deny(updateDoc(doc(nurlead, 'musicGroups/g1'), { songs: ['X'] })));
+  await t('[songs] leader-role Music member who does not lead Music cannot write musicGroups', () => deny(setDoc(doc(musicrole, 'musicGroups/g3'), { name: 'X' })));
+  await t('[songs] member cannot write musicGroups songs', () => deny(updateDoc(doc(music, 'musicGroups/g1'), { songs: ['X'] })));
+  await t('[songs] music leader cannot change other profile fields via songs mirror', () => deny(updateDoc(doc(leader, 'users/nursery'), { songs: ['X'], phone: '1' })));
+
+  console.log('\n== Pending avatars (decision d)');
+  await t('[avatar] pending user cannot set own photoURL', () => deny(updateDoc(doc(unappr, 'users/unappr'), { photoURL: 'https://x/a.jpg' })));
+  await t('[avatar] pending user cannot set own photoPath/photoUpdatedAt', () => deny(updateDoc(doc(pend2, 'users/pend2'), { photoPath: 'profile-pics/pend2/avatar.jpg', photoUpdatedAt: new Date() })));
+  await t('[avatar] pending user can still edit own name', () => allow(updateDoc(doc(pend2, 'users/pend2'), { name: 'Pending Two' })));
+  await t('[avatar] new signup cannot create profile with photoURL', () => deny(setDoc(doc(dbOf('newuser7'), 'users/newuser7'), { name: 'N', approved: false, role: 'member', photoURL: 'https://x/a.jpg' })));
+  await t('[avatar] approved member can set own photoURL', () => allow(updateDoc(doc(music, 'users/music'), { photoURL: 'https://x/a.jpg', photoPath: 'profile-pics/music/avatar.jpg', photoUpdatedAt: new Date() })));
+  await t('[avatar] admin can set photoURL on pending user', () => allow(updateDoc(doc(admin, 'users/pend2'), { photoURL: 'https://x/a.jpg' })));
 
   console.log('\n== Direct messages / conversations / reads / fcmTokens');
   await t('participant reads conversation', () => allow(getDoc(doc(music, 'conversations/music__nursery'))));
@@ -244,7 +371,10 @@ async function main() {
   const jpg = { contentType: 'image/jpeg' };
   await t('anon cannot read profile pic', () => deny(getBytes(ref(stOf(null), 'profile-pics/music/avatar.jpg')).catch(e => { if (e.code === 'storage/object-not-found') return 'nf'; throw e; })));
   await t('approved member uploads own avatar (<=5MB jpeg)', () => allow(uploadBytes(ref(stOf('music'), 'profile-pics/music/avatar.jpg'), bytes(1024), jpg)));
-  await t('pending user uploads own avatar', () => allow(uploadBytes(ref(stOf('sneaky'), 'profile-pics/sneaky/avatar.jpg'), bytes(1024), jpg)));
+  await t('[avatar] pending user cannot upload own avatar', () => deny(uploadBytes(ref(stOf('unappr'), 'profile-pics/unappr/avatar.jpg'), bytes(1024), jpg)));
+  await t('[avatar] pending user cannot overwrite own avatar', () => deny(uploadBytes(ref(stOf('pend2'), 'profile-pics/pend2/avatar.jpg'), bytes(1024), jpg)));
+  await t('[avatar] pending user can read own existing avatar', () => allow(getBytes(ref(stOf('unappr'), 'profile-pics/unappr/avatar.jpg')).catch(e => { if (e.code === 'storage/object-not-found') return 'nf'; throw e; })));
+  await t('[avatar] admin can upload avatar for pending user', () => allow(uploadBytes(ref(stOf('admin'), 'profile-pics/unappr/avatar.jpg'), bytes(1024), jpg)));
   await t('member cannot upload avatar into another users folder', () => deny(uploadBytes(ref(stOf('nursery'), 'profile-pics/music/avatar.jpg'), bytes(1024), jpg)));
   await t('admin can upload avatar for another user', () => allow(uploadBytes(ref(stOf('admin'), 'profile-pics/nursery/avatar.jpg'), bytes(1024), jpg)));
   await t('avatar over 5MB denied', () => deny(uploadBytes(ref(stOf('music'), 'profile-pics/music/avatar.jpg'), bytes(5 * 1024 * 1024 + 1), jpg)));
