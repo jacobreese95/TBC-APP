@@ -147,8 +147,20 @@ function switchTab(name) {
   document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
   document.getElementById('panel-' + name).classList.add('active');
 }
+function safeUrl(url) {
+  var s = String(url == null ? '' : url).trim();
+  if (!s) return '';
+  var probe = s.replace(/[\u0000-\u0020\u007f]+/g, '');
+  if (/^https?:\/\//i.test(probe)) return s;
+  if (/^[a-z][a-z0-9+.\-]*:/i.test(probe) || probe.indexOf('//') === 0) return '';
+  return s;
+}
+function escapeJsSq(str) {
+  return escapeHtml(String(str == null ? '' : str).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029'));
+}
+
 function escapeHtml(str) {
-  return String(str || '').replace(/&/g,'&').replace(/</g,'<').replace(/>/g,'>').replace(/"/g,'"');
+  return String(str == null ? '' : str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 requireApprovedUser().then(function (profile) {
   if (!profile) return;
@@ -301,8 +313,8 @@ function renderGallery() {
   }
   grid.innerHTML = list.map(function (p) {
     const dateStr = p.createdAt && p.createdAt.toDate ? p.createdAt.toDate().toLocaleString() : '';
-    return '<div class="gallery-item" onclick="openLightbox(\'' + p.id + '\')">' +
-      '<img src="' + escapeHtml(p.url) + '" alt="" loading="lazy">' +
+    return '<div class="gallery-item" onclick="openLightbox(\'' + escapeJsSq(p.id) + '\')">' +
+      '<img src="' + escapeHtml(safeUrl(p.url)) + '" alt="" loading="lazy">' +
       '<div class="gallery-meta"><strong>' + escapeHtml(p.caption || '(no caption)') + '</strong><br>' +
       escapeHtml(p.event || '') + ' · ' + escapeHtml(p.uploadedBy || '') +
       (dateStr ? '<br>' + dateStr : '') + '</div></div>';
@@ -315,7 +327,7 @@ function showLightboxAtIndex(idx) {
   var p = photos[idx];
   if (!p) return;
   currentLightboxId = p.id;
-  document.getElementById('lbImage').src = p.url;
+  document.getElementById('lbImage').src = safeUrl(p.url);
   var dateStr = p.createdAt && p.createdAt.toDate ? p.createdAt.toDate().toLocaleString() : '';
   document.getElementById('lbCaption').innerHTML =
     '<strong>' + escapeHtml(p.caption || '(no caption)') + '</strong><br>' +

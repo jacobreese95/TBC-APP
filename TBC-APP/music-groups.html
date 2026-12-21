@@ -103,7 +103,10 @@ function toggleDrawer(){
 document.getElementById('drawer').classList.toggle('open');
 document.getElementById('overlay').classList.toggle('open');
 }
-function escapeHtml(s){return String(s||'').replace(/&/g,'&').replace(/</g,'<').replace(/>/g,'>').replace(/"/g,'"')}
+function escapeHtml(s){return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')}
+function escapeJsSq(str) {
+  return escapeHtml(String(str == null ? '' : str).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029'));
+}
 
 async function loadDirectory(){
 try{
@@ -128,7 +131,7 @@ input.addEventListener('input',function(){
 const q=input.value.trim().toLowerCase();
 if(!q){results.classList.remove('open');results.innerHTML='';return}
 const matches=directory.filter(p=>p.name.toLowerCase().includes(q)||(p.email&&p.email.toLowerCase().includes(q))).filter(p=>!selectedMembers.some(m=>m.uid===p.uid)).slice(0,12);
-results.innerHTML=matches.length?matches.map(p=>'<div onclick="addMember(\''+p.uid+'\')">'+escapeHtml(p.name)+'</div>').join(''):'<div style="color:#7a8fac">No matches</div>';
+results.innerHTML=matches.length?matches.map(p=>'<div onclick="addMember(\''+escapeJsSq(p.uid)+'\')">'+escapeHtml(p.name)+'</div>').join(''):'<div style="color:#7a8fac">No matches</div>';
 results.classList.add('open');
 });
 document.addEventListener('click',e=>{if(!e.target.closest('.person-wrap'))results.classList.remove('open')});
@@ -150,14 +153,14 @@ refreshSongLeadSelect();
 }
 function renderMemberChips(){
 document.getElementById('memberChips').innerHTML=selectedMembers.map(m=>
-'<span>'+escapeHtml(m.name)+' <button type="button" onclick="removeMember(\''+m.uid+'\')">&times;</button></span>'
+'<span>'+escapeHtml(m.name)+' <button type="button" onclick="removeMember(\''+escapeJsSq(m.uid)+'\')">&times;</button></span>'
 ).join('');
 }
 function refreshSongLeadSelect(){
 const sel=document.getElementById('songLeadSelect');
 const cur=sel.value;
 sel.innerHTML='<option value="">— Select after adding members —</option>'+
-selectedMembers.map(m=>'<option value="'+m.uid+'">'+escapeHtml(m.name)+'</option>').join('');
+selectedMembers.map(m=>'<option value="'+escapeHtml(m.uid)+'">'+escapeHtml(m.name)+'</option>').join('');
 if(selectedMembers.some(m=>m.uid===cur))sel.value=cur;
 }
 function addSongToForm(){
@@ -284,7 +287,7 @@ const members=(g.members||[]).map(m=>m.name).join(', ')||'—';
 const songs=(g.songs||[]).map(s=>'<span class="chip song">'+escapeHtml(s)+'</span>').join('')||'<span class="meta">No songs yet</span>';
 const lead=g.songLeadName?'<span class="chip lead">Song lead: '+escapeHtml(g.songLeadName)+'</span>':'';
 const mine=uid&&(g.memberUids||[]).includes(uid);
-const actions=canManage?'<div class="btn-row" style="margin-top:12px"><button type="button" class="menu-btn" onclick="editGroup(\''+g.id+'\')">Edit</button><button type="button" class="menu-btn" style="background:#7a8fac" onclick="deleteGroup(\''+g.id+'\',\''+escapeHtml(g.name||'')+'\')">Delete</button></div>':'';
+const actions=canManage?'<div class="btn-row" style="margin-top:12px"><button type="button" class="menu-btn" onclick="editGroup(\''+escapeJsSq(g.id)+'\')">Edit</button><button type="button" class="menu-btn" style="background:#7a8fac" onclick="deleteGroup(\''+escapeJsSq(g.id)+'\',\''+escapeJsSq(g.name||'')+'\')">Delete</button></div>':'';
 return '<div class="group-card">'+
 '<h3>'+escapeHtml(g.name||'Group')+(mine?' <span class="meta">(you)</span>':'')+'</h3>'+
 '<div class="meta">Members: '+escapeHtml(members)+'</div>'+

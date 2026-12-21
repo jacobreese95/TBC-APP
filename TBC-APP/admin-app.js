@@ -4,6 +4,19 @@ const MINISTRY_CHATS = ['Whole Church', 'Music Ministry', 'Sentry', 'Nursery', '
         const storage = firebase.storage();
         var allAdminUsers = [];
 
+// Escape user-controlled text before putting it into innerHTML (stored XSS fix).
+function escapeHtml(str) {
+  return String(str == null ? '' : str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+function safeUrl(url) {
+  var s = String(url == null ? '' : url).trim();
+  if (!s) return '';
+  var probe = s.replace(/[\u0000-\u0020\u007f]+/g, '');
+  if (/^https?:\/\//i.test(probe)) return s;
+  if (/^[a-z][a-z0-9+.\-]*:/i.test(probe) || probe.indexOf('//') === 0) return '';
+  return s;
+}
+
         function filterAdminUsers() {
             const container = document.getElementById('users-list');
             const countEl = document.getElementById('adminSearchCount');
@@ -27,7 +40,7 @@ const MINISTRY_CHATS = ['Whole Church', 'Music Ministry', 'Sentry', 'Nursery', '
             }
             if (!shown) {
                 container.innerHTML = q
-                    ? '<p class="hint">No members match "' + q.replace(/</g,'<') + '".</p>'
+                    ? '<p class="hint">No members match "' + escapeHtml(q) + '".</p>'
                     : '<p class="hint">No users found.</p>';
             }
         }
@@ -79,7 +92,7 @@ const MINISTRY_CHATS = ['Whole Church', 'Music Ministry', 'Sentry', 'Nursery', '
                 filterAdminUsers();
             } catch (err) {
                 console.error('loadUsers error', err);
-                container.innerHTML = 'Error loading users: ' + err.message;
+                container.innerHTML = 'Error loading users: ' + escapeHtml(err.message);
             }
         }
 
@@ -114,11 +127,11 @@ const MINISTRY_CHATS = ['Whole Church', 'Music Ministry', 'Sentry', 'Nursery', '
             });
             leaderHTML += '</div>';
 
-            const joinedVal = user.churchJoinedYear || (user.churchJoinedDate ? String(user.churchJoinedDate).slice(0,4) : '');
-            const birthdayVal = user.birthday || '';
-            const phoneVal = (user.phone || '').replace(/"/g, '"');
-            const addressVal = (user.address || '').replace(/"/g, '"');
-            const nameVal = (user.name || '').replace(/"/g, '"');
+            const joinedVal = escapeHtml(user.churchJoinedYear || (user.churchJoinedDate ? String(user.churchJoinedDate).slice(0,4) : ''));
+            const birthdayVal = escapeHtml(user.birthday || '');
+            const phoneVal = escapeHtml(user.phone || '');
+            const addressVal = escapeHtml(user.address || '');
+            const nameVal = escapeHtml(user.name || '');
 
             let profileHTML = '<div class="profile-fields">';
             profileHTML += '<label class="section-label" style="margin-top:0">Member info (admin can edit)</label>';
@@ -140,7 +153,7 @@ const MINISTRY_CHATS = ['Whole Church', 'Music Ministry', 'Sentry', 'Nursery', '
             profileHTML += '<label class="section-label" style="margin-top:10px">Profile photo</label>';
             profileHTML += '<div class="admin-avatar-row">';
             if (photoURL) {
-                profileHTML += '<img class="admin-avatar" id="avatar-img-' + user.uid + '" src="' + photoURL.replace(/"/g, '"') + '" alt="Photo">';
+                profileHTML += '<img class="admin-avatar" id="avatar-img-' + user.uid + '" src="' + escapeHtml(safeUrl(photoURL)) + '" alt="Photo">';
             } else {
                 profileHTML += '<div class="admin-avatar-placeholder" id="avatar-ph-' + user.uid + '">No<br>photo</div>';
                 profileHTML += '<img class="admin-avatar" id="avatar-img-' + user.uid + '" src="" alt="Photo" style="display:none">';
@@ -148,16 +161,16 @@ const MINISTRY_CHATS = ['Whole Church', 'Music Ministry', 'Sentry', 'Nursery', '
             profileHTML += '<div style="flex:1">';
             profileHTML += '<input type="file" accept="image/*" id="photo-file-' + user.uid + '" onchange="adminUploadPhoto(\'' + user.uid + '\', this)">';
             profileHTML += '<div class="photo-status" id="photo-status-' + user.uid + '"></div>';
-            profileHTML += '<input type="hidden" id="photoURL-' + user.uid + '" value="' + photoURL.replace(/"/g, '"') + '">';
+            profileHTML += '<input type="hidden" id="photoURL-' + user.uid + '" value="' + escapeHtml(photoURL) + '">';
             profileHTML += '</div></div>';
 
             profileHTML += '<label class="section-label" for="songs-' + user.uid + '">Songs (one per line)</label>';
             profileHTML += '<p class="hint" style="margin-top:0">These are songs this person can sing. Edit freely — as many as you want.</p>';
-            profileHTML += '<textarea class="admin-edit-area" id="songs-' + user.uid + '" rows="5" placeholder="Amazing Grace\nHow Great Thou Art">' + songs.map(function(s){ return String(s).replace(/</g,'<'); }).join('\n') + '</textarea>';
+            profileHTML += '<textarea class="admin-edit-area" id="songs-' + user.uid + '" rows="5" placeholder="Amazing Grace\nHow Great Thou Art">' + songs.map(function(s){ return escapeHtml(s); }).join('\n') + '</textarea>';
 
             profileHTML += '<label class="section-label" for="groups-' + user.uid + '">Music groups (unlimited — one per line)</label>';
             profileHTML += '<p class="hint" style="margin-top:0">Add as many groups as needed, same as songs. Example: Reese Family, Youth Trio, Choir.</p>';
-            profileHTML += '<textarea class="admin-edit-area" id="groups-' + user.uid + '" rows="5" placeholder="Reese Family\nYouth Trio\nChoir">' + groupNames.map(function(s){ return String(s).replace(/</g,'<'); }).join('\n') + '</textarea>';
+            profileHTML += '<textarea class="admin-edit-area" id="groups-' + user.uid + '" rows="5" placeholder="Reese Family\nYouth Trio\nChoir">' + groupNames.map(function(s){ return escapeHtml(s); }).join('\n') + '</textarea>';
 
             profileHTML += '</div>';
 
@@ -168,12 +181,12 @@ const MINISTRY_CHATS = ['Whole Church', 'Music Ministry', 'Sentry', 'Nursery', '
             div.innerHTML = `
                 <div class="user-header">
                     <div>
-                        <div class="user-name">${user.name || 'No name'}${roleBadge}</div>
-                        <div class="user-email">${user.email || ''}</div>
+                        <div class="user-name">${escapeHtml(user.name || 'No name')}${roleBadge}</div>
+                        <div class="user-email">${escapeHtml(user.email || '')}</div>
                     </div>
                     <div style="text-align:right;font-size:0.85rem;">
-                        <div><strong>Role:</strong> ${user.role || 'member'}</div>
-                        ${leaderOf.length ? `<div style="color:#4cb8b9;"><strong>Leads:</strong> ${leaderOf.join(', ')}</div>` : ''}
+                        <div><strong>Role:</strong> ${escapeHtml(user.role || 'member')}</div>
+                        ${leaderOf.length ? `<div style="color:#4cb8b9;"><strong>Leads:</strong> ${escapeHtml(leaderOf.join(', '))}</div>` : ''}
                     </div>
                 </div>
 
