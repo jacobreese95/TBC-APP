@@ -1,0 +1,334 @@
+rules_version = '2';
+
+// TBC-APP Firestore security rules — DRAFT (local/emulator only, NOT deployed)
+// Project target: tbc-app-60125. Deny by default; every allowed path is listed below.
+//
+// Admin detection has two paths (see report for the tradeoff):
+//   1. Custom claim  request.auth.token.admin == true   (preferred, set via Admin SDK)
+//   2. Transitional  users/{uid}.role == 'admin' && approved == true
+// Path 2 is only safe because these rules stop non-admins from writing role/approved.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------------- helpers ----------------
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function userPath() { return /databases/$(database)/documents/users/$(request.auth.uid); }
+    function hasProfile() { return signedIn() && exists(userPath()); }
+    function me() { return get(userPath()).data; }
+
+    function isAdmin() {
+      return signedIn() && (
+        request.auth.token.get('admin', false) == true ||
+        (hasProfile() && me().get('role', '') == 'admin' && me().get('approved', false) == true)
+      );
+    }
+    function isApproved() {
+      return isAdmin() || (hasProfile() && me().get('approved', false) == true);
+    }
+    // Leader of a ministry: admin, or approved user whose leaderOf contains it.
+    function leadsMinistry(m) {
+      return isAdmin() || (isApproved() && m is string && m in me().get('leaderOf', []));
+    }
+    function isAnyLeader() {
+      return isAdmin() || (isApproved() && me().get('leaderOf', []).size() > 0);
+    }
+    function isMusicManager() {
+      return isAdmin() || (isApproved() && (
+        'Music Ministry' in me().get('leaderOf', []) ||
+        (me().get('role', '') == 'leader' && 'Music Ministry' in me().get('ministries', []))
+      ));
+    }
+    function isSoulWinningManager() {
+      return isAdmin() || (isApproved() && 'Soul Winning' in me().get('leaderOf', []));
+    }
+    // Ministry chat rooms a member may use.
+    function canUseRoom(room) {
+      return isAdmin() || (isApproved() && (
+        room == 'Whole Church' ||
+        room in me().get('ministries', []) ||
+        room in me().get('leaderOf', [])
+      ));
+    }
+    function changedKeys() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+    function isStr(v, max) { return v is string && v.size() <= max; }
+    function optStr(d, k, max) { return !(k in d) || d[k] == null || isStr(d[k], max); }
+    function optList(d, k, max) { return !(k in d) || d[k] == null || (d[k] is list && d[k].size() <= max); }
+    function optBool(d, k) { return !(k in d) || d[k] is bool; }
+
+    // ---------------- users ----------------
+    // Privilege fields only admins may set/change:
+    //   approved, role, leaderOf, ministries, admin, isAdmin
+    function privilegeKeys() {
+      return ['approved', 'role', 'leaderOf', 'ministries', 'admin', 'isAdmin'];
+    }
+    function validUserShape(d) {
+      return optStr(d, 'name', 120) && optStr(d, 'email', 254) && optStr(d, 'phone', 40) &&
+             optStr(d, 'address', 300) && optStr(d, 'birthday', 20) &&
+             optStr(d, 'churchJoinedYear', 10) && optStr(d, 'churchJoinedDate', 20) &&
+             optStr(d, 'photoURL', 2048) && optStr(d, 'photoPath', 512) && optStr(d, 'theme', 20) &&
+             optList(d, 'songs', 500) && optList(d, 'musicGroupIds', 200) && optList(d, 'musicGroupNames', 200) &&
+             optBool(d, 'approved') &&
+             (!(('role') in d) || d.role in ['member', 'leader', 'admin']) &&
+             optList(d, 'leaderOf', 20) && optList(d, 'ministries', 20);
+    }
+    // Self-created profile: must start pending and unprivileged.
+    function validSelfCreate(d) {
+      return d.get('approved', false) == false &&
+             d.get('role', 'member') == 'member' &&
+             d.get('leaderOf', []).size() == 0 &&
+             d.get('ministries', []).size() == 0 &&
+             !('admin' in d) && !('isAdmin' in d) &&
+             d.keys().size() <= 20;
+    }
+    // Owner edits: cannot touch privilege fields; only known safe fields.
+    function ownerSafeUpdate() {
+      return !changedKeys().hasAny(privilegeKeys()) &&
+             changedKeys().hasOnly([
+               'name', 'email', 'phone', 'address', 'birthday', 'churchJoinedYear', 'churchJoinedDate',
+               'photoURL', 'photoPath', 'photoUpdatedAt', 'theme', 'songs',
+               'websiteHome', 'chatReads', 'dmReads', 'fcmTokens', 'reminderPrefs'
+             ]);
+    }
+    // Music leaders/admins mirror group membership and songs onto member profiles.
+    function musicMirrorUpdate() {
+      return isMusicManager() && changedKeys().hasOnly(['musicGroupIds', 'musicGroupNames', 'songs']);
+    }
+
+    match /users/{userId} {
+      allow get: if signedIn() && (uid() == userId || isAdmin() ||
+                                   (isApproved() && resource.data.get('approved', false) == true));
+      // Listing all users (incl. pending) is admin-only. Approved members may only run
+      // queries constrained to approved == true (directory, pickers, comms).
+      allow list: if isAdmin() || (isApproved() && resource.data.get('approved', false) == true);
+
+      allow create: if isAdmin() ? validUserShape(request.resource.data)
+                                 : (signedIn() && uid() == userId &&
+                                    validSelfCreate(request.resource.data) &&
+                                    validUserShape(request.resource.data));
+      allow update: if (isAdmin() && validUserShape(request.resource.data)) ||
+                       (signedIn() && uid() == userId && ownerSafeUpdate() && validUserShape(request.resource.data)) ||
+                       (signedIn() && uid() != userId && musicMirrorUpdate());
+      allow delete: if isAdmin();
+
+      match /savedMusicGroups/{groupId} {
+        allow read, write: if signedIn() && uid() == userId;
+      }
+      // Push tokens: owner only (never readable by other members).
+      match /fcmTokens/{tokenId} {
+        allow read, write: if signedIn() && uid() == userId;
+      }
+      match /reads/{readId} {
+        allow read, write: if signedIn() && uid() == userId;
+      }
+    }
+
+    // ---------------- events ----------------
+    function isPublicEvent(d) {
+      // Explicit flag wins; legacy events without the flag follow the events.html default
+      // (Whole Church events are public).
+      // Safe option: only an explicit public == true is readable without login.
+      // Legacy events without the flag stay private until an admin marks them public.
+      return 'public' in d && d.public == true;
+    }
+    function validEvent(d) {
+      return isStr(d.get('title', ''), 200) && optStr(d, 'description', 5000) &&
+             optStr(d, 'date', 10) && optStr(d, 'time', 20) && optStr(d, 'ministry', 60) &&
+             optBool(d, 'public') && optList(d, 'assignedPeople', 50);
+    }
+    function isAssignedToEvent(d) {
+      return d.get('assignedToUid', '') == uid() || d.get('songLeadUid', '') == uid();
+    }
+    // Volunteer reply: calendar-app-part2.js respondRequest() writes
+    //   { assignmentStatus } or, for a music song lead, { assignmentStatus, song, title }.
+    function volunteerReply() {
+      return isApproved() && isAssignedToEvent(resource.data) &&
+             'assignmentStatus' in changedKeys() &&
+             (!changedKeys().hasAny(['song', 'title']) ||
+               resource.data.get('songLeadUid', '') == uid()) &&
+             changedKeys().hasOnly(['assignmentStatus', 'song', 'title']) &&
+             request.resource.data.get('assignmentStatus', '') in ['available', 'unavailable', 'pending'] &&
+             optStr(request.resource.data, 'song', 200) && optStr(request.resource.data, 'title', 300);
+    }
+    function canManageEvent(d) {
+      return isAdmin() || (isApproved() && d.get('ministry', '') in me().get('leaderOf', []));
+    }
+
+    match /events/{eventId} {
+      allow get, list: if isApproved() || isPublicEvent(resource.data);
+      allow create: if canManageEvent(request.resource.data) &&
+                       request.resource.data.get('createdByUid', '') == uid() &&
+                       validEvent(request.resource.data);
+      allow update: if (canManageEvent(resource.data) &&
+                        (isAdmin() || canManageEvent(request.resource.data)) &&
+                        validEvent(request.resource.data)) ||
+                       volunteerReply();
+      allow delete: if canManageEvent(resource.data);
+    }
+
+    // ---------------- scheduleRequests ----------------
+    match /scheduleRequests/{reqId} {
+      allow get: if isApproved() && (isAnyLeader() ||
+                   resource.data.get('assignedToUid', '') == uid() ||
+                   resource.data.get('createdByUid', '') == uid());
+      allow list: if isApproved() && (isAnyLeader() ||
+                   resource.data.get('assignedToUid', '') == uid() ||
+                   resource.data.get('createdByUid', '') == uid());
+      allow create: if isAnyLeader() && request.resource.data.get('createdByUid', '') == uid() &&
+                       isStr(request.resource.data.get('assignedToUid', ''), 128);
+      // Assignee responds: status / respondedAt / song only.
+      allow update: if isAnyLeader() ||
+                       (isApproved() && resource.data.get('assignedToUid', '') == uid() &&
+                        changedKeys().hasOnly(['status', 'respondedAt', 'song']) &&
+                        request.resource.data.get('status', '') in ['pending', 'available', 'unavailable']);
+      allow delete: if isAnyLeader();
+    }
+
+    // ---------------- ministry chats ----------------
+    match /chats/{room} {
+      allow read: if canUseRoom(room);
+      allow write: if isAdmin();
+
+      match /messages/{msgId} {
+        allow read: if canUseRoom(room);
+        allow create: if canUseRoom(room) &&
+                         request.resource.data.get('uid', '') == uid() &&
+                         isStr(request.resource.data.get('text', ''), 4000) &&
+                         request.resource.data.get('text', '').size() > 0 &&
+                         optStr(request.resource.data, 'name', 120) &&
+                         optBool(request.resource.data, 'isPrayer') &&
+                         request.resource.data.keys().hasOnly(['text', 'name', 'uid', 'isPrayer', 'createdAt']);
+        allow update: if isAdmin();
+        allow delete: if isAdmin() || (canUseRoom(room) && resource.data.get('uid', '') == uid());
+      }
+      // Read receipts: everyone in the room can see them; only the owner writes their own.
+      match /reads/{readerId} {
+        allow read: if canUseRoom(room);
+        allow write: if canUseRoom(room) && uid() == readerId &&
+                        (request.method == 'delete' || request.resource.data.get('uid', uid()) == uid());
+      }
+    }
+
+    // ---------------- direct messages (feature/comms-calendar) ----------------
+    function convParts(cid) {
+      return get(/databases/$(database)/documents/conversations/$(cid)).data.get('participants', []);
+    }
+    function validConversation(cid, d) {
+      return d.participants is list && d.participants.size() == 2 &&
+             d.participants[0] is string && d.participants[1] is string &&
+             d.participants[0] < d.participants[1] &&
+             cid == d.participants[0] + '__' + d.participants[1] &&
+             uid() in d.participants &&
+             optStr(d, 'lastMessage', 200);
+    }
+    match /conversations/{cid} {
+      allow get, list: if isApproved() && uid() in resource.data.get('participants', []);
+      allow create: if isApproved() && validConversation(cid, request.resource.data);
+      allow update: if isApproved() && uid() in resource.data.participants &&
+                       request.resource.data.participants == resource.data.participants &&
+                       validConversation(cid, request.resource.data);
+      allow delete: if isAdmin();
+
+      match /messages/{msgId} {
+        allow read: if isApproved() && uid() in convParts(cid);
+        allow create: if isApproved() && uid() in convParts(cid) &&
+                         request.resource.data.get('senderId', '') == uid() &&
+                         isStr(request.resource.data.get('text', ''), 4000) &&
+                         request.resource.data.text.size() > 0;
+        allow update: if false;
+        allow delete: if isAdmin() || (isApproved() && resource.data.get('senderId', '') == uid());
+      }
+      match /reads/{readerId} {
+        allow read: if isApproved() && uid() in convParts(cid);
+        allow write: if isApproved() && uid() in convParts(cid) && uid() == readerId &&
+                        (request.method == 'delete' || request.resource.data.get('uid', uid()) == uid());
+      }
+    }
+
+    // Top-level messages: comms "compat" DM fallback. Participant-only.
+    match /messages/{msgId} {
+      allow get, list: if isApproved() && uid() in resource.data.get('participants', []);
+      allow create: if isApproved() &&
+                       request.resource.data.get('kind', '') == 'dm' &&
+                       request.resource.data.get('senderId', '') == uid() &&
+                       request.resource.data.participants is list &&
+                       request.resource.data.participants.size() == 2 &&
+                       uid() in request.resource.data.participants &&
+                       request.resource.data.get('recipientId', '') in request.resource.data.participants &&
+                       request.resource.data.get('recipientId', '') != uid() &&
+                       isStr(request.resource.data.get('text', ''), 4000) &&
+                       request.resource.data.text.size() > 0;
+      allow update: if false;
+      allow delete: if isAdmin() || (isApproved() && resource.data.get('senderId', '') == uid());
+    }
+
+    // ---------------- photos ----------------
+    match /photos/{photoId} {
+      allow read: if isApproved();
+      allow create: if isApproved() &&
+                       request.resource.data.get('uploadedByUid', '') == uid() &&
+                       optStr(request.resource.data, 'caption', 200) &&
+                       optStr(request.resource.data, 'url', 2048) &&
+                       optStr(request.resource.data, 'storagePath', 512);
+      allow update: if isAdmin() || (isApproved() && resource.data.get('uploadedByUid', '') == uid() &&
+                       !changedKeys().hasAny(['uploadedByUid', 'storagePath', 'url']));
+      allow delete: if isAdmin() || (isApproved() && resource.data.get('uploadedByUid', '') == uid());
+    }
+
+    // ---------------- music groups ----------------
+    match /musicGroups/{groupId} {
+      allow read: if isApproved();
+      allow create, update: if isMusicManager() &&
+                               isStr(request.resource.data.get('name', ''), 120) &&
+                               optList(request.resource.data, 'memberUids', 50);
+      allow delete: if isMusicManager();
+    }
+
+    // ---------------- soul winning ----------------
+    match /soulWinningLeads/{leadId} {
+      allow read: if isApproved();
+      allow create: if isApproved() && request.resource.data.get('createdByUid', '') == uid() &&
+                       isStr(request.resource.data.get('name', ''), 200);
+      allow update, delete: if isSoulWinningManager() ||
+                               (isApproved() && resource.data.get('createdByUid', '') == uid());
+    }
+    match /soulWinningTerritories/{tid} {
+      allow read: if isApproved();
+      allow create, delete: if isSoulWinningManager();
+      // Managers edit freely; an assigned member may only update assignedPeople (their responseStatus).
+      allow update: if isSoulWinningManager() ||
+                       (isApproved() && uid() in resource.data.get('assignedUids', []) &&
+                        changedKeys().hasOnly(['assignedPeople']));
+    }
+    match /soulWinningAssignments/{aid} {
+      allow get, list: if isApproved() && (isSoulWinningManager() ||
+                         resource.data.get('assignedToUid', '') == uid() ||
+                         resource.data.get('createdByUid', '') == uid());
+      allow create, delete: if isSoulWinningManager();
+      allow update: if isSoulWinningManager() ||
+                       (isApproved() && resource.data.get('assignedToUid', '') == uid() &&
+                        changedKeys().hasOnly(['status', 'respondedAt']) &&
+                        request.resource.data.get('status', '') in ['pending', 'accepted', 'declined', 'available', 'unavailable']);
+    }
+
+    // ---------------- settings ----------------
+    match /settings/{docId} {
+      allow read: if isApproved();
+      allow write: if isAdmin();
+    }
+
+    // ---------------- website homepage (TBC-Website editor) ----------------
+    match /website/{docId} {
+      allow read: if true;
+      allow write: if isAdmin() && docId == 'home';
+    }
+
+    // ---------------- deny everything else ----------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
