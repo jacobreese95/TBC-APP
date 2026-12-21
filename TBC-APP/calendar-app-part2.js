@@ -1,3 +1,17 @@
+// Uids of everyone assigned to an event (rules can check array membership, not lists of maps).
+function tbcAssignedUids(people,extra){
+var out=[];
+(people||[]).forEach(function(p){if(p&&p.uid&&out.indexOf(p.uid)===-1)out.push(p.uid)});
+(extra||[]).forEach(function(u){if(u&&out.indexOf(u)===-1)out.push(u)});
+return out;
+}
+// Mirrors firestore.rules isMusicManager(): admin, or approved leader of / leader-role member of Music Ministry.
+function tbcCanMirrorSongs(){
+if(!currentProfile)return false;
+if(currentProfile.role==='admin')return true;
+var lo=currentProfile.leaderOf||[],mins=currentProfile.ministries||[];
+return lo.indexOf('Music Ministry')!==-1||(currentProfile.role==='leader'&&mins.indexOf('Music Ministry')!==-1);
+}
 async function addEvent(){
 if(!currentProfile)return;
 const date=document.getElementById('event-date').value;
@@ -25,6 +39,7 @@ var existing=allEvents.find(function(e){return e.id===editingEventId});
 if(!existing||!canEditEvent(existing)){alert('You cannot edit this event.');return}
 }else if(!isAdmin&&!leaderOf.includes(ministry)){alert('You can only create events for ministries you lead.');return}
 if(isSchedule&&ministry!=='Media'&&ministry!=='Nursery'&&ministry!=='Sentry'&&!selectedPeople.length){alert('Please assign at least one person for this schedule.');return}
+let songMirrorFailed=false;
 try{
 const eventData={date,title,description:isMusic?'':desc,ministry,time:time||null,createdByUid:auth.currentUser.uid,createdByName:currentProfile.name||currentProfile.email||'Leader',createdAt:firebase.firestore.FieldValue.serverTimestamp()};
 if(isSchedule&&selectedPeople.length){
@@ -34,6 +49,7 @@ eventData.assignedPeople=selectedPeople.map(p=>({uid:p.uid,name:p.name}));
 eventData.assignmentStatus='pending';
 eventData.songLeadUid=selectedPeople[0].uid;
 eventData.songLeadName=selectedPeople[0].name;
+eventData.assignedUids=tbcAssignedUids(selectedPeople,[selectedPeople[0].uid]);
 if(selectedPeople.length>=2&&groupName)eventData.groupName=groupName;
 }
 if(isMusic&&groupName)eventData.groupName=groupName;
@@ -48,6 +64,7 @@ if(eventData.groupName)updates.groupName=eventData.groupName;
 if(eventData.song)updates.song=eventData.song;
 if(eventData.songLeadUid)updates.songLeadUid=eventData.songLeadUid;
 if(eventData.songLeadName)updates.songLeadName=eventData.songLeadName;
+if(eventData.assignedUids)updates.assignedUids=eventData.assignedUids;
 await db.collection('events').doc(editingEventId).update(updates);
 eventRef={id:editingEventId};
 }else{
@@ -63,13 +80,17 @@ if(!editingEventId&&isSchedule&&selectedPeople.length){
 for(let pi=0;pi<selectedPeople.length;pi++){
 const person=selectedPeople[pi];
 const isSongLead=isMusic&&(pi===0);
-await db.collection('scheduleRequests').add({eventId:eventRef.id,date,title,ministry,song:song||null,groupName:groupName||null,assignedToUid:person.uid,assignedToName:person.name,isSongLead:!!isSongLead,createdByUid:auth.currentUser.uid,createdByName:currentProfile.name||currentProfile.email||'Leader',status:'pending',createdAt:firebase.firestore.FieldValue.serverTimestamp()});
-if(isMusic&&song&&isSongLead){try{await db.collection('users').doc(person.uid).update({songs:firebase.firestore.FieldValue.arrayUnion(song)})}catch(e){}}
+await db.collection('scheduleRequests').add({eventId:eventRef.id,date,title,ministry,song:song||null,groupName:groupName||null,assignedToUid:person.uid,assignedToName:person.name,isSongLead:!!isSongLead,assignedUids:tbcAssignedUids(selectedPeople,[selectedPeople[0].uid]),createdByUid:auth.currentUser.uid,createdByName:currentProfile.name||currentProfile.email||'Leader',status:'pending',createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+if(isMusic&&song&&isSongLead){
+const isSelf=auth.currentUser&&person.uid===auth.currentUser.uid;
+// Rules: only the owner, music leaders and admins may change another member's songs.
+if(isSelf||tbcCanMirrorSongs()){try{await db.collection('users').doc(person.uid).update({songs:firebase.firestore.FieldValue.arrayUnion(song)})}catch(e){console.warn('Could not add song to song lead profile',e);songMirrorFailed=true}}
+}
 }
 }
 if(!editingEventId&&typeof window.tbcOnEventCreated==='function'){try{await window.tbcOnEventCreated(eventRef.id);}catch(e){console.warn(e)}}
 var wasEdit=!!editingEventId;
-alert(wasEdit?'Event updated.':(isMusic&&groupName?'Saved group "'+groupName+'" with '+selectedPeople.length+' people.':'Event added!'));
+alert(wasEdit?'Event updated.':(isMusic&&groupName?'Saved group "'+groupName+'" with '+selectedPeople.length+' people.':'Event added!')+(songMirrorFailed?' (The song could not be added to the song lead\'s profile.)':''));
 if(typeof cancelEditEvent==='function'){cancelEditEvent();}
 else{
 document.getElementById('event-date').value='';
@@ -119,10 +140,11 @@ await db.collection('scheduleRequests').doc(requestId).update(updates);
 if(eventId){
 var eventUpdates={assignmentStatus:status};
 if(song){eventUpdates.song=song;var ed=(await db.collection('events').doc(eventId).get()).data()||{};eventUpdates.title=(ed.groupName||ed.assignedToName||'')+' — '+song;}
-try{await db.collection('events').doc(eventId).update(eventUpdates)}catch(e){}
+var eventSyncFailed=false;
+try{await db.collection('events').doc(eventId).update(eventUpdates)}catch(e){console.warn('event assignment status not updated',e);eventSyncFailed=true}
 }
 if(song&&auth.currentUser){try{await db.collection('users').doc(auth.currentUser.uid).update({songs:firebase.firestore.FieldValue.arrayUnion(song)})}catch(e){}}
-alert(status==='available'?'Marked available. Thank you!':'Marked not available.');
+alert((status==='available'?'Marked available. Thank you!':'Marked not available.')+(eventSyncFailed?' Your reply was saved, but the calendar status for this event could not be updated. A ministry leader can update it.':''));
 }catch(err){alert('Error: '+err.message)}
 }
 function prevMonth(){currentDate.setMonth(currentDate.getMonth()-1);renderCalendar()}

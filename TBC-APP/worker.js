@@ -364,14 +364,19 @@ async function fsDelete(path, tok) {
 function isApproved(u) { return !!u && u.approved !== false; }
 function roleOf(u) { return String((u && u.role) || '').toLowerCase(); }
 
+// Push tokens are stored in users/{uid}/fcmTokens/{hash}. Tokens saved earlier in the legacy
+// users/{uid}.fcmTokens map are still read (deduplicated) so existing devices keep receiving pushes.
 async function tokensForUser(uid, tok, compat, userDoc) {
-  if (compat) {
-    const u = userDoc || await fsGet('users/' + uid, tok);
-    const map = (u && u.fcmTokens) || {};
-    return Object.keys(map).map(id => ({ token: map[id] && map[id].token, path: null, uid, id })).filter(t => t.token);
-  }
   const docs = await fsListAll('users/' + uid + '/fcmTokens', tok);
-  return docs.map(d => ({ token: d.token, path: 'users/' + uid + '/fcmTokens/' + d.id, uid })).filter(t => t.token);
+  const out = docs.map(d => ({ token: d.token, path: 'users/' + uid + '/fcmTokens/' + d.id, uid })).filter(t => t.token);
+  const seen = new Set(out.map(t => t.token));
+  const u = userDoc || await fsGet('users/' + uid, tok).catch(() => null);
+  const map = (u && u.fcmTokens) || {};
+  Object.keys(map).forEach(id => {
+    const t = map[id] && map[id].token;
+    if (t && !seen.has(t)) { seen.add(t); out.push({ token: t, path: null, uid, id, legacy: true }); }
+  });
+  return out;
 }
 
 async function sendFcm(tok, message) {
@@ -424,13 +429,15 @@ async function handlePushSend(request, env) {
       const cid = String(body.cid || '');
       if (!toUid || !cid || cid !== [senderUid, toUid].sort().join('__')) return json({ ok: false, error: 'Bad conversation' }, 400);
       // confirm a message from this sender exists in the thread (prevents spoofed pushes)
+      // The app writes DMs to conversations/{cid}/messages. Also accept a legacy compat-mode
+      // message in top-level messages/{id} so pushes keep working for older clients.
       let exists = false;
-      if (compat) {
-        const m = await fsGet('messages/' + encodeURIComponent(String(body.messageId || '')), tok);
+      const mid = encodeURIComponent(String(body.messageId || ''));
+      const cm = await fsGet('conversations/' + encodeURIComponent(cid) + '/messages/' + mid, tok);
+      exists = !!cm && cm.senderId === senderUid;
+      if (!exists) {
+        const m = await fsGet('messages/' + mid, tok);
         exists = !!m && m.kind === 'dm' && m.senderId === senderUid && m.cid === cid;
-      } else {
-        const m = await fsGet('conversations/' + encodeURIComponent(cid) + '/messages/' + encodeURIComponent(String(body.messageId || '')), tok);
-        exists = !!m && m.senderId === senderUid;
       }
       if (!exists) return json({ ok: false, error: 'Message not found' }, 404);
       recipients = [toUid];
@@ -727,6 +734,12 @@ function publicSafeEvent(ev) {
     ministry: ev.ministry || 'Whole Church',
     description: ev.description || ''
   };
+  // Optional schedule fields, only if the event stores them (never names/uids/assignments/notes).
+  if (typeof ev.location === 'string' && ev.location) out.location = ev.location;
+  if (typeof ev.start === 'string' && ev.start) out.start = ev.start;
+  if (typeof ev.end === 'string' && ev.end) out.end = ev.end;
+  if (typeof ev.endTime === 'string' && ev.endTime) out.endTime = ev.endTime;
+  if (typeof ev.recurEnd === 'string' && ev.recurEnd) out.recurEnd = ev.recurEnd;
   if (ev.recurrence) out.recurrence = ev.recurrence;
   if (ev.exceptions) {
     const ex = {};
@@ -739,9 +752,10 @@ function publicSafeEvent(ev) {
   }
   return out;
 }
+// Matches firestore.rules isPublicEvent(): only an explicit public == true is public.
+// Legacy Whole Church events without the flag stay private until an admin marks them public.
 function isPublicEvent(ev) {
-  if (typeof ev.public === 'boolean') return ev.public;
-  return (ev.ministry || 'Whole Church') === 'Whole Church';
+  return ev.public === true;
 }
 
 async function handlePublicEvents(request, env, url) {

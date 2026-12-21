@@ -233,7 +233,8 @@
             return { uid: p.uid, name: p.name, role: p.role };
           }),
           mediaRoles: mediaRoles,
-          assignmentStatus: 'pending'
+          assignmentStatus: 'pending',
+          assignedUids: mediaList.map(function (p) { return p.uid; }).filter(function (u, i, a) { return u && a.indexOf(u) === i; })
         };
         var eventRef = await db.collection('events').add(eventData);
         for (var pi = 0; pi < mediaList.length; pi++) {
@@ -246,6 +247,7 @@
             role: person.role,
             assignedToUid: person.uid,
             assignedToName: person.name,
+            assignedUids: mediaList.map(function (p) { return p.uid; }).filter(function (u, i, a) { return u && a.indexOf(u) === i; }),
             createdByUid: auth.currentUser.uid,
             createdByName: currentProfile.name || currentProfile.email || 'Leader',
             status: 'pending',

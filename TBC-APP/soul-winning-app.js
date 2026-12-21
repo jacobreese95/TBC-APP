@@ -210,7 +210,8 @@ function loadLeads() {
 }
 
 function loadDirectory() {
-  db.collection('users').get().then(function (snap) {
+  // Rules: approved members may only query approved == true (listing all users is admin-only).
+  db.collection('users').where('approved', '==', true).get().then(function (snap) {
     directory = [];
     snap.forEach(function (doc) {
       var d = doc.data() || {};

@@ -1,15 +1,10 @@
 /* TBC App – shared comms helpers: direct messages, read receipts, push trigger.
  * Loaded on every page by auth.js (after firebase compat + auth.js).
  *
- * Storage backends (auto-detected once per browser, cached in sessionStorage):
- *   'conversations' – conversations/{cid} + conversations/{cid}/messages + .../reads   (needs firestore.rules deployed)
- *   'compat'        – fallback that works under the CURRENT production rules:
- *                     DM messages live in top-level  messages/{clientId}
- *                     (fields kind:'dm', cid, participants[2], senderId, recipientId, senderName, text, clientId, createdAt, loadtest?)
- *                     read receipts + push tokens live on the user's own users/{uid} doc
- *                     (fields dmReads{cid:Timestamp}, chatReads{room:Timestamp}, fcmTokens{hash:{token,platform,updatedAt}})
- * SECURITY NOTE: under current rules any approved user can read every top-level messages doc,
- * so compat-mode DMs are NOT private. Deploy firestore.rules to get participant-only access.
+ * Backend: 'conversations' only – conversations/{cid} + conversations/{cid}/messages + .../reads,
+ * chat read receipts in chats/{room}/reads/{uid}. Requires the security/firestore-rules rules deployed.
+ * The old 'compat' paths (top-level messages, dmReads/chatReads on user docs) are kept in the code
+ * but are no longer selected.
  */
 (function () {
   if (window.TBCComms) return;
@@ -44,21 +39,10 @@
   function isPermissionDenied(e) { return e && (e.code === 'permission-denied' || /permission/i.test(e.message || '')); }
 
   /* ---------- backend detection ---------- */
+  // The new rules allow conversations/{cid} for participants, so comms always uses conversations mode.
+  // Compat mode (top-level messages, receipts/tokens on the user doc) is no longer selected.
   function detectMode() {
-    if (modePromise) return modePromise;
-    var forced = null;
-    try { forced = window.TBC_COMMS_MODE || sessionStorage.getItem(MODE_KEY); } catch (e) {}
-    if (forced === 'conversations' || forced === 'compat') {
-      modePromise = Promise.resolve(forced);
-      return modePromise;
-    }
-    var user = me();
-    if (!user) return Promise.resolve('compat');
-    modePromise = fdb().collection('conversations').where('participants', 'array-contains', user.uid).limit(1).get()
-      .then(function () { return 'conversations'; })
-      .catch(function (e) { return isPermissionDenied(e) ? 'compat' : 'conversations'; })
-      .then(function (m) { try { sessionStorage.setItem(MODE_KEY, m); } catch (e) {} return m; });
-    return modePromise;
+    return Promise.resolve('conversations');
   }
 
   function resetMode() { modePromise = null; try { sessionStorage.removeItem(MODE_KEY); } catch (e) {} }
@@ -68,7 +52,10 @@
   function loadDirectory(force) {
     if (dirCache && !force) return Promise.resolve(dirCache);
     var q = fdb().collection('users').where('approved', '==', true);
-    return q.get().catch(function () { return fdb().collection('users').get(); }).then(function (snap) {
+    // Rules allow approved members to query only approved == true; listing all users is admin-only,
+    // so there is no list-all fallback. On failure return an empty list instead of throwing.
+    return q.get().catch(function (e) { console.warn('directory unavailable', e && e.code); return null; }).then(function (snap) {
+      if (!snap) return dirCache || [];
       var list = [];
       snap.forEach(function (doc) {
         var d = doc.data() || {};
@@ -142,7 +129,8 @@
     return detectMode().then(function (mode) {
       if (mode === 'conversations') {
         var convRef = fdb().collection('conversations').doc(cid);
-        var batch = fdb().batch();
+        // Write the conversation doc first, then the message: the message rule reads the parent
+        // conversation with get(), which does not see writes from the same batch.
         var convData = {
           participants: parts,
           updatedAt: FV().serverTimestamp(),
@@ -151,10 +139,10 @@
           lastMessageAt: FV().serverTimestamp()
         };
         if (opts.participantNames) convData.participantNames = opts.participantNames;
-        batch.set(convRef, convData, { merge: true });
         var msg = { senderId: user.uid, senderName: opts.senderName || '', text: text, clientId: clientId, createdAt: FV().serverTimestamp() };
-        batch.set(convRef.collection('messages').doc(clientId), msg);
-        return batch.commit();
+        return convRef.set(convData, { merge: true }).then(function () {
+          return convRef.collection('messages').doc(clientId).set(msg);
+        });
       }
       var doc = {
         kind: 'dm', cid: cid, participants: parts, senderId: user.uid, recipientId: toUid,

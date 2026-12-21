@@ -1,8 +1,7 @@
 /* TBC App – web push registration (Firebase Cloud Messaging).
  * - Adds a "Push notifications" box to profile.html (#push-settings is created if missing).
  * - Asks permission only when the user taps "Enable" (no surprise prompts).
- * - Stores tokens per user: users/{uid}/fcmTokens/{hash} (conversations/rules mode) or
- *   users/{uid}.fcmTokens{hash: {...}} (compat mode, until firestore.rules is deployed).
+ * - Stores tokens per user only in users/{uid}/fcmTokens/{hash} (owner-only under the new rules).
  * - Degrades gracefully: no VAPID key, unsupported browser, or denied permission => status text only.
  * - Foreground messages are shown as a small in-app toast; the in-app bell keeps working.
  */
@@ -56,16 +55,8 @@
   function storeToken(uid, token) {
     var id = hashToken(token);
     var entry = { token: token, platform: navigator.userAgent.slice(0, 120), updatedAt: firebase.firestore.FieldValue.serverTimestamp() };
-    var C = window.TBCComms;
-    var modeP = C ? C.detectMode() : Promise.resolve('compat');
-    return modeP.then(function (mode) {
-      if (mode === 'conversations') {
-        return db.collection('users').doc(uid).collection('fcmTokens').doc(id).set(entry, { merge: true });
-      }
-      var upd = {};
-      upd['fcmTokens.' + id] = entry;
-      return db.collection('users').doc(uid).update(upd);
-    }).then(function () {
+    // Tokens live only in users/{uid}/fcmTokens/{hash} (owner-only under the new rules).
+    return db.collection('users').doc(uid).collection('fcmTokens').doc(id).set(entry, { merge: true }).then(function () {
       try { localStorage.setItem('tbc-push-token', token); localStorage.setItem('tbc-push-token-id', id); } catch (e) {}
       return id;
     });
@@ -74,14 +65,9 @@
   function removeToken(uid) {
     var id = null, token = null;
     try { id = localStorage.getItem('tbc-push-token-id'); token = localStorage.getItem('tbc-push-token'); } catch (e) {}
-    var C = window.TBCComms;
-    var modeP = C ? C.detectMode() : Promise.resolve('compat');
-    return modeP.then(function (mode) {
+    return Promise.resolve().then(function () {
       if (!id) return;
-      if (mode === 'conversations') return db.collection('users').doc(uid).collection('fcmTokens').doc(id).delete();
-      var upd = {};
-      upd['fcmTokens.' + id] = firebase.firestore.FieldValue.delete();
-      return db.collection('users').doc(uid).update(upd);
+      return db.collection('users').doc(uid).collection('fcmTokens').doc(id).delete();
     }).then(function () {
       try { localStorage.removeItem('tbc-push-token'); localStorage.removeItem('tbc-push-token-id'); } catch (e) {}
       return loadMessagingSdk().then(function () { return firebase.messaging().deleteToken(); }).catch(function () {});

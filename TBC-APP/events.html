@@ -35,25 +35,17 @@
 <a href="index.html">Member app</a>
 </div>
 </div>
-<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script src="calendar-recurrence.js"></script>
 <script>
 (function () {
-  var firebaseConfig = {
-    apiKey: "AIzaSyChN8xvRz0R2Zo6NUEeHRBHib2XoxVb4nE",
-    authDomain: "tbc-app-60125.firebaseapp.com",
-    projectId: "tbc-app-60125"
-  };
-  firebase.initializeApp(firebaseConfig);
-  var fdb = firebase.firestore();
   var MINISTRIES = ['Whole Church', 'Music Ministry', 'Sentry', 'Nursery', 'Media'];
   var COLORS = { 'Whole Church': '#7bafdd', 'Music Ministry': '#8845a5', 'Sentry': '#e67e22', 'Nursery': '#27ae60', 'Media': '#4cb8b9' };
   var selected = new Set(MINISTRIES);
   var instances = [];
 
   function key(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
-  function isPublic(ev) { return typeof ev.public === 'boolean' ? ev.public : (ev.ministry || 'Whole Church') === 'Whole Church'; }
+  // The Worker already returns only public events (public == true).
+  function isPublic(ev) { return ev.public !== false; }
   function fmtTime(t) {
     if (!t) return '';
     var p = String(t).split(':'), h = parseInt(p[0], 10);
@@ -108,31 +100,21 @@
   }
 
   async function loadRaw() {
-    // 1) Direct Firestore read. Only works once the rules allow unauthenticated reads of public events.
-    try {
-      var snap = await fdb.collection('events').where('public', '==', true).get();
-      var out = [];
-      snap.forEach(function (doc) { out.push(Object.assign({ id: doc.id }, doc.data())); });
-      // Legacy Whole Church events without the flag: allowed only if rules permit reading them.
-      try {
-        var legacy = await fdb.collection('events').where('ministry', '==', 'Whole Church').get();
-        var seen = {}; out.forEach(function (e) { seen[e.id] = 1; });
-        legacy.forEach(function (doc) { if (!seen[doc.id]) out.push(Object.assign({ id: doc.id }, doc.data())); });
-      } catch (e2) {}
-      return { source: 'firestore', events: out };
-    } catch (err) {
-      // 2) Worker fallback (reads with the server service account, returns only public-safe fields).
-      var res = await fetch('/api/public-events');
-      var j = await res.json().catch(function () { return {}; });
-      return { source: 'worker', configured: j.configured !== false, events: j.events || [] };
-    }
+    // Signed-out visitors only ever read the Worker's /api/public-events, which returns
+    // public-safe fields (no names, uids, assignments or notes). Direct Firestore reads of
+    // public event docs would expose assignee names, and the legacy ministry=='Whole Church'
+    // query is refused for signed-out users by the new rules.
+    var res = await fetch('/api/public-events', { cache: 'no-cache' });
+    if (!res.ok) throw new Error('public events ' + res.status);
+    var j = await res.json().catch(function () { return {}; });
+    return { source: 'worker', configured: j.configured !== false, events: Array.isArray(j.events) ? j.events : [] };
   }
 
   loadRaw().then(function (r) {
     var today = new Date(); today.setHours(0, 0, 0, 0);
     var end = new Date(today); end.setDate(end.getDate() + 90);
     var raw = (r.events || []).filter(isPublic).map(function (e) {
-      // drop member data client-side too
+      // keep only public-safe fields client-side too
       return { id: e.id, title: e.title || e.groupName || 'Church event', date: e.date, time: e.time || null, ministry: e.ministry || 'Whole Church', description: e.description || '', recurrence: e.recurrence || null, exceptions: e.exceptions || null, public: e.public };
     });
     instances = window.TBCRecurrence.expandAll(raw, key(today), key(end));
