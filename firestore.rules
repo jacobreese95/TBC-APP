@@ -82,6 +82,8 @@ service cloud.firestore {
              d.get('ministries', []).size() == 0 &&
              !('admin' in d) && !('isAdmin' in d) &&
              !d.keys().hasAny(['photoURL', 'photoPath', 'photoUpdatedAt']) &&
+             // F-SC2: the personal homepage copy is retired; new profiles can't carry it.
+             !('websiteHome' in d) &&
              d.keys().size() <= 20;
     }
     // Owner edits: cannot touch privilege fields; only known safe fields.
@@ -93,7 +95,7 @@ service cloud.firestore {
              changedKeys().hasOnly([
                'name', 'email', 'phone', 'address', 'birthday', 'churchJoinedYear', 'churchJoinedDate',
                'photoURL', 'photoPath', 'photoUpdatedAt', 'theme', 'songs',
-               'websiteHome', 'chatReads', 'dmReads', 'fcmTokens', 'reminderPrefs'
+               'chatReads', 'dmReads', 'fcmTokens', 'reminderPrefs'
              ]);
     }
     // Decision (c): the Music Ministry leader (leaderOf) or an admin may edit the songs
@@ -334,15 +336,21 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // ---------------- website homepage (TBC-Website editor) ----------------
+    // ---------------- website homepage (legacy, transitional; F-SC2) ----------------
+    // Public get of website/home only. No listing except admins. Admins may create or
+    // update website/home only. Nobody may delete it. Remove this block after the
+    // homepage moves to content/main_home.
     match /website/{docId} {
-      allow read: if true;
-      allow write: if isAdmin() && docId == 'home';
+      allow get: if docId == 'home';
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && docId == 'home';
+      allow delete: if false;
     }
 
     // ---------------- visual editor content (main site + app), shared schema v1 ----------------
+    // Hardened per Security Bot review of 82d11c6 (F-SC1, F-SC3..F-SC7). See RULES.md.
     // Paths (doc id is "{site}_{page}", e.g. main_home, app_home):
-    //   content/{id}                          published. Public read. Admin write.
+    //   content/{id}                          published. Public get, admin list. Admin write.
     //   contentDrafts/{id}                    working draft. Admin read/write.
     //   contentHistory/{id}/versions/{v}      published snapshots. Admin read, admin create,
     //                                         append-only (no update/delete).
@@ -351,19 +359,31 @@ service cloud.firestore {
     //
     // Version rule (content and contentDrafts): create must have version == 1;
     // update must have version == previous version + 1 (no skips, repeats, or decrements).
-    // History: the version doc id must be the snapshot's version as a decimal string,
-    // and the snapshot must match the published doc written in the same batch
-    // (getAfter), so history can't record versions that were never published.
+    // updatedBy is kept only on drafts and history (admin-only reads). Public content/{id}
+    // must not carry updatedBy, names or emails (F-SC7).
+    function contentSites() { return ['main', 'app', 'academy', 'gen1']; }
     function validContentId(id) {
-      return id.matches('^[a-z0-9]+_[a-z0-9][a-z0-9_-]{0,63}$');
+      return id.matches('^(main|app|academy|gen1)_[a-z0-9][a-z0-9_-]{0,63}$');
     }
-    function contentKeys() {
-      return ['schemaVersion', 'site', 'page', 'version', 'updatedAt', 'updatedBy',
+    // Keys allowed on the public published doc.
+    function publishedKeys() {
+      return ['schemaVersion', 'site', 'page', 'version', 'updatedAt',
               'fields', 'images', 'lists', 'layout'];
     }
     function optMap(d, k, max) {
       return !(k in d) || (d[k] is map && d[k].size() <= max);
     }
+
+    // ---- layout checks (F-SC1) ----
+    // layout must be a map with at most 30 entries. Per-entry checks (slot-key and token
+    // patterns) were tried by unrolling up to 30 indexes, but Firestore's limit of 1000
+    // evaluated expressions per request is exceeded from about 3 layout entries upward
+    // (measured on the emulator), which would deny valid saves. So key and token formats
+    // (^[a-z0-9_-]{1,40}$) are left to the editor, the renderer and, if added, the Worker.
+    function validLayout(d) {
+      return !('layout' in d) || (d.layout is map && d.layout.size() <= 30);
+    }
+
     // Shape shared by published, draft and history snapshots.
     // updatedAt must be the server time (client sends serverTimestamp()).
     // Size: rules cannot measure bytes; Firestore's 1 MiB document limit is the hard
@@ -371,29 +391,50 @@ service cloud.firestore {
     function validContentShape(d, id) {
       return d.get('schemaVersion', 0) == 1 &&
              d.get('version', null) is int &&
-             d.get('updatedBy', '') == request.auth.uid &&
              d.get('updatedAt', null) == request.time &&
-             d.get('site', '') is string && d.get('page', '') is string &&
+             d.get('site', '') in contentSites() &&
+             d.get('page', '') is string &&
+             d.get('page', '').matches('^[a-z0-9][a-z0-9_-]{0,63}$') &&
              d.get('site', '') + '_' + d.get('page', '') == id &&
-             optMap(d, 'fields', 300) && optMap(d, 'images', 100) &&
-             optMap(d, 'lists', 100) && optMap(d, 'layout', 100);
+             optMap(d, 'fields', 100) && optMap(d, 'images', 30) &&
+             optMap(d, 'lists', 20) && validLayout(d);
     }
     function validContentCreate(id, extraKeys) {
       let d = request.resource.data;
       return validContentId(id) && validContentShape(d, id) &&
-             d.keys().hasOnly(contentKeys().concat(extraKeys)) &&
+             d.keys().hasOnly(publishedKeys().concat(extraKeys)) &&
              d.version == 1;
     }
     function validContentUpdate(id, extraKeys) {
       let d = request.resource.data;
       return validContentId(id) && validContentShape(d, id) &&
-             d.keys().hasOnly(contentKeys().concat(extraKeys)) &&
+             d.keys().hasOnly(publishedKeys().concat(extraKeys)) &&
              resource.data.get('version', null) is int &&
              d.version == resource.data.version + 1;
     }
+    // Drafts and history must record who wrote them.
+    function validUpdatedBy(d) {
+      return d.get('updatedBy', '') == request.auth.uid;
+    }
+    function validBaseVersion(d) {
+      return d.get('baseVersion', 0) is int && d.get('baseVersion', 0) >= 0;
+    }
+    // History snapshot must equal the published doc as it stands after this write.
+    function snapshotMatchesPublished(d, id) {
+      let pub = getAfter(/databases/$(database)/documents/content/$(id)).data;
+      return pub.get('version', null) == d.version &&
+             pub.get('site', '') == d.get('site', '') &&
+             pub.get('page', '') == d.get('page', '') &&
+             pub.get('schemaVersion', 0) == d.get('schemaVersion', 0) &&
+             pub.get('fields', {}) == d.get('fields', {}) &&
+             pub.get('images', {}) == d.get('images', {}) &&
+             pub.get('lists', {}) == d.get('lists', {}) &&
+             pub.get('layout', {}) == d.get('layout', {});
+    }
 
     match /content/{id} {
-      allow read: if true;
+      allow get: if true;
+      allow list: if isAdmin();
       allow create: if isAdmin() && validContentCreate(id, []);
       allow update: if isAdmin() && validContentUpdate(id, []);
       allow delete: if false;
@@ -401,10 +442,10 @@ service cloud.firestore {
 
     match /contentDrafts/{id} {
       allow read: if isAdmin();
-      allow create: if isAdmin() && validContentCreate(id, ['baseVersion']) &&
-                       request.resource.data.get('baseVersion', 0) is int;
-      allow update: if isAdmin() && validContentUpdate(id, ['baseVersion']) &&
-                       request.resource.data.get('baseVersion', 0) is int;
+      allow create: if isAdmin() && validContentCreate(id, ['updatedBy', 'baseVersion']) &&
+                       validUpdatedBy(request.resource.data) && validBaseVersion(request.resource.data);
+      allow update: if isAdmin() && validContentUpdate(id, ['updatedBy', 'baseVersion']) &&
+                       validUpdatedBy(request.resource.data) && validBaseVersion(request.resource.data);
       allow delete: if isAdmin();
     }
 
@@ -415,13 +456,15 @@ service cloud.firestore {
       match /versions/{v} {
         allow read: if isAdmin();
         allow create: if isAdmin() && validContentId(id) &&
-                         request.resource.data.keys().hasOnly(contentKeys().concat(['publishedAt', 'publishedBy', 'note'])) &&
+                         request.resource.data.keys().hasOnly(publishedKeys().concat(['updatedBy', 'publishedAt', 'publishedBy', 'note'])) &&
                          validContentShape(request.resource.data, id) &&
+                         validUpdatedBy(request.resource.data) &&
                          v == string(request.resource.data.version) &&
                          request.resource.data.get('publishedBy', request.auth.uid) == request.auth.uid &&
+                         (!('publishedAt' in request.resource.data) || request.resource.data.publishedAt == request.time) &&
                          optStr(request.resource.data, 'note', 500) &&
                          existsAfter(/databases/$(database)/documents/content/$(id)) &&
-                         getAfter(/databases/$(database)/documents/content/$(id)).data.get('version', null) == request.resource.data.version;
+                         snapshotMatchesPublished(request.resource.data, id);
         allow update, delete: if false;
       }
     }
