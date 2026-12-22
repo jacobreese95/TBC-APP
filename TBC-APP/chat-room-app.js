@@ -227,9 +227,18 @@ function sendMessage(isPrayer) {
   if (isSending) return;
   const input = document.getElementById('message-input');
   const text = input.value.trim();
-  if (!text) return;
+  const F = window.TBCForm;
+  if (F) F.clearStatus('composer-status');
+  if (!text) {
+    if (F) F.status('composer-status', isPrayer ? 'Type your prayer request before sending.' : 'Type a message before sending.', 'error');
+    input.focus();
+    return;
+  }
   if (!currentUser) return;
   isSending = true;
+  const sendBtn = document.getElementById('sendBtn');
+  const prayerBtn = document.getElementById('prayerBtn');
+  if (F) { F.setBusy(sendBtn, true, 'Sending…'); if (prayerBtn) prayerBtn.disabled = true; }
   input.value = '';
   input.focus();
   db.collection('chats').doc(room).collection('messages').add({
@@ -240,11 +249,16 @@ function sendMessage(isPrayer) {
     createdAt: firebase.firestore.FieldValue.serverTimestamp()
   }).then(function () {
     isSending = false;
+    if (F) { F.setBusy(sendBtn, false); if (prayerBtn) prayerBtn.disabled = false; }
+    if (F && isPrayer) F.status('composer-status', 'Prayer request sent.', 'success');
     input.focus();
     if (window.TBCComms) window.TBCComms.notifyPush({ kind: 'chat', room: room, prayer: !!isPrayer });
   }).catch(function (e) {
     isSending = false;
-    alert('Error sending: ' + e.message);
+    if (F) { F.setBusy(sendBtn, false); if (prayerBtn) prayerBtn.disabled = false; }
+    console.error('sendMessage', e);
+    if (F) F.status('composer-status', F.friendlyError(e, 'Could not send your message. Your text is back in the box; please try again.'), 'error');
+    else alert('Error sending: ' + e.message);
     input.value = text;
     input.focus();
   });

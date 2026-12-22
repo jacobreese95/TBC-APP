@@ -92,6 +92,8 @@
             font-size: 0.95rem;
         }
     </style>
+<link rel="stylesheet" href="form-feedback.css">
+<script src="form-feedback.js"></script>
 </head>
 <body>
     <button class="hamburger" onclick="toggleMenu()" aria-label="Open menu">
@@ -134,13 +136,13 @@
             </div>
             <p id="picMsg" style="text-align:center;color:#45627c;display:none;margin:0 0 12px;font-size:0.9rem;"></p>
 
-            <label>Name</label>
-            <input type="text" id="name" placeholder="Full name">
+            <label for="name">Name <span class="tbc-req" aria-hidden="true">*</span></label>
+            <input type="text" id="name" placeholder="Full name" required aria-required="true" autocomplete="name">
 
             <label>Birthday</label>
             <input type="date" id="birthday">
 
-            <label>Year Joined Church</label>
+            <label for="churchJoinedYear">Year Joined Church</label>
             <input type="number" id="churchJoinedYear" min="1900" max="2100" step="1" placeholder="e.g. 2015" inputmode="numeric">
 
             <label>Phone Number</label>
@@ -164,8 +166,8 @@
             <label>Songs (from groups &amp; solos)</label>
             <div id="songsBox" class="info-box">Loading…</div>
 
-            <button class="menu-btn" onclick="saveProfile()">Save Changes</button>
-            <p id="saveMsg" style="color:#45627c; text-align:center; display:none;">Saved!</p>
+            <button type="button" class="menu-btn" id="saveProfileBtn" onclick="saveProfile()">Save Changes</button>
+            <p id="saveMsg" class="tbc-form-status" role="status" aria-live="polite" style="display:none;"></p>
         </div>
     </div>
 
@@ -426,6 +428,10 @@
         async function saveProfile() {
             const user = auth.currentUser;
             if (!user) return;
+            const F = window.TBCForm;
+            const btn = document.getElementById('saveProfileBtn');
+            if (F && F.isBusy(btn)) return; // no double-submits
+            if (F) F.clearStatus('saveMsg');
 
             const updates = {
                 name: document.getElementById('name').value.trim(),
@@ -436,10 +442,31 @@
                 theme: (typeof getAppTheme === 'function' ? getAppTheme() : 'light')
             };
 
-            await db.collection('users').doc(user.uid).update(updates);
-            const msg = document.getElementById('saveMsg');
-            msg.style.display = 'block';
-            setTimeout(() => msg.style.display = 'none', 2000);
+            if (!updates.name) {
+                if (F) { F.fieldError('name', 'Name is required.'); return; }
+            }
+            const yr = updates.churchJoinedYear;
+            if (yr && (!/^[0-9]{4}$/.test(yr) || +yr < 1900 || +yr > new Date().getFullYear())) {
+                if (F) { F.fieldError('churchJoinedYear', 'Enter a 4-digit year between 1900 and ' + new Date().getFullYear() + '.'); return; }
+            }
+            if (updates.phone && updates.phone.replace(/[^0-9]/g, '').length < 7) {
+                if (F) { F.fieldError('phone', 'Enter a valid phone number, or leave it blank.'); return; }
+            }
+            const run = async function () {
+                const msg = document.getElementById('saveMsg');
+                try {
+                    await db.collection('users').doc(user.uid).update(updates);
+                    if (F) F.status(msg, 'Profile saved.', 'success');
+                    else { msg.textContent = 'Saved!'; msg.style.display = 'block'; }
+                    setTimeout(() => { if (F) F.clearStatus(msg); else msg.style.display = 'none'; }, 4000);
+                } catch (e) {
+                    console.error('saveProfile', e);
+                    const text = F ? F.friendlyError(e, 'Could not save your profile. Please try again.') : 'Could not save your profile. Please try again.';
+                    if (F) F.status(msg, text, 'error');
+                    else { msg.textContent = text; msg.style.display = 'block'; }
+                }
+            };
+            if (F) await F.guard(btn, 'Saving…', run); else await run();
         }
 
         syncThemeButtons();
