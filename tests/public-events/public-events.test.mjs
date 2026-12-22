@@ -109,11 +109,54 @@ test('/api/public-events never includes private fields', async () => {
   } finally { restore(); }
 });
 
-test('/api/public-events without server credentials returns no events', async () => {
-  const res = await worker.fetch(new Request('https://app.example/api/public-events'), {}, {});
-  const j = await res.json();
-  assert.equal(j.configured, false);
-  assert.deepEqual(j.events, []);
+test('/api/public-events without server credentials falls back to unauthenticated Firestore runQuery for public === true', async () => {
+  const log = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = typeof input === 'string' ? input : input.url;
+    const method = (init.method || 'GET').toUpperCase();
+    const headers = init.headers || {};
+    const body = init.body ? JSON.parse(init.body) : null;
+    log.push({ url, method, headers, body });
+    if (url.endsWith('/documents:runQuery') && method === 'POST') {
+      const rows = EVENTS.filter(e => e.public === true).map(e => { const { id, ...d } = e; return { document: doc('events', id, d) }; });
+      return new Response(JSON.stringify(rows), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    return new Response(JSON.stringify({ error: 'unexpected ' + url }), { status: 500 });
+  };
+  try {
+    const res = await worker.fetch(new Request('https://app.example/api/public-events'), {}, {});
+    assert.equal(res.status, 200);
+    const text = await res.text();
+    for (const s of ['Jane Doe', 'uid-jane', 'private note', 'uid-admin', 'uid-lead', 'hidden', 'assignedPeople', 'assignedUids', 'notes', 'createdByUid', 'songLeadUid', '"secret"']) {
+      assert.ok(!text.includes(s), 'leaked: ' + s);
+    }
+    const j = JSON.parse(text);
+    assert.equal(j.ok, true);
+    assert.equal(j.configured, true);
+    assert.deepEqual(j.events.map(e => e.id).sort(), ['pubMusic', 'pubSeriesOccPrivate', 'pubWC']);
+    j.events.forEach(e => assert.equal(e.public, true));
+    assert.equal(log.length, 1);
+    assert.equal(log[0].headers.Authorization, undefined);
+    assert.deepEqual(log[0].body.structuredQuery.where.fieldFilter, {
+      field: { fieldPath: 'public' },
+      op: 'EQUAL',
+      value: { booleanValue: true }
+    });
+  } finally { globalThis.fetch = real; }
+});
+
+test('/api/public-events without server credentials returns configured:false when Firestore rules deny public reads (403)', async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ error: { code: 403, status: 'PERMISSION_DENIED' } }), { status: 403, headers: { 'Content-Type': 'application/json' } });
+  try {
+    const res = await worker.fetch(new Request('https://app.example/api/public-events'), {}, {});
+    assert.equal(res.status, 200);
+    const j = await res.json();
+    assert.equal(j.ok, true);
+    assert.equal(j.configured, false);
+    assert.deepEqual(j.events, []);
+  } finally { globalThis.fetch = real; }
 });
 
 test('events.html shows only events with public === true, even from a stale/unfiltered response', async () => {

@@ -348,12 +348,18 @@ async function fsListAll(path, tok) {
   return out;
 }
 async function fsRunQuery(structuredQuery, tok) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (tok) headers.Authorization = 'Bearer ' + tok;
   const res = await fetch(FS_BASE + ':runQuery', {
     method: 'POST',
-    headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({ structuredQuery })
   });
-  if (!res.ok) throw new Error('Firestore query failed: ' + res.status);
+  if (!res.ok) {
+    const err = new Error('Firestore query failed: ' + res.status);
+    err.status = res.status;
+    throw err;
+  }
   const rows = await res.json();
   return rows.filter(r => r.document).map(r => fsDoc(r.document));
 }
@@ -773,7 +779,25 @@ function isPublicEvent(ev) {
 
 async function handlePublicEvents(request, env, url) {
   if (!env.FCM_SERVICE_ACCOUNT) {
-    return json({ ok: true, configured: false, events: [], reason: 'Server credentials not configured; public reads need firestore.rules to allow public events' }, 200);
+    try {
+      const rows = await fsRunQuery({
+        from: [{ collectionId: 'events' }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath: 'public' },
+            op: 'EQUAL',
+            value: { booleanValue: true }
+          }
+        }
+      }, null);
+      const events = rows.filter(isPublicEvent).map(publicSafeEvent);
+      return json({ ok: true, configured: true, events }, 200, 'public, max-age=60');
+    } catch (err) {
+      if (err && (err.status === 401 || err.status === 403)) {
+        return json({ ok: true, configured: false, events: [], reason: 'Server credentials not configured; public reads need firestore.rules to allow public events' }, 200);
+      }
+      return json({ ok: false, error: (err && err.message) || 'failed' }, 502);
+    }
   }
   let sa;
   try { sa = JSON.parse(env.FCM_SERVICE_ACCOUNT); } catch (e) { return json({ ok: false, error: 'Server credentials invalid' }, 500); }
