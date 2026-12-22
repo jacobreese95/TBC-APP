@@ -2,6 +2,8 @@
  * - Adds a "Push notifications" box to profile.html (#push-settings is created if missing).
  * - Asks permission only when the user taps "Enable" (no surprise prompts).
  * - Stores tokens per user only in users/{uid}/fcmTokens/{hash} (owner-only under the new rules).
+ * - Pending (not approved) users cannot enable push.
+ * - iPhone/iPad in Safari: explains Add to Home Screen instead of offering Enable.
  * - Degrades gracefully: no VAPID key, unsupported browser, or denied permission => status text only.
  * - Foreground messages are shown as a small in-app toast; the in-app bell keeps working.
  */
@@ -15,8 +17,32 @@
     var k = window.TBC_FCM_VAPID_KEY || '';
     return (!k || k.indexOf('REPLACE_WITH') === 0) ? '' : k;
   }
+  function isIos() {
+    var ua = navigator.userAgent || '';
+    return /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  }
+  function isStandalone() {
+    try {
+      if (navigator.standalone === true) return true;
+      return !!(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+    } catch (e) { return false; }
+  }
   function supported() {
+    // On iPhone/iPad, Safari only offers web push once the app is added to the Home Screen (iOS 16.4+).
+    if (isIos() && !isStandalone()) return false;
     return 'serviceWorker' in navigator && 'Notification' in window && 'PushManager' in window;
+  }
+
+  // Approval of the signed-in user (users/{uid}.approved === true). Pending users can't register.
+  var approval = {};
+  function checkApproved(uid) {
+    if (!uid) return Promise.resolve(false);
+    if (approval[uid] !== undefined) return Promise.resolve(approval[uid]);
+    return db.collection('users').doc(uid).get().then(function (doc) {
+      var d = (doc && doc.exists && doc.data()) || {};
+      approval[uid] = d.approved === true;
+      return approval[uid];
+    }).catch(function () { return false; });
   }
   function hashToken(t) {
     var h = 5381;
@@ -43,6 +69,7 @@
   }
 
   function status() {
+    if (isIos() && !isStandalone()) return { state: 'ios-install', text: 'On iPhone or iPad, add this app to your Home Screen first (Share, then Add to Home Screen; needs iOS 16.4 or later), then open it from the Home Screen icon to turn on notifications.' };
     if (!supported()) return { state: 'unsupported', text: 'Push notifications are not supported in this browser.' };
     if (!vapidKey()) return { state: 'unconfigured', text: 'Push notifications are not set up yet (missing web push key).' };
     if (Notification.permission === 'denied') return { state: 'blocked', text: 'Notifications are blocked for this site in your browser settings.' };
@@ -54,9 +81,16 @@
 
   function storeToken(uid, token) {
     var id = hashToken(token);
-    var entry = { token: token, platform: navigator.userAgent.slice(0, 120), updatedAt: firebase.firestore.FieldValue.serverTimestamp() };
+    // Doc id is a hash of the token, so re-enabling the same device updates one doc (dedupe).
+    var ref = db.collection('users').doc(uid).collection('fcmTokens').doc(id);
+    var ts = firebase.firestore.FieldValue.serverTimestamp();
+    var ua = String(navigator.userAgent || '').slice(0, 200);
     // Tokens live only in users/{uid}/fcmTokens/{hash} (owner-only under the new rules).
-    return db.collection('users').doc(uid).collection('fcmTokens').doc(id).set(entry, { merge: true }).then(function () {
+    return ref.get().catch(function () { return null; }).then(function (snap) {
+      var entry = { token: token, platform: ua.slice(0, 120), userAgent: ua, lastSeen: ts, updatedAt: ts };
+      if (!snap || !snap.exists) entry.createdAt = ts;
+      return ref.set(entry, { merge: true });
+    }).then(function () {
       try { localStorage.setItem('tbc-push-token', token); localStorage.setItem('tbc-push-token-id', id); } catch (e) {}
       return id;
     });
@@ -77,6 +111,7 @@
   async function enable() {
     var user = auth.currentUser;
     if (!user) throw new Error('Please log in first');
+    if (!(await checkApproved(user.uid))) throw new Error('Notifications become available once your account is approved.');
     var st = status();
     if (st.state === 'unsupported' || st.state === 'unconfigured' || st.state === 'blocked') throw new Error(st.text);
     var perm = await Notification.requestPermission();
@@ -133,19 +168,24 @@
     form.insertBefore(label, saveBtn);
     form.insertBefore(box, saveBtn);
 
-    function refresh() {
+    var approved = null;
+    function refresh(message) {
       var st = status();
-      p.textContent = st.text;
-      on.style.display = (st.state === 'off') ? 'inline-block' : 'none';
+      p.textContent = message || st.text;
+      var canEnable = st.state === 'off' && approved !== false;
+      on.style.display = canEnable ? 'inline-block' : 'none';
       off.style.display = (st.state === 'enabled') ? 'inline-block' : 'none';
-      box.setAttribute('data-state', st.state);
+      box.setAttribute('data-state', approved === false ? 'pending' : st.state);
+      if (approved === false && !message) p.textContent = 'Notifications become available once your account is approved.';
     }
     on.addEventListener('click', async function () {
       on.disabled = true;
-      try { await enable(); } catch (e) { p.textContent = e.message || String(e); }
+      var err = null;
+      try { await enable(); } catch (e) { err = e.message || String(e); }
       on.disabled = false;
-      refresh();
+      refresh(err);
     });
+    if (auth.currentUser) checkApproved(auth.currentUser.uid).then(function (ok) { approved = ok; refresh(); });
     off.addEventListener('click', async function () {
       off.disabled = true;
       try { await removeToken(auth.currentUser && auth.currentUser.uid); } catch (e) {}
@@ -223,6 +263,22 @@
     });
   }
 
+  // Updates lastSeen on this device's token doc at most once a day (no permission prompt).
+  function touchToken(uid) {
+    var id = null;
+    try {
+      id = localStorage.getItem('tbc-push-token-id');
+      var last = parseInt(localStorage.getItem('tbc-push-touched') || '0', 10);
+      if (!id || Date.now() - last < 86400000) return;
+    } catch (e) { return; }
+    checkApproved(uid).then(function (ok) {
+      if (!ok) return;
+      return db.collection('users').doc(uid).collection('fcmTokens').doc(id)
+        .set({ lastSeen: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true })
+        .then(function () { try { localStorage.setItem('tbc-push-touched', String(Date.now())); } catch (e) {} });
+    }).catch(function () {});
+  }
+
   window.TBCPush = { status: status, enable: enable, disable: function () { return removeToken(auth.currentUser && auth.currentUser.uid); }, hashToken: hashToken };
 
   function boot() {
@@ -232,7 +288,10 @@
       if (/\/profile(\.html)?$/.test(location.pathname)) { setTimeout(renderProfileBox, 300); setTimeout(renderReminderBox, 900); }
       var saved = null;
       try { saved = localStorage.getItem('tbc-push-token'); } catch (e) {}
-      if (saved && supported() && Notification.permission === 'granted') listenForeground();
+      if (saved && supported() && Notification.permission === 'granted') {
+        listenForeground();
+        touchToken(user.uid);
+      }
     });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

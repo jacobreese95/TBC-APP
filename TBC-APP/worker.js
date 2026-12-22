@@ -1,3 +1,5 @@
+import { eventAudience, canAnnounceEvent, dedupeTokens, isDeadTokenResult, buildServiceAccountJwt, createRateLimiter } from './push-core.js';
+
 /**
  * Cloudflare Worker: static assets + YouTube API proxy + Webster 1828 proxy
  * Secrets: YOUTUBE_API_KEY, FCM_SERVICE_ACCOUNT (set with wrangler secret / Cloudflare dashboard, not in git)
@@ -280,18 +282,7 @@ async function verifyFirebaseIdToken(token) {
 let saTokenCache = { token: null, exp: 0 };
 async function getServiceAccountToken(sa) {
   if (saTokenCache.token && Date.now() < saTokenCache.exp) return saTokenCache.token;
-  const now = Math.floor(Date.now() / 1000);
-  const header = bytesToB64url(new TextEncoder().encode(JSON.stringify({ alg: 'RS256', typ: 'JWT' })));
-  const claims = bytesToB64url(new TextEncoder().encode(JSON.stringify({
-    iss: sa.client_email,
-    scope: 'https://www.googleapis.com/auth/firebase.messaging https://www.googleapis.com/auth/datastore',
-    aud: 'https://oauth2.googleapis.com/token',
-    iat: now,
-    exp: now + 3600
-  })));
-  const key = await crypto.subtle.importKey('pkcs8', pemToPkcs8(sa.private_key), { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
-  const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(header + '.' + claims));
-  const assertion = header + '.' + claims + '.' + bytesToB64url(sig);
+  const assertion = await buildServiceAccountJwt(sa);
   const res = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -386,7 +377,7 @@ async function tokensForUser(uid, tok, compat, userDoc) {
     const t = map[id] && map[id].token;
     if (t && !seen.has(t)) { seen.add(t); out.push({ token: t, path: null, uid, id, legacy: true }); }
   });
-  return out;
+  return dedupeTokens(out);
 }
 
 async function sendFcm(tok, message) {
@@ -399,6 +390,24 @@ async function sendFcm(tok, message) {
   try { j = await res.json(); } catch (e) {}
   return { ok: res.ok, status: res.status, error: j.error || null };
 }
+
+// Removes a token FCM reported as gone. Subcollection docs are deleted; legacy map entries are cleared.
+async function pruneToken(t, tok, compat) {
+  if (t.path) { await fsDelete(t.path, tok); return true; }
+  if (compat && t.id) {
+    const mask = 'updateMask.fieldPaths=' + encodeURIComponent('fcmTokens.' + t.id);
+    await fetch(FS_BASE + '/users/' + t.uid + '?' + mask, {
+      method: 'PATCH', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: {} })
+    }).catch(() => {});
+    return true;
+  }
+  return false;
+}
+
+// At most 10 event announcements per leader/admin per 10 minutes, and one per event per action per minute
+// (stops double-sends from a retried save).
+const eventSendLimit = createRateLimiter(10, 10 * 60000);
+const eventDupLimit = createRateLimiter(1, 60000);
 
 async function handlePushSend(request, env) {
   if (request.method === 'OPTIONS') {
@@ -469,19 +478,18 @@ async function handlePushSend(request, env) {
     } else if (kind === 'event') {
       const ev = await fsGet('events/' + encodeURIComponent(String(body.eventId || '')), tok);
       if (!ev) return json({ ok: false, error: 'Event not found' }, 404);
-      const isAdmin = roleOf(sender) === 'admin';
-      const leaderOf = Array.isArray(sender.leaderOf) ? sender.leaderOf : [];
-      if (!isAdmin && !leaderOf.includes(ev.ministry) && ev.createdByUid !== senderUid) {
-        return json({ ok: false, error: 'Not allowed to announce this event' }, 403);
+      // Leaders of this event's ministry, or admins, only (leadership is per group).
+      if (!canAnnounceEvent(sender, ev)) {
+        return json({ ok: false, error: 'Only leaders of this ministry or admins can announce this event' }, 403);
+      }
+      const action = body.action === 'updated' ? 'updated' : 'created';
+      if (!eventSendLimit(senderUid) || !eventDupLimit(ev.id + ':' + action)) {
+        return json({ ok: false, error: 'Too many event notifications; try again later' }, 429);
       }
       const users = await fsRunQuery({ from: [{ collectionId: 'users' }], where: { fieldFilter: { field: { fieldPath: 'approved' }, op: 'EQUAL', value: { booleanValue: true } } } }, tok);
-      recipients = users.filter(u => {
-        if (u.id === senderUid) return false;
-        if (!ev.ministry || ev.ministry === 'Whole Church' || roleOf(u) === 'admin') return true;
-        return Array.isArray(u.ministries) && u.ministries.includes(ev.ministry);
-      }).map(u => u.id);
-      title = 'New event: ' + (ev.title || ev.groupName || 'Church event');
-      text = (ev.ministry || '') + (ev.date ? ' · ' + ev.date : '') + (ev.recurrence ? ' (repeats)' : '');
+      recipients = eventAudience(users, ev, senderUid);
+      title = (action === 'updated' ? 'Event updated: ' : 'New event: ') + (ev.title || ev.groupName || 'Church event');
+      text = (ev.ministry || 'Whole Church') + (ev.date ? ' · ' + ev.date : '') + (ev.time ? ' ' + ev.time : '') + (ev.recurrence ? ' (repeats)' : '');
       link = '/calendar.html';
     }
 
@@ -491,6 +499,10 @@ async function handlePushSend(request, env) {
       const ts = await tokensForUser(uid, tok, compat);
       ts.forEach(t => targets.push(t));
     }
+    // One device signed in as two accounts should still get a single notification.
+    const uniqueTargets = dedupeTokens(targets);
+    targets.length = 0;
+    uniqueTargets.forEach(t => targets.push(t));
     for (const t of targets) {
       const r = await sendFcm(tok, {
         token: t.token,
@@ -501,17 +513,8 @@ async function handlePushSend(request, env) {
       if (r.ok) sent++;
       else {
         failed++;
-        const code = r.error && (r.error.status || '');
-        if (r.status === 404 || code === 'NOT_FOUND' || code === 'UNREGISTERED') {
-          if (t.path) { await fsDelete(t.path, tok); pruned++; }
-          else if (compat && t.id) {
-            // prune dead token from the user's map
-            const mask = 'updateMask.fieldPaths=' + encodeURIComponent('fcmTokens.' + t.id);
-            await fetch(FS_BASE + '/users/' + t.uid + '?' + mask, {
-              method: 'PATCH', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: {} })
-            }).catch(() => {});
-            pruned++;
-          }
+        if (isDeadTokenResult(r)) {
+          if (await pruneToken(t, tok, compat)) pruned++;
         }
       }
     }
@@ -909,7 +912,11 @@ async function runEventReminders(env, scheduledTime) {
             data: { link: '/events.html', kind: 'reminder' },
             webpush: { fcm_options: { link: '/events.html' } }
           });
-          if (r.ok) sent++; else failed++;
+          if (r.ok) sent++;
+          else {
+            failed++;
+            if (isDeadTokenResult(r)) await pruneToken(t, tok, compat);
+          }
         }
       }
     }
