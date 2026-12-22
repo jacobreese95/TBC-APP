@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tbc-app-v29';
+const CACHE_NAME = 'tbc-app-v30';
 const ASSETS = [
   '/',
   '/index.html',
@@ -22,6 +22,7 @@ const ASSETS = [
   '/list-state.js',
   '/form-feedback.css',
   '/form-feedback.js',
+  '/mobile-polish.css',
   '/nav-back.js',
   '/ministry-bar.js',
   '/fonts/outfit.css',
