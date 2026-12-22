@@ -1,0 +1,54 @@
+/* TBC form feedback styles (ux/form-feedback). Uses the church palette tokens. */
+.tbc-field-error {
+  color: #a3261a;
+  font-size: 0.88rem;
+  font-weight: 600;
+  margin: -4px 0 10px;
+  text-align: left;
+}
+[data-theme="dark"] .tbc-field-error { color: #ff9b91; }
+.tbc-field-error[hidden] { display: none !important; }
+[aria-invalid="true"] {
+  border-color: #a3261a !important;
+  box-shadow: 0 0 0 2px rgba(163, 38, 26, 0.18);
+}
+[data-theme="dark"] [aria-invalid="true"] { border-color: #ff9b91 !important; }
+
+.tbc-req { color: #a3261a; font-weight: 700; margin-left: 2px; }
+[data-theme="dark"] .tbc-req { color: #ff9b91; }
+.tbc-req-note { color: var(--muted, #516077); font-size: 0.85rem; margin: 0 0 10px; }
+
+.tbc-form-status {
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin: 10px 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+  text-align: center;
+  border: 1px solid transparent;
+}
+.tbc-status-success { color: #1f5132; background: #e6f4ea; border-color: #9cc9ab; }
+.tbc-status-error { color: #8a1f15; background: #fbe9e7; border-color: #e2a49d; }
+.tbc-status-info { color: var(--accent, #45627c); background: rgba(79, 115, 148, 0.10); border-color: var(--border, rgba(122,143,172,.35)); }
+[data-theme="dark"] .tbc-status-success { color: #a8dfba; background: rgba(46, 125, 70, 0.22); border-color: rgba(156, 201, 171, 0.45); }
+[data-theme="dark"] .tbc-status-error { color: #ffb4ac; background: rgba(163, 38, 26, 0.25); border-color: rgba(226, 164, 157, 0.45); }
+[data-theme="dark"] .tbc-status-info { color: var(--accent, #8cc0ec); }
+
+button.tbc-busy,
+button[aria-busy="true"] { opacity: 0.75; cursor: progress; }
+button.tbc-busy::before {
+  content: "";
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 8px;
+  vertical-align: -2px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: tbc-form-spin 0.8s linear infinite;
+}
+@keyframes tbc-form-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { button.tbc-busy::before { animation: none; } }
+
+.composer-status { font-size: 0.85rem; margin: 4px 12px 0; padding: 6px 10px; }

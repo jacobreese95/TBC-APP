@@ -12,6 +12,8 @@
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="comms.css">
+<link rel="stylesheet" href="form-feedback.css">
+<script src="form-feedback.js"></script>
 </head>
 <body class="dm-page">
     <header>
@@ -48,11 +50,12 @@
             </div>
             <div class="chat-messages dm-messages" id="dm-messages"></div>
             <div class="composer dm-composer" id="dm-composer">
-                <textarea id="dm-input" placeholder="Type a message..." rows="1" maxlength="4000"></textarea>
+                <textarea id="dm-input" placeholder="Type a message..." rows="1" maxlength="4000" aria-label="Message" aria-describedby="dm-send-status"></textarea>
                 <div class="composer-actions">
                     <button type="button" id="dm-send-btn" title="Send">Send</button>
                 </div>
             </div>
+            <p id="dm-send-status" class="tbc-form-status composer-status" role="status" aria-live="polite" style="display:none"></p>
         </section>
     </div>
 
