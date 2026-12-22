@@ -1,0 +1,21 @@
+# Files in the assets directory (TBC-APP/) that are NOT part of the public app.
+# Wrangler skips anything matching these patterns when it uploads static assets.
+# Keep this file in the assets directory root (TBC-APP/), not the repo root.
+worker.js
+wrangler.jsonc
+wrangler.json
+wrangler.toml
+package.json
+package-lock.json
+node_modules/
+.wrangler/
+.wranglerignore
+.dev.vars*
+.env*
+.assetsignore
+.github/
+.git/
+.gitignore
+images/README.md
+*.md
+/data
