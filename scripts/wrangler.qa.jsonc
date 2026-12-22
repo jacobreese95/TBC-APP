@@ -1,0 +1,14 @@
+// Test-only Wrangler config: serves the site through the real Worker during Playwright runs
+// (playwright.config.js). Same assets settings as TBC-APP/wrangler.jsonc; the entry is
+// scripts/qa-worker.mjs, which wraps TBC-APP/worker.js and keeps .html URLs from being
+// redirected to extensionless paths. Not used for deploys.
+{
+  "name": "tbc-app-qa",
+  "main": "./qa-worker.mjs",
+  "compatibility_date": "2024-11-01",
+  "assets": {
+    "directory": "../TBC-APP",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  }
+}

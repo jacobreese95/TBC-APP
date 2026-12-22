@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tbc-app-v5';
+const CACHE_NAME = 'tbc-app-v6';
 const ASSETS = [
   '/',
   '/index.html',
@@ -55,6 +55,10 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (url.origin !== location.origin) return;
+
+  // Never cache API responses (e.g. /api/public-events): always go to the network so an
+  // event that is no longer public cannot be served from an old cached response.
+  if (url.pathname.indexOf('/api/') === 0) return;
 
   event.respondWith(
     fetch(event.request)

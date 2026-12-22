@@ -141,15 +141,17 @@
     $('recur-until').value = rule && rule.until ? rule.until : '';
     $('recur-count').value = rule && rule.count ? rule.count : '';
     var pub = $('event-public');
+    pub.disabled = false; // re-enabled here; single-occurrence edits disable it afterwards
     pub.checked = ev ? isPublic(ev) : (!$('event-ministry') || $('event-ministry').value === 'Whole Church');
     delete pub.dataset.touched;
     syncForm();
   }
 
+  // Only an explicit public === true counts (Jacob, Dec 22). Older Whole Church events
+  // without the flag are NOT public, so editing and saving one does not silently
+  // write public: true.
   function isPublic(ev) {
-    if (!ev) return false;
-    if (typeof ev.public === 'boolean') return ev.public;
-    return ev.ministry === 'Whole Church';
+    return !!ev && ev.public === true;
   }
   window.tbcEventIsPublic = isPublic;
 
@@ -248,6 +250,11 @@
         $('event-date').value = series.date || '';
       }
       fillRule(series.recurrence, scope === 'instance' ? inst : series);
+      if ($('event-public')) {
+        // Public flag is per series; show the series value and lock it for single-occurrence edits.
+        $('event-public').checked = isPublic(series);
+        $('event-public').disabled = scope === 'instance';
+      }
       var note = $('recur-scope-note');
       note.style.display = 'block';
       note.textContent = scope === 'instance' ? 'Editing only the occurrence on ' + inst.occurrenceDate + '.' : 'Editing the whole series.';
@@ -313,8 +320,7 @@
     if (timeEl && series.ministry === 'Whole Church') ex.time = timeEl.value || null;
     if (titleEl && titleEl.value.trim() && titleEl.value.trim() !== series.title) ex.title = titleEl.value.trim();
     if (descEl && descEl.value.trim() !== (series.description || '')) ex.description = descEl.value.trim();
-    var pub = $('event-public');
-    if (pub && pub.checked !== isPublic(series)) ex.public = pub.checked;
+    // No per-occurrence public override: the public flag belongs to the series doc only.
     if (!Object.keys(ex).length) ex.unchanged = true;
     var upd = { updatedAt: firebase.firestore.FieldValue.serverTimestamp(), updatedByUid: auth.currentUser.uid };
     upd['exceptions.' + occ] = ex;
@@ -518,7 +524,7 @@
             });
             kids[i].appendChild(rb);
           }
-          if (isPublic(ev) && currentProfile && (currentProfile.role === 'admin' || (currentProfile.leaderOf || []).indexOf(ev.ministry) !== -1)) {
+          if (isPublic(ev.seriesId ? (seriesDoc(ev.seriesId) || ev) : ev) && currentProfile && (currentProfile.role === 'admin' || (currentProfile.leaderOf || []).indexOf(ev.ministry) !== -1)) {
             var p = document.createElement('div');
             p.style.cssText = 'font-size:.72rem;color:#7a8fac;margin-top:2px';
             p.textContent = '🌐 Public';

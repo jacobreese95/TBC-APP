@@ -56,21 +56,21 @@ function listPages() {
 const isLocal = (url, baseURL) => url.startsWith(baseURL) || url.startsWith(baseURL.replace("127.0.0.1", "localhost"));
 
 // Attach listeners that record console errors, uncaught exceptions and failed
-// local requests. Local net::ERR_ABORTED failures are tracked separately in
-// abortedLocal so callers can treat them as benign ONLY when a top-level
-// navigation/redirect occurred (e.g. auth.js redirecting signed-out visitors
-// to login.html mid-load), while genuine HTTP 4xx/5xx and non-abort failures
-// always land in failedLocal.
+// local requests. A local net::ERR_ABORTED is dropped only when the main frame
+// actually navigated to a different page (see navigatedAway / pageKey below),
+// e.g. auth.js redirecting signed-out visitors to login.html mid-load. Aborts
+// without such a navigation, and genuine HTTP 4xx/5xx and other failures,
+// are still reported in failedLocal.
 function watchPage(page, baseURL) {
   const consoleErrors = [];
   const pageErrors = [];
   const failedLocal = [];
-  const abortedLocal = [];
   const failedExternal = [];
-  const navigations = [];
-
+  // Main-frame navigations, used to tell "request cancelled because the page navigated
+  // away" apart from a genuine failure (see navigatedAway below).
+  const mainFrameUrls = [];
   page.on("framenavigated", (frame) => {
-    if (frame === page.mainFrame()) navigations.push(frame.url());
+    if (frame === page.mainFrame()) mainFrameUrls.push(frame.url());
   });
   page.on("console", (msg) => {
     if (msg.type() !== "error") return;
@@ -85,21 +85,46 @@ function watchPage(page, baseURL) {
   page.on("response", (res) => {
     if (res.status() < 400) return;
     const line = `HTTP ${res.status()} ${res.url().replace(baseURL, "")}`;
-    (isLocal(res.url(), baseURL) ? failedLocal : failedExternal).push(line);
+    if (isLocal(res.url(), baseURL)) failedLocal.push({ line, aborted: false });
+    else failedExternal.push(line);
   });
   page.on("requestfailed", (req) => {
     const err = req.failure()?.errorText || "failed";
     if (err === "net::ERR_ABORTED" && req.resourceType() === "media") return; // media preload cancelled by navigation
     const line = `${err} ${req.url().replace(baseURL, "")}`;
-    if (!isLocal(req.url(), baseURL)) {
-      failedExternal.push(line);
-    } else if (err === "net::ERR_ABORTED") {
-      abortedLocal.push(line);
-    } else {
-      failedLocal.push(line);
-    }
+    if (isLocal(req.url(), baseURL)) failedLocal.push({ line, aborted: err === "net::ERR_ABORTED" });
+    else failedExternal.push(line);
   });
-  return { consoleErrors, pageErrors, failedLocal, abortedLocal, failedExternal, navigations };
+  // True when the main frame moved to a different page after the initial load, e.g. a
+  // placeholder page doing location.replace(), or auth.js sending a signed-out visitor
+  // to login.html / a pending user to pending.html. The server's own .html -> extensionless
+  // redirect (Cloudflare assets html_handling) and index.html -> "/" are the same page.
+  const navigatedAway = () => {
+    const keys = mainFrameUrls.filter((u) => u && u !== "about:blank").map(pageKey);
+    return keys.some((k) => k !== keys[0]);
+  };
+  const result = { consoleErrors, pageErrors, failedExternal, navigatedAway };
+  // Evaluated when the test reads it (after the page settled): a local net::ERR_ABORTED is
+  // dropped only if the page actually navigated to a different page. Aborts without such a
+  // navigation, 404s, other network errors and console errors are still reported.
+  Object.defineProperty(result, "failedLocal", {
+    enumerable: true,
+    get: () => failedLocal.filter((f) => !(f.aborted && navigatedAway())).map((f) => f.line),
+  });
+  return result;
+}
+
+function pageKey(u) {
+  try {
+    const x = new URL(u);
+    let p = x.pathname;
+    if (p.endsWith("/index.html")) p = p.slice(0, -"index.html".length);
+    else if (/\.html?$/.test(p)) p = p.replace(/\.html?$/, "");
+    if (p.length > 1 && p.endsWith("/")) p = p.slice(0, -1);
+    return x.origin + p + x.search;
+  } catch {
+    return u;
+  }
 }
 
 module.exports = { listPages, walkHtmlFiles, watchPage, siteRoot, repoRoot, qa };
