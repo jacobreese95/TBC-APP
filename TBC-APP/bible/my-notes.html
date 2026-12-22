@@ -10,16 +10,16 @@
   <link rel="stylesheet" href="style.css">
   <style>
     .note-card { background: var(--surface); border-left: 4px solid var(--purple, #8845a5); padding: 14px; margin: 12px 0; border-radius: 10px; box-shadow: var(--shadow); }
-    .note-ref { font-weight: 700; color: var(--teal); font-size: 1.05rem; margin-bottom: 8px; text-decoration: none; display: inline-block; }
+    .note-ref { font-weight: 700; color: var(--accent); font-size: 1.05rem; margin-bottom: 8px; text-decoration: none; display: inline-block; }
     .note-textarea { width: 100%; min-height: 80px; padding: 10px; border: 2px solid var(--border); border-radius: 10px; font-size: 1rem; font-family: inherit; resize: vertical; box-sizing: border-box; background: var(--input-bg); color: var(--text); }
     .empty-msg { color: var(--muted); text-align: center; margin-top: 40px; line-height: 1.5; }
-    .save-msg { color: var(--teal); font-size: 0.85rem; margin-top: 6px; display: none; }
+    .save-msg { color: var(--accent); font-size: 0.85rem; margin-top: 6px; display: none; }
     .note-actions { display: flex; gap: 8px; margin-top: 8px; }
     .note-actions button { flex: 1; margin: 0; height: 40px; font-size: 0.9rem; }
   </style>
 </head>
 <body>
-  <a class="home-logo-btn" href="../index.html" title="Home"><img src="../tbc-logo-clear-mark.png" alt="TBC Home" width="176" height="176"></a>
+  <a id="home-logo-btn" class="home-logo-btn" href="../index.html" title="Home" aria-label="Go to home"><img src="../tbc-logo-clear-mark.png" alt="TBC Home" width="176" height="176"></a>
   <button class="hamburger" onclick="toggleMenu()" aria-label="Open menu"><span></span><span></span><span></span></button>
   <div class="nav-overlay" id="navOverlay" onclick="toggleMenu()"></div>
   <div class="nav-drawer" id="navDrawer">

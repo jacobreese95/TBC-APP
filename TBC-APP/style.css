@@ -1,3 +1,4 @@
+@import url("home-logo.css");
 /* TBC Church App – Global Theme */
 :root,
 [data-theme="light"] {
@@ -6,14 +7,16 @@
   --cream: #dedcd0;
   --charcoal: #404040;
   --lime: #b0dc77;
-  --teal: #4cb8b9;
+  --teal: #4cb8b9; /* brand accent teal, kept as a swatch */
+  --blue-strong: #4f7394; /* church site button fill, white text 5.0:1 */
+  --accent: #45627c; /* church site link blue: accent text/links, 4.6:1 on cream */
   --purple: #8845a5;
   --lilac: #ac8ce6;
   --white: #ffffff;
   --bg: #dedcd0;
   --surface: #ffffff;
   --text: #404040;
-  --muted: #7a8fac;
+  --muted: #516077; /* church site muted text, 4.6:1 on cream */
   --border: rgba(122, 143, 172, 0.35);
   --radius: 14px;
   --shadow: 0 4px 14px rgba(64, 64, 64, 0.12);
@@ -31,6 +34,8 @@
   --charcoal: #e8eaed;
   --lime: #9bc95a;
   --teal: #3da8a9;
+  --blue-strong: #4f7394;
+  --accent: #8cc0ec; /* church site link-on-dark */
   --purple: #a56bc4;
   --lilac: #9b7fd4;
   --white: #232833;
@@ -61,7 +66,7 @@ body {
 }
 
 header {
-  background: linear-gradient(135deg, var(--teal) 0%, var(--sky) 55%, var(--lilac) 100%);
+  background: linear-gradient(135deg, var(--blue-strong) 0%, var(--sky) 55%, var(--lilac) 100%);
   color: #ffffff;
   padding: 18px 56px 18px 56px;
   text-align: center;
@@ -91,7 +96,7 @@ button,
 .soulwinning-btn {
   display: block;
   width: 100%;
-  background: linear-gradient(135deg, var(--teal) 0%, var(--sky) 100%);
+  background: linear-gradient(135deg, var(--blue-strong) 0%, var(--sky) 100%);
   color: #ffffff;
   border: none;
   padding: 16px 20px;
@@ -158,7 +163,7 @@ input:focus,
 select:focus,
 textarea:focus {
   outline: none;
-  border-color: var(--teal);
+  border-color: var(--accent);
 }
 
 .hamburger {
@@ -222,7 +227,7 @@ textarea:focus {
 
 .nav-drawer a:hover {
   background: var(--input-bg);
-  color: var(--teal);
+  color: var(--accent);
 }
 
 .nav-overlay {
@@ -258,8 +263,8 @@ textarea:focus {
   box-shadow: none;
 }
 .theme-toggle button.active {
-  border-color: var(--teal);
-  background: linear-gradient(135deg, var(--teal) 0%, var(--sky) 100%);
+  border-color: var(--accent);
+  background: linear-gradient(135deg, var(--blue-strong) 0%, var(--sky) 100%);
   color: #fff;
 }
 
@@ -319,7 +324,7 @@ textarea:focus {
 .home-tile:hover {
   transform: translateY(-2px);
   box-shadow: var(--shadow-hover);
-  border-color: rgba(76, 184, 185, 0.45);
+  border-color: rgba(79, 115, 148, 0.45);
 }
 .option-tile:active,
 .home-tile:active { transform: scale(0.97); }
@@ -332,8 +337,8 @@ textarea:focus {
   align-items: center;
   justify-content: center;
   font-size: 1.55rem;
-  background: linear-gradient(135deg, rgba(76, 184, 185, 0.18) 0%, rgba(123, 175, 221, 0.22) 100%);
-  color: var(--teal);
+  background: linear-gradient(135deg, rgba(79, 115, 148, 0.18) 0%, rgba(123, 175, 221, 0.22) 100%);
+  color: var(--accent);
   line-height: 1;
 }
 .option-tile .tile-label,
@@ -346,11 +351,11 @@ textarea:focus {
   letter-spacing: 0.01em;
 }
 .option-tile.active {
-  border-color: var(--teal);
-  box-shadow: 0 0 0 2px rgba(76, 184, 185, 0.35), var(--shadow);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(79, 115, 148, 0.35), var(--shadow);
 }
 .option-tile.active .tile-icon {
-  background: linear-gradient(135deg, var(--teal) 0%, var(--sky) 100%);
+  background: linear-gradient(135deg, var(--blue-strong) 0%, var(--sky) 100%);
   color: #fff;
 }
 .option-grid.compact { gap: 8px; padding-bottom: 12px; }
@@ -390,40 +395,7 @@ textarea:focus {
   opacity: 1;
 }
 
-.home-logo-btn {
-  position: fixed;
-  top: 14px;
-  left: 14px;
-  z-index: 2100;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  overflow: hidden;
-  box-shadow: var(--shadow);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  margin: 0;
-  text-decoration: none;
-  -webkit-tap-highlight-color: transparent;
-}
-/* Small home button: the icon mark cropped from tbc-logo-clear.png (white, transparent). */
-.home-logo-btn img {
-  width: 54%;
-  height: 54%;
-  object-fit: contain;
-  display: block;
-  filter: brightness(0);
-  opacity: .78;
-}
-[data-theme="dark"] .home-logo-btn img {
-  filter: none;
-  opacity: 1;
-}
-.home-logo-btn:active { transform: scale(0.94); }
+/* The top-left home logo button styles live in home-logo.css (shared with the Bible pages). */
 
 button.option-tile,
 button.home-tile,
@@ -448,7 +420,7 @@ button.home-tile:hover,
   background: var(--surface) !important;
   color: var(--text) !important;
   box-shadow: var(--shadow-hover) !important;
-  border-color: rgba(76, 184, 185, 0.45) !important;
+  border-color: rgba(79, 115, 148, 0.45) !important;
 }
 .option-grid.compact button.option-tile,
 .option-grid.compact .option-tile {
@@ -457,8 +429,8 @@ button.home-tile:hover,
 }
 button.option-tile.active,
 .option-tile.active {
-  border-color: var(--teal) !important;
-  box-shadow: 0 0 0 2px rgba(76, 184, 185, 0.35), var(--shadow) !important;
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 2px rgba(79, 115, 148, 0.35), var(--shadow) !important;
 }
 
 /* Notification bell (left of hamburger) */
@@ -546,7 +518,7 @@ button.option-tile.active,
   padding: 6px 10px !important;
   font-size: 0.75rem !important;
   background: transparent !important;
-  color: var(--teal) !important;
+  color: var(--accent) !important;
   border: 1px solid var(--border) !important;
   box-shadow: none !important;
   border-radius: 8px !important;
@@ -601,7 +573,7 @@ button.option-tile.active,
 /* Song suggestion chips on calendar (override global white button text) */
 .song-chips button {
   border: 1px solid var(--slate, #7a8fac) !important;
-  background: #eef8f8 !important;
+  background: #eef2f6 !important;
   background-image: none !important;
   color: #404040 !important;
   width: auto !important;
@@ -629,31 +601,31 @@ a[data-admin-only="1"]:not(.is-admin-visible) {
 
 /* ===== Button tokens (ux/buttons-tokens) =====
    Shared primary / secondary / danger buttons, pill shaped like the website's .btn.
-   Primary uses a deeper teal so white labels reach 4.5:1 (white on #4cb8b9 is 2.4:1).
+   Primary uses the church website's --blue-strong so white labels reach 5.0:1.
    Every button keeps a 44px minimum touch target. Tiles, icon buttons, chips and
    segmented controls keep their own look. */
 :root,
 [data-theme="light"] {
-  --btn-primary-bg: #267071;
-  --btn-primary-bg-hover: #1f5d5e;
+  --btn-primary-bg: #4f7394;
+  --btn-primary-bg-hover: #3f5e7a;
   --btn-primary-fg: #ffffff;
   --btn-secondary-bg: var(--surface);
-  --btn-secondary-fg: #1f5d5e;
-  --btn-secondary-border: #267071;
+  --btn-secondary-fg: #45627c;
+  --btn-secondary-border: #4f7394;
   --btn-danger-bg: #b3261e;
   --btn-danger-bg-hover: #8f1e18;
   --btn-danger-fg: #ffffff;
   --btn-radius: 999px;
   --btn-min-height: 44px;
-  --header-bg: linear-gradient(135deg, var(--teal) 0%, var(--sky) 55%, var(--lilac) 100%);
+  --header-bg: linear-gradient(135deg, var(--blue-strong) 0%, var(--sky) 55%, var(--slate) 100%);
 }
 [data-theme="dark"] {
-  --btn-primary-bg: #267071;
-  --btn-primary-bg-hover: #1f5d5e;
+  --btn-primary-bg: #4f7394;
+  --btn-primary-bg-hover: #3f5e7a;
   --btn-primary-fg: #ffffff;
   --btn-secondary-bg: var(--surface);
-  --btn-secondary-fg: #8fd6d7;
-  --btn-secondary-border: #5fb9ba;
+  --btn-secondary-fg: #9fb8d1;
+  --btn-secondary-border: #7b9ab8;
   --btn-danger-bg: #c0392b;
   --btn-danger-bg-hover: #a93226;
   --btn-danger-fg: #ffffff;
@@ -759,7 +731,7 @@ button.back-link {
   background-image: none;
   border: 0;
   box-shadow: none;
-  color: #1f5d5e;
+  color: #45627c;
   font-size: 0.98rem;
   font-weight: 700;
   text-decoration: none;
@@ -767,7 +739,7 @@ button.back-link {
 }
 a.back-link:hover, button.back-link:hover { text-decoration: underline; background: none; filter: none; }
 [data-theme="dark"] a.back-link,
-[data-theme="dark"] button.back-link { color: #8fd6d7; }
+[data-theme="dark"] button.back-link { color: #9fb8d1; }
 
 /* ===== Signed-out home: one sign-in prompt, public tiles only ===== */
 .signed-out-prompt {
@@ -786,7 +758,7 @@ a.back-link:hover, button.back-link:hover { text-decoration: underline; backgrou
 .signed-out-prompt .signed-out-login { display: block; width: 100%; margin: 0; }
 .signed-out-signup { margin: 12px 0 0; font-size: .92rem; color: var(--muted); }
 .signed-out-signup a,
-.auth-alt a { color: var(--teal); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+.auth-alt a { color: var(--accent); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
 /* .home-tile sets display:flex !important, so hiding member-only tiles needs !important too. */
 body.signed-out #homeGrid #btn-upcoming-events,
 body.signed-out #homeGrid #btn-upload,

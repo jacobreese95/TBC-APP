@@ -229,6 +229,16 @@ To keep diffs deterministic across local Linux and CI (`ubuntu-latest`):
 - Live Firebase/Firestore and YouTube requests are stubbed/aborted.
 - CSS animations are disabled (`animations: "disabled"`, `reducedMotion: "reduce"`).
 - `maxDiffPixelRatio` is set to `0.01`.
+- The pages' real webfont, **Outfit**, is self-hosted for the tests in `tests/fonts/`
+  (`Outfit[wght].ttf`, variable font, SIL Open Font License 1.1, license text in
+  `tests/fonts/OFL.txt`; source: google/fonts `ofl/outfit`). `tests/visual.spec.js`
+  intercepts the Google Fonts stylesheet request (`fonts.googleapis.com`) with
+  `page.route` and answers it with an `@font-face` rule that embeds that file, and
+  aborts `fonts.gstatic.com`. The test then waits for Outfit to load before taking the
+  screenshot. So the baselines show the same Outfit the app uses, with identical rendering
+  locally and in CI, and the tests do not depend on the Google Fonts CDN.
+  (Earlier baselines were rendered with a Liberation Sans override, which hid Outfit; that
+  override has been removed.) The font is used only by the tests; no site code changed.
 
 Visual tests run automatically inside `npm test` (as part of `npx playwright test`),
 and can also be run on their own:
@@ -241,5 +251,10 @@ When an intentional visual change is made, regenerate the baselines in Linux Chr
 and commit the updated PNGs:
 
 ```bash
-npx playwright test tests/visual.spec.js --update-snapshots
+npx playwright test tests/visual.spec.js --update-snapshots=all
 ```
+
+Use `--update-snapshots=all`: the default (`changed`) only rewrites baselines whose diff
+is over the threshold, so a small intentional change (for example a font swap on desktop)
+can leave some baselines stale.
+

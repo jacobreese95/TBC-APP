@@ -186,7 +186,7 @@ function safeUrl(url) {
                     </div>
                     <div style="text-align:right;font-size:0.85rem;">
                         <div><strong>Role:</strong> ${escapeHtml(user.role || 'member')}</div>
-                        ${leaderOf.length ? `<div style="color:#4cb8b9;"><strong>Leads:</strong> ${escapeHtml(leaderOf.join(', '))}</div>` : ''}
+                        ${leaderOf.length ? `<div style="color:#45627c;"><strong>Leads:</strong> ${escapeHtml(leaderOf.join(', '))}</div>` : ''}
                     </div>
                 </div>
 

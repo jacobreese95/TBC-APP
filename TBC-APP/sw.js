@@ -1,8 +1,9 @@
-const CACHE_NAME = 'tbc-app-v18';
+const CACHE_NAME = 'tbc-app-v26';
 const ASSETS = [
   '/',
   '/index.html',
   '/style.css',
+  '/home-logo.css',
   '/theme.js',
   '/auth.js',
   '/home-layout.js',
