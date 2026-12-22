@@ -51,7 +51,7 @@ select{width:100%;height:48px;padding:12px 14px;margin:0 0 10px;border:2px solid
 <body>
 <header><h1>Church Photos</h1></header>
 <div class="container">
-<a class="back-link" href="index.html">← Back to Home</a>
+<a class="back-link" data-nav-back href="index.html">← Back to Home</a>
 <div class="tabs">
 <button class="tab-btn" data-tab="upload" onclick="switchTab('upload')">Upload</button>
 <button class="tab-btn active" data-tab="gallery" onclick="switchTab('gallery')">Gallery <span id="photoCount" style="opacity:.85"></span></button>
@@ -395,5 +395,6 @@ document.getElementById('lightbox').addEventListener('click', function (e) {
   if (e.target === this) closeLightbox();
 });
 </script>
+<script src="nav-back.js"></script>
 </body>
 </html>

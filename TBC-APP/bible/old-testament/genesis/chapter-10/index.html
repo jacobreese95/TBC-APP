@@ -22,7 +22,7 @@
 <body>
 <header><h1>Genesis Chapter 10</h1></header>
 <div class="container">
-<a class="back-link" href="../index.html">← Back to Genesis</a>
+<a class="back-link" data-nav-back href="../index.html">← Back to Genesis</a>
 <div id="verses"></div>
 </div>
 <script>
@@ -119,5 +119,6 @@ root.appendChild(d);
 });
 function saveNote(r,t){if(t.trim()==="")localStorage.removeItem("note-"+r);else localStorage.setItem("note-"+r,t);}
 </script>
+<script src="../../../../nav-back.js"></script>
 </body>
 </html>

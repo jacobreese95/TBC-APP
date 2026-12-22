@@ -486,5 +486,6 @@ button.back-link {
   cursor: pointer;
 }
 a.back-link:hover, button.back-link:hover { text-decoration: underline; background: none; filter: none; }
+a.back-link:focus-visible, button.back-link:focus-visible { outline: 3px solid var(--sky); outline-offset: 2px; }
 [data-theme="dark"] a.back-link,
 [data-theme="dark"] button.back-link { color: #8fd6d7; }
