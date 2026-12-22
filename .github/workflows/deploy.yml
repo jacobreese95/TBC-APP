@@ -7,7 +7,12 @@ on:
   workflow_dispatch:
 
 jobs:
+  # Runs the QA suite from .github/workflows/test.yml; deploy only runs if it passes.
+  test:
+    uses: ./.github/workflows/test.yml
+
   deploy:
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

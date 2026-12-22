@@ -1,0 +1,27 @@
+{
+  "name": "tbc-app",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "node scripts/run-tests.mjs",
+    "test:syntax": "node scripts/check-syntax.mjs",
+    "test:html": "html-validate \"**/*.html\"",
+    "test:links": "node scripts/check-links.mjs",
+    "test:links:external": "node scripts/check-links.mjs --external",
+    "test:smoke": "playwright test",
+    "test:rules": "node scripts/test-rules.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "6.0.0",
+    "@playwright/test": "1.66.1",
+    "firebase-tools": "16.0.1",
+    "html-validate": "11.30.0"
+  }
+}
