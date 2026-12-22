@@ -7,20 +7,60 @@ const repoRoot = path.resolve(__dirname, "..");
 const qa = require("../qa.config.json");
 const siteRoot = path.resolve(repoRoot, qa.siteRoot || ".");
 
+const SKIP_DIRS = new Set([
+  "node_modules",
+  ".git",
+  "test-results",
+  "playwright-report",
+  ".wrangler",
+  ".firebase",
+  ".github",
+]);
+
+function walkHtmlFiles(dir, baseDir = dir, out = []) {
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, ent.name);
+    if (ent.isDirectory()) {
+      if (!SKIP_DIRS.has(ent.name)) walkHtmlFiles(full, baseDir, out);
+    } else if (ent.isFile() && /\.html?$/i.test(ent.name)) {
+      out.push(path.relative(baseDir, full).split(path.sep).join("/"));
+    }
+  }
+  return out;
+}
+
 // All HTML pages that belong to the site, as URL paths relative to the site root.
+// Uses git ls-files when inside a git checkout, and falls back to walking siteRoot
+// on the filesystem when running outside git (e.g. exported tarball or worktree without .git).
 function listPages() {
-  const out = execFileSync("git", ["ls-files", "*.html", "*.htm"], { cwd: repoRoot, encoding: "utf8" });
-  const prefix = path.relative(repoRoot, siteRoot);
-  return out.split("\n").filter(Boolean)
-    .filter((f) => !prefix || f.startsWith(prefix + "/"))
-    .map((f) => (prefix ? f.slice(prefix.length + 1) : f))
-    .sort();
+  try {
+    const out = execFileSync("git", ["ls-files", "*.html", "*.htm"], {
+      cwd: repoRoot,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    const prefix = path.relative(repoRoot, siteRoot).split(path.sep).join("/");
+    const pages = out
+      .split("\n")
+      .filter(Boolean)
+      .filter((f) => !prefix || f.startsWith(prefix + "/"))
+      .map((f) => (prefix ? f.slice(prefix.length + 1) : f))
+      .sort();
+    if (pages.length > 0) return pages;
+  } catch {
+    // Not a git checkout or git unavailable; fall back to filesystem walk.
+  }
+  return walkHtmlFiles(siteRoot).sort();
 }
 
 const isLocal = (url, baseURL) => url.startsWith(baseURL) || url.startsWith(baseURL.replace("127.0.0.1", "localhost"));
 
 // Attach listeners that record console errors, uncaught exceptions and failed
-// local requests. Returns the arrays, which fill as the page runs.
+// local requests. A local net::ERR_ABORTED is dropped only when the main frame
+// actually navigated to a different page (see navigatedAway / pageKey below),
+// e.g. auth.js redirecting signed-out visitors to login.html mid-load. Aborts
+// without such a navigation, and genuine HTTP 4xx/5xx and other failures,
+// are still reported in failedLocal.
 function watchPage(page, baseURL) {
   const consoleErrors = [];
   const pageErrors = [];
@@ -87,4 +127,4 @@ function pageKey(u) {
   }
 }
 
-module.exports = { listPages, watchPage, siteRoot, repoRoot, qa };
+module.exports = { listPages, walkHtmlFiles, watchPage, siteRoot, repoRoot, qa };
