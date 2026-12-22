@@ -66,7 +66,7 @@
 <a href="admin.html" id="drawer-admin" style="display:none;">Admin</a>
 <a href="#" id="drawer-logout" onclick="signOutUser().then(() => window.location.reload())">Logout</a>
 </div>
-<div class="home-logo-wrap"><img src="tbclogo.jpeg" alt="Temple Baptist Church Logo"></div>
+<div class="home-logo-wrap"><img src="tbc-logo-clear.png" alt="Temple Baptist Church Logo" width="1889" height="508"></div>
 <h1 class="home-title">Temple <span>Baptist</span> Church</h1>
 <div class="home-welcome">
   <div class="home-welcome-frame show" id="homeWelcomeFrame">
@@ -102,6 +102,14 @@
 <span class="photos-tile-overlay" id="homePhotoOverlay" style="display:none">
 <span class="photos-tile-kicker">Church Photos</span>
 <span class="photos-tile-caption" id="homePhotoCaption"></span>
+</span>
+</button>
+<button type="button" class="home-tile public-events-tile" id="btn-public-events" data-tile-id="public-events" onclick="window.location.href='events.html'" title="Public events calendar">
+<span class="tile-icon" aria-hidden="true">📅</span>
+<span class="events-tile-body">
+<span class="events-tile-kicker">Upcoming events</span>
+<span class="events-tile-title">See public events</span>
+<span class="events-tile-date">No login needed</span>
 </span>
 </button>
 <button type="button" class="home-tile" onclick="window.location.href='bible/index.html'"><span class="tile-icon" aria-hidden="true">📖</span><span class="tile-label">Bible</span></button>
