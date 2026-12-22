@@ -10,6 +10,8 @@
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="comms.css">
+<link rel="stylesheet" href="form-feedback.css">
+<script src="form-feedback.js"></script>
 <style>
 label.form-label{display:block;font-weight:600;margin:10px 0 4px;color:#404040}
 .media-role-row .form-label{margin:8px 0 4px}
@@ -181,11 +183,12 @@ input.form-input,textarea.form-input,select.form-input{width:100%;padding:12px;m
 <h3>Add Event</h3>
 <p id="add-event-hint" style="font-size:.85rem;color:#7a8fac;margin:0 0 8px"></p>
 <label class="form-label" for="event-date">Date *</label>
-<input type="date" id="event-date" class="form-input">
+<input type="date" id="event-date" class="form-input" required aria-required="true">
 <div id="eventTimeWrap">
 <label class="form-label" for="event-time">Time</label>
 <input type="time" id="event-time" class="form-input">
 </div>
+<label class="form-label" for="event-title" id="event-title-label">Title <span class="tbc-req" aria-hidden="true">*</span></label>
 <input type="text" id="event-title" class="form-input" placeholder="Event Title">
 <textarea id="event-desc" class="form-input" placeholder="Description (optional)" style="height:80px"></textarea>
 <select id="event-ministry" class="form-input" onchange="onMinistryChange()"></select>
@@ -215,6 +218,7 @@ input.form-input,textarea.form-input,select.form-input{width:100%;padding:12px;m
 <div id="sentryRolesWrap" style="display:none"></div>
 <button id="saveEventBtn" onclick="addEvent()" class="menu-btn" style="margin-top:10px">Add Event</button>
 <button id="cancelEditBtn" type="button" onclick="cancelEditEvent()" class="menu-btn btn-secondary" style="margin-top:8px;display:none">Cancel Edit</button>
+<p id="eventFormStatus" class="tbc-form-status" role="status" aria-live="polite" style="display:none"></p>
 </div>
 </div>
 <div class="day-modal" id="day-modal" onclick="if(event.target.id==='day-modal')closeDayModal()">

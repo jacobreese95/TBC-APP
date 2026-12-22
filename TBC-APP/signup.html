@@ -9,6 +9,8 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="form-feedback.css">
+<script src="form-feedback.js" defer></script>
 </head>
 <body class="auth-page">
     <button class="hamburger" onclick="toggleMenu()" aria-label="Open menu">
@@ -34,14 +36,19 @@
         <a class="auth-logo" href="index.html" aria-label="Temple Baptist Church home"><img src="tbc-logo-clear.png" alt="Temple Baptist Church" width="1889" height="508"></a>
         <h2 class="auth-title">Create an Account</h2>
         <p class="auth-note">All fields are required.</p>
-        <input type="text" id="name" placeholder="Full Name *" required autocomplete="name">
-        <label for="birthday" class="auth-label">Birthday *</label>
-        <input type="date" id="birthday" required>
-        <input type="tel" id="phone" placeholder="Phone Number *" required autocomplete="tel">
-        <input type="email" id="email" placeholder="Email *" required autocomplete="email">
-        <input type="text" id="address" placeholder="Address *" required autocomplete="on">
-        <input type="password" id="password" placeholder="Password (min 6 characters) *" required minlength="6" autocomplete="new-password">
-        <button class="menu-btn" onclick="createAccount()">Create Account</button>
+        <label class="auth-label" for="name">Full Name <span class="tbc-req" aria-hidden="true">*</span></label>
+        <input type="text" id="name" placeholder="Full Name" required aria-required="true" autocomplete="name">
+        <label for="birthday" class="auth-label">Birthday <span class="tbc-req" aria-hidden="true">*</span></label>
+        <input type="date" id="birthday" required aria-required="true">
+        <label class="auth-label" for="phone">Phone Number <span class="tbc-req" aria-hidden="true">*</span></label>
+        <input type="tel" id="phone" placeholder="Phone Number" required aria-required="true" autocomplete="tel">
+        <label class="auth-label" for="email">Email <span class="tbc-req" aria-hidden="true">*</span></label>
+        <input type="email" id="email" placeholder="Email" required aria-required="true" autocomplete="email">
+        <label class="auth-label" for="address">Address <span class="tbc-req" aria-hidden="true">*</span></label>
+        <input type="text" id="address" placeholder="Address" required aria-required="true" autocomplete="on">
+        <label class="auth-label" for="password">Password (min 6 characters) <span class="tbc-req" aria-hidden="true">*</span></label>
+        <input type="password" id="password" placeholder="Password (min 6 characters)" required aria-required="true" minlength="6" autocomplete="new-password">
+        <button type="button" class="menu-btn" id="signupBtn" onclick="createAccount()">Create Account</button>
         <p class="auth-alt">Already have an account? <a href="login.html">Log in</a></p>
         <p id="error" class="auth-error" role="alert" style="display:none;"></p>
     </div>
@@ -56,43 +63,56 @@
         document.getElementById('navOverlay').classList.toggle('open');
       }
       async function createAccount() {
+        const F = window.TBCForm;
+        const btn = document.getElementById('signupBtn');
+        if (F && F.isBusy(btn)) return; // no double-submits
         const errEl = document.getElementById('error');
         errEl.style.display = 'none';
 
-        const name = document.getElementById('name').value.trim();
-        const birthday = document.getElementById('birthday').value.trim();
-        const phone = document.getElementById('phone').value.trim();
-        const email = document.getElementById('email').value.trim();
-        const address = document.getElementById('address').value.trim();
-        const password = document.getElementById('password').value;
+        const ids = ['name', 'birthday', 'phone', 'email', 'address', 'password'];
+        const v = {};
+        ids.forEach(function (id) { v[id] = document.getElementById(id).value.trim(); if (F) F.clearField(id); });
 
-        if (!name) { errEl.textContent = 'Full name is required.'; errEl.style.display = 'block'; return; }
-        if (!birthday) { errEl.textContent = 'Birthday is required.'; errEl.style.display = 'block'; return; }
-        if (!phone) { errEl.textContent = 'Phone number is required.'; errEl.style.display = 'block'; return; }
-        if (!email) { errEl.textContent = 'Email is required.'; errEl.style.display = 'block'; return; }
-        if (!address) { errEl.textContent = 'Address is required.'; errEl.style.display = 'block'; return; }
-        if (!password || password.length < 6) {
-          errEl.textContent = 'Password is required (at least 6 characters).';
-          errEl.style.display = 'block';
+        // Inline, per-field messages. Focus goes to the first field with a problem.
+        const problems = [];
+        if (!v.name) problems.push(['name', 'Full name is required.']);
+        if (!v.birthday) problems.push(['birthday', 'Birthday is required.']);
+        if (!v.phone) problems.push(['phone', 'Phone number is required.']);
+        else if (v.phone.replace(/\D/g, '').length < 7) problems.push(['phone', 'Enter a valid phone number.']);
+        if (!v.email) problems.push(['email', 'Email is required.']);
+        else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email)) problems.push(['email', 'Enter a valid email address.']);
+        if (!v.address) problems.push(['address', 'Address is required.']);
+        if (!v.password || v.password.length < 6) problems.push(['password', 'Password must be at least 6 characters.']);
+        if (problems.length) {
+          if (F) problems.forEach(function (p, i) { F.fieldError(p[0], p[1], { focus: i === 0 }); });
+          else { errEl.textContent = problems[0][1]; errEl.style.display = 'block'; }
           return;
         }
 
-        try {
-          await signUpUser({
-            name: name,
-            birthday: birthday,
-            phone: phone,
-            email: email,
-            address: address,
-            password: password
-          });
-          window.location.href = 'pending.html';
-        } catch (e) {
-          errEl.textContent = authErrorMessage(e);
-          errEl.style.display = 'block';
-        }
+        const run = async function () {
+          try {
+            await signUpUser({
+              name: v.name,
+              birthday: v.birthday,
+              phone: v.phone,
+              email: v.email,
+              address: v.address,
+              password: v.password
+            });
+            window.location.href = 'pending.html';
+            await new Promise(function () {}); // stay busy until the next page loads
+          } catch (e) {
+            const msg = authErrorMessage(e);
+            if (F && /email/i.test(msg) && /already|in use/i.test(msg)) F.fieldError('email', msg);
+            else { errEl.textContent = msg; errEl.style.display = 'block'; }
+          }
+        };
+        if (F) await F.guard(btn, 'Creating account…', run); else await run();
       }
-    </script>
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && e.target && e.target.tagName === 'INPUT') { e.preventDefault(); createAccount(); }
+      });
+</script>
 <script src="nav-back.js"></script>
 </body>
 </html>

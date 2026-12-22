@@ -187,13 +187,25 @@
     if (sending || !currentOther) return;
     var input = $('dm-input');
     var text = input.value.trim();
-    if (!text) return;
+    var F = window.TBCForm;
+    if (F) F.clearStatus('dm-send-status');
+    if (!text) {
+      if (F) F.status('dm-send-status', 'Type a message before sending.', 'error');
+      input.focus();
+      return;
+    }
     sending = true;
+    if (F) F.setBusy('dm-send-btn', true, 'Sending…');
     input.value = '';
     var names = {}; names[myUid] = myName; names[currentOther] = nameOf(currentOther);
     C.sendDM({ toUid: currentOther, text: text, senderName: myName, participantNames: names, loadtest: /^LOADTEST/.test(myName) ? 'LOADTEST-feat' : null })
-      .catch(function (e) { alert('Error sending: ' + (e.message || e)); input.value = text; })
-      .then(function () { sending = false; input.focus(); var b = $('dm-messages'); b.scrollTop = b.scrollHeight; });
+      .catch(function (e) {
+        console.error('sendDM', e);
+        if (F) F.status('dm-send-status', F.friendlyError(e, 'Could not send your message. Your text is back in the box; please try again.'), 'error');
+        else alert('Error sending: ' + (e.message || e));
+        input.value = text;
+      })
+      .then(function () { sending = false; if (F) F.setBusy('dm-send-btn', false); input.focus(); var b = $('dm-messages'); b.scrollTop = b.scrollHeight; });
   }
 
   /* ---------- init ---------- */
