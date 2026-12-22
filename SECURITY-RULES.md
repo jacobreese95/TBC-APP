@@ -1,6 +1,6 @@
 # TBC-APP security rules (draft, not deployed)
 
-Branch `security/firestore-rules`. These files add Firestore and Storage security rules for Firebase project `tbc-app-60125`, plus emulator tests. **Nothing here is deployed.** Deploying is Jacob's manual step (see the end of this file).
+Branch `security/public-events-worker-only`, based on `main`. These files add Firestore and Storage security rules for Firebase project `tbc-app-60125`, plus emulator tests. **Nothing here is deployed.** Deploying is Jacob's manual step (see the end of this file).
 
 ## Admin detection
 `isAdmin()` is true when either:
@@ -23,7 +23,7 @@ Setting claims needs the Admin SDK (a service account) in a trusted local script
   - Update of privilege fields, and delete: admin only.
 - **users/{uid}/savedMusicGroups, fcmTokens, reads:** owner only.
 - **events**
-  - Read: approved members. Without login, only docs with an explicit `public == true`.
+  - Read: approved members only (`allow get, list: if isApproved()`). Signed-out visitors and signed-in but unapproved (pending) users cannot read any event doc, including events with `public == true`. See "Public events" below.
   - Create, edit, delete: admin, or an approved leader whose `leaderOf` includes the event's ministry. `createdByUid` must be the caller on create.
   - Event status (decision b, strict): `assignmentStatus` can be changed only by admins and approved leaders whose `leaderOf` includes the event's ministry. No assignee can change it: not an `assignedUids` member, not `assignedToUid`, not `songLeadUid`. Members record their reply on their own `scheduleRequests` doc instead.
   - Song lead song/title: the approved `songLeadUid` may change `song` and/or `title` only when the write does not change `assignmentStatus`. A write that includes `assignmentStatus` is denied.
@@ -78,7 +78,7 @@ The original draft checks cover:
 - admin and claim-admin approval allowed;
 - cross-ministry chat denied;
 - own volunteer reply allowed and others' denied;
-- public events readable without login, private events denied;
+- public events readable without login, private events denied (superseded: see "Public events" below);
 - conversations, reads, and fcmTokens scoped;
 - Storage size, type, and ownership limits.
 
@@ -88,8 +88,8 @@ The original draft checks cover:
 3. **Approving test accounts:** `approve.mjs` has each account write its own `approved`/`role`. It will now fail. Test accounts must be approved by an admin.
 4. **Volunteer replies on events:** every member's write of `assignmentStatus` to an event is denied, including group members, `assignedToUid`, and the song lead. Replies belong on the member's own `scheduleRequests` doc, where the assignee may change `status`, `respondedAt`, and `song`. The committed `fix/rules-compat` `respondRequest()` still syncs status to the event. That sync is denied and its error is caught, while the reply on the request itself saves.
 5. **Song lead song on the event:** allowed only as a `song`/`title` write that does not include `assignmentStatus`, and only when `songLeadUid` is set.
-6. **Public events page** (`events.html`): it queries `where('public','==',true)`, which works without login. Its fallback query `where('ministry','==','Whole Church')` is denied without login. Legacy Whole Church events without a `public` field are not public until they are marked `public: true`.
-7. **Public event documents are returned whole.** Rules cannot hide fields, so a public event exposes `assignedPeople`, `assignedToName`, and similar fields to anonymous readers. Use the Worker's `/api/public-events` (`publicSafeEvent`) for anonymous visitors, or keep personal fields off public events.
+6. **Public events page** (`events.html`): on `fix/public-events-explicit-flag` it reads only the Worker's `/api/public-events` and never reads Firestore directly, so it keeps working with approved-only event reads. It needs the Worker's `FCM_SERVICE_ACCOUNT` secret to be set (see "Public events" below). Older versions of `events.html` that query Firestore `where('public','==',true)` without login stop working.
+7. **Public event documents were returned whole** (fixed on this branch). Rules cannot hide fields, so the old anonymous read of events with `public == true` exposed assignee fields. Event reads are now approved-only.
 8. **Per-occurrence `exceptions.<date>.public`:** rules can only check the series-level `public` flag.
 9. **Compat-mode comms:** the conversations query succeeds (empty is fine), so comms switches to `conversations` mode. Compat reads of other users' top-level `messages` are denied to non-participants, which is intended. Compat push tokens and read receipts stored on the user doc (`fcmTokens`, `dmReads`, `chatReads`) are still readable by approved members who can read that profile.
 10. **Cross-user `songs` update** (`calendar-app-part2.js:67`, which adds a song to the assigned song lead's profile): allowed only for the Music Ministry leader (`leaderOf`) and admins. Leaders of other ministries who schedule music would be denied, and the code already catches that error.
@@ -125,3 +125,26 @@ See `RULES.md`, which has the findings-to-fix table for the Security review of 8
 - Writes need `schemaVersion == 1`, `updatedAt == request.time`, an allowed `site`, and a `version` that starts at 1 and increases by exactly 1.
 - Legacy: `website/home` is public get only, admin-only list, admin create/update, no delete. `users/{uid}.websiteHome` can no longer be written by its owner.
 - Admin means the existing `isAdmin()`.
+
+## Public events: assignee exposure fix (branch `security/public-events-worker-only`)
+**Problem.** The previous rules let anyone read an event doc with `public == true`, without login. A Firestore read always returns the whole document, so an anonymous client got the assignee fields too: `assignedUids`, `assignedPeople` (uid, name, role), `assignedToUid`, `assignedToName`, `assignmentStatus`, `songLeadUid`, `songLeadName`, role maps such as `nurseryRoles`, `groupName`, and `createdByUid` / `createdByName`. `createdByName` falls back to the creator's email when the profile has no name.
+
+**Fix (Worker-only public reads).** `events/{eventId}` read is now `allow get, list: if isApproved();`. Signed-out visitors get public events only through the Worker's `GET /api/public-events`. The Worker reads `events` with the `FCM_SERVICE_ACCOUNT` service-account token, which bypasses rules, keeps only events with `public === true`, and returns the `publicSafeEvent()` allowlist: id, title, date, time, ministry, description, location, start, end, endTime, recurEnd, whitelisted recurrence keys, display-only exception overrides, and `public: true`.
+
+**Why not a `publicEvents` projection or a private subcollection.**
+- A `publicEvents/{eventId}` projection also closes the leak, but it needs a second copy kept in sync. On the Spark plan there are no Cloud Functions, so every create, edit, publish, un-publish, and delete path in the calendar, recurrence, and Nursery/Media/Sentry role scripts would have to write or delete the projection. Missed paths leave stale public entries. The rules can hide a stale projection on single-doc reads by checking the source event, but not on list queries without risking that one stale doc denies the whole list.
+- Moving assignee data to `events/{id}/private/assignments` means rewriting every read and write of assignment fields across the calendar and role scripts, and it still leaves names on the parent (`assignedToName`, `createdByName`, `groupName`).
+
+**Deploy order.**
+1. Set the Worker secret `FCM_SERVICE_ACCOUNT` (a service account with Firestore read access). Until it is set, `/api/public-events` returns `configured: false` and an empty list, and the public page shows "The public events list is not available yet." This is already the case today, before any rules change.
+2. Ship `fix/public-events-explicit-flag` (events.html reads only the Worker).
+3. Deploy these rules.
+
+No data migration is needed.
+
+**Interaction with assignment rules.** None. Event create, update, and delete rules, the leaders-only `assignmentStatus` rule, ministry-scoped leaders, `assignedUids` checks, the song lead's song/title edit, and scheduleRequests rules are unchanged.
+
+**Tests.** 271 tests, 271 passed. That is the previous 256, with 2 anonymous public-event expectations flipped to denied, plus 13 new checks:
+- anonymous and pending users cannot get, query (`public == true`), or list events, including a public event that carries assignee fields;
+- approved members and admins still can;
+- the assignmentStatus rules are unchanged.
