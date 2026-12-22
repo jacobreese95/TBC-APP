@@ -181,11 +181,14 @@ service cloud.firestore {
     }
     // Unknown keys: a create may only use known fields; an update may not ADD unknown
     // fields, but an existing doc that already has an unknown field can still be edited.
+    // I4 (Security review, Dec 22): an update also may not CHANGE an existing unknown
+    // field (removing one is still allowed), so legacy unknown keys can't be overwritten.
     function eventCreateKeysOk(d) {
       return d.keys().hasOnly(eventFields());
     }
     function eventUpdateKeysOk() {
-      return request.resource.data.diff(resource.data).addedKeys().hasOnly(eventFields());
+      let diff = request.resource.data.diff(resource.data);
+      return diff.addedKeys().union(diff.changedKeys()).hasOnly(eventFields());
     }
     // Decision (b), strict default: event status (assignmentStatus) is edited ONLY by
     // admins and leaders of the event's ministry (canManageEvent below). No assignee,
