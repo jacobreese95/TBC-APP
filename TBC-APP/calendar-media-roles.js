@@ -8,11 +8,12 @@
 
   function esc(str) {
     if (typeof escapeHtml === 'function') return escapeHtml(str);
-    return String(str || '')
-      .replace(/&/g, '&')
-      .replace(/</g, '<')
-      .replace(/>/g, '>')
-      .replace(/"/g, '"');
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   function clearMediaAssignments() {
@@ -119,7 +120,7 @@
           .map(function (p) {
             return (
               '<div class="person-result-item" data-uid="' +
-              p.uid +
+              esc(p.uid) +
               '">' +
               esc(p.name) +
               '</div>'

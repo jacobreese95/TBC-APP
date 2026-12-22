@@ -87,7 +87,10 @@ async function deleteEvent(eventId){
 function getMinistryColor(m){return ministryColors[m]||'#4cb8b9'}
 function toggleDrawer(){document.getElementById('drawer').classList.toggle('open');document.getElementById('overlay').classList.toggle('open')}
 function closeDayModal(){document.getElementById('day-modal').classList.remove('open')}
-function escapeHtml(str){return String(str||'').replace(/&/g,'&').replace(/</g,'<').replace(/>/g,'>').replace(/"/g,'"')}
+function escapeHtml(str){return String(str == null ? '' : str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')}
+function escapeJsSq(str) {
+  return escapeHtml(String(str == null ? '' : str).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029'));
+}
 const ministryIcons={'Whole Church':'⛪','Music Ministry':'🎵','Sentry':'🛡️','Nursery':'👶','Media':'🎥'};
 function renderFilterBar(userMinistries,isAdmin){
 const container=document.getElementById('filter-bar');
@@ -170,7 +173,7 @@ div.innerHTML='<strong>'+escapeHtml(ev.title||'')+'</strong>'+(ev.time?'<div sty
 if(canEditEvent(ev)){
   var actions=document.createElement('div');
   actions.style.cssText='display:flex;gap:8px;margin-top:10px';
-  actions.innerHTML='<button type="button" style="flex:1;padding:8px;border-radius:10px;border:none;background:#4cb8b9;color:#fff;font-weight:700;cursor:pointer" onclick="startEditEvent(\''+ev.id+'\')">Edit</button><button type="button" style="flex:1;padding:8px;border-radius:10px;border:none;background:#c0392b;color:#fff;font-weight:700;cursor:pointer" onclick="deleteEvent(\''+ev.id+'\')">Delete</button>';
+  actions.innerHTML='<button type="button" style="flex:1;padding:8px;border-radius:10px;border:none;background:#4cb8b9;color:#fff;font-weight:700;cursor:pointer" onclick="startEditEvent(\''+escapeJsSq(ev.id)+'\')">Edit</button><button type="button" style="flex:1;padding:8px;border-radius:10px;border:none;background:#c0392b;color:#fff;font-weight:700;cursor:pointer" onclick="deleteEvent(\''+escapeJsSq(ev.id)+'\')">Delete</button>';
   div.appendChild(actions);
 }
 eventsEl.appendChild(div);

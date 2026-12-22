@@ -309,11 +309,12 @@ function hasNote(ref) {
   } catch (e) { return false; }
 }
 function escapeHtml(str) {
-  return String(str || '')
-    .replace(/&/g, '&')
-    .replace(/</g, '<')
-    .replace(/>/g, '>')
-    .replace(/"/g, '"');
+  return String(str == null ? '' : str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 function renderStrongsTokens(tokens, book, panel) {
   var words = document.createElement('div');

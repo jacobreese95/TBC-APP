@@ -109,11 +109,21 @@
   }
 
   function escapeHtml(str) {
-    return String(str || '')
-      .replace(/&/g, '&')
-      .replace(/</g, '<')
-      .replace(/>/g, '>')
-      .replace(/"/g, '"');
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function safeUrl(url) {
+    var s = String(url == null ? '' : url).trim();
+    if (!s) return '';
+    var probe = s.replace(/[\u0000-\u0020\u007f]+/g, '');
+    if (/^https?:\/\//i.test(probe)) return s;
+    if (/^[a-z][a-z0-9+.\-]*:/i.test(probe) || probe.indexOf('//') === 0) return '';
+    return s;
   }
 
   function formatWhen(ts) {
@@ -312,7 +322,7 @@
     list.innerHTML = lastItems.map(function (n) {
       var icon = n.type === 'prayer' ? '🙏' : ((n.type === 'soul_winning' || n.type === 'soul_winning_pending') ? '🗺️' : ((n.type === 'schedule_response' || n.type === 'soul_winning_response') ? (n.title.indexOf('Accepted') !== -1 ? '✅' : '❌') : '📅'));
       return (
-        '<a class="notif-item" href="' + escapeHtml(n.link) + '" data-id="' + escapeHtml(n.id) + '">' +
+        '<a class="notif-item" href="' + escapeHtml(safeUrl(n.link) || '#') + '" data-id="' + escapeHtml(n.id) + '">' +
         '<span class="notif-item-icon">' + icon + '</span>' +
         '<span class="notif-item-body">' +
         '<span class="notif-item-title">' + escapeHtml(n.title) + '</span>' +

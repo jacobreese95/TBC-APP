@@ -10,7 +10,7 @@ if(isAdmin){allowed=allMinistries.slice();hint.textContent='As an admin you can 
 else if(isLeader&&leaderOf.length){allowed=leaderOf.filter(m=>allMinistries.includes(m));if(!allowed.length)allowed=leaderOf.slice();hint.textContent='You can create events for: '+allowed.join(', ')}
 else{section.style.display='none';return}
 if(!allowed.length){section.style.display='none';return}
-select.innerHTML=allowed.map(m=>'<option value="'+m.replace(/"/g,'"')+'">'+m+'</option>').join('');
+select.innerHTML=allowed.map(m=>'<option value="'+escapeHtml(m)+'">'+escapeHtml(m)+'</option>').join('');
 section.style.display='block';
 onMinistryChange();
 loadDirectory();
@@ -138,7 +138,7 @@ if(wrap&&chips){
   if(g.songs&&g.songs.length){
     wrap.style.display='block';
     chips.innerHTML=g.songs.map(function(s){
-      return '<button type="button" onclick="document.getElementById(\'event-song\').value=\''+String(s).replace(/'/g,"\\'")+'\'">'+escapeHtml(s)+'</button>';
+      return '<button type="button" onclick="document.getElementById(\'event-song\').value=\''+escapeJsSq(s)+'\'">'+escapeHtml(s)+'</button>';
     }).join('');
   }else{
     wrap.style.display='none';
@@ -157,7 +157,7 @@ selectedGroupId=null;
 if(!q){results.classList.remove('open');results.innerHTML='';return}
 const matches=savedGroups.filter(g=>(g.name||'').toLowerCase().indexOf(q)!==-1).slice(0,12);
 if(!matches.length){results.innerHTML='<div style="color:#7a8fac">No saved group — keep typing to create a new one</div>';results.classList.add('open');return}
-results.innerHTML=matches.map(g=>'<div class="person-result-item" data-gid="'+g.id+'"><strong>'+escapeHtml(g.name)+'</strong> <span style="color:#7a8fac;font-size:.85rem">('+(g.members||g.memberUids||[]).length+' people)</span></div>').join('');
+results.innerHTML=matches.map(g=>'<div class="person-result-item" data-gid="'+escapeHtml(g.id)+'"><strong>'+escapeHtml(g.name)+'</strong> <span style="color:#7a8fac;font-size:.85rem">('+(g.members||g.memberUids||[]).length+' people)</span></div>').join('');
 results.querySelectorAll('.person-result-item').forEach(function(el){
 el.addEventListener('touchstart',function(e){e.preventDefault();selectSavedGroup(el.getAttribute('data-gid'));},{passive:false});
 el.addEventListener('mousedown',function(e){e.preventDefault();selectSavedGroup(el.getAttribute('data-gid'));});

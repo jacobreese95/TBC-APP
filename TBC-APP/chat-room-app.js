@@ -16,11 +16,12 @@ function closeDayModal() {
 }
 
 function escapeHtml(str) {
-  return String(str || '')
+  return String(str == null ? '' : str)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function dateKey(d) {
@@ -129,9 +130,18 @@ async function resolvePhoto(uid) {
   }
 }
 
+function safeUrl(url) {
+  var s = String(url == null ? '' : url).trim();
+  if (!s) return '';
+  var probe = s.replace(/[\u0000-\u0020\u007f]+/g, '');
+  if (/^https?:\/\//i.test(probe)) return s;
+  if (/^[a-z][a-z0-9+.\-]*:/i.test(probe) || probe.indexOf('//') === 0) return '';
+  return s;
+}
+
 function avatarHtml(photoURL, name) {
   if (photoURL) {
-    return '<img class="msg-avatar" src="' + escapeHtml(photoURL) + '" alt="">';
+    return '<img class="msg-avatar" src="' + escapeHtml(safeUrl(photoURL)) + '" alt="">';
   }
   const initial = (name || '?').charAt(0).toUpperCase();
   return '<div class="msg-avatar-ph">' + escapeHtml(initial) + '</div>';
