@@ -1,3 +1,4 @@
+@import url("../home-logo.css");
 /* TBC Bible section – same church theme as app + dark mode */
 :root,
 [data-theme="light"] {
@@ -228,43 +229,7 @@ a:hover { color: var(--purple); }
 
 h2 { color: var(--text); font-size: 1.2rem; margin: 8px 0 12px; }
 
-.home-logo-btn {
-  position: fixed;
-  top: 10px;
-  left: 12px;
-  z-index: 2000;
-  display: block;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  overflow: hidden;
-  box-shadow: var(--shadow);
-  background: var(--surface);
-  padding: 2px;
-  text-decoration: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: transform 0.15s ease;
-}
-
-.home-logo-btn:active {
-  transform: scale(0.92);
-}
-
-.home-logo-btn img {
-  width: 54%;
-  height: 54%;
-  object-fit: contain;
-  border-radius: 0;
-  display: block;
-  filter: brightness(0);
-  opacity: .78;
-}
-[data-theme="dark"] .home-logo-btn img {
-  filter: none;
-  opacity: 1;
-}
+/* The top-left home logo button styles come from ../home-logo.css (shared with the app). */
 
 .hamburger {
   position: fixed;

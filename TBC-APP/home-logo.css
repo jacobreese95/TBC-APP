@@ -1,0 +1,36 @@
+/* Shared top-left home logo button. Loaded by style.css and bible/style.css so every
+   page, including the Bible section, shows exactly the same button. */
+.home-logo-btn {
+  position: fixed;
+  top: 14px;
+  left: 14px;
+  z-index: 2100;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  margin: 0;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+/* Small home button: the icon mark cropped from tbc-logo-clear.png (white, transparent). */
+.home-logo-btn img {
+  width: 54%;
+  height: 54%;
+  object-fit: contain;
+  display: block;
+  filter: brightness(0);
+  opacity: .78;
+}
+[data-theme="dark"] .home-logo-btn img {
+  filter: none;
+  opacity: 1;
+}
+.home-logo-btn:active { transform: scale(0.94); }

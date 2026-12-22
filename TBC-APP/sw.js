@@ -3,6 +3,7 @@ const ASSETS = [
   '/',
   '/index.html',
   '/style.css',
+  '/home-logo.css',
   '/theme.js',
   '/auth.js',
   '/home-layout.js',
