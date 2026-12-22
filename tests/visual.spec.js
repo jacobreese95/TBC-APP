@@ -80,6 +80,11 @@ test.describe("TBC-APP visual regression", () => {
         await page.route(/^https:\/\/(www\.youtube\.com|i\.ytimg\.com)\//, (route) => route.abort());
 
         const resp = await page.goto(p.path, { waitUntil: "networkidle" });
+        // Pin system sans-serif to Liberation Sans (installed by Playwright --with-deps on Ubuntu/Debian)
+        // so local Linux boxes and GitHub Actions ubuntu-latest render identical font metrics.
+        await page.addStyleTag({
+          content: 'body, button, input, select, textarea { font-family: "Liberation Sans", "DejaVu Sans", sans-serif !important; }',
+        });
         expect(resp && resp.status()).toBe(200);
 
         await page.evaluate(async () => {
