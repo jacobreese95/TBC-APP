@@ -19,10 +19,19 @@ module.exports = defineConfig({
     browserName: "chromium",
     serviceWorkers: "block",
   },
+  // Serve the site through the real Cloudflare Worker (wrangler dev, local mode) so the
+  // Worker's /api/* routes (e.g. /api/public-events) respond exactly as in production.
+  // No secrets are provided: /api/public-events then returns its normal degraded
+  // { ok: true, configured: false, events: [] } response. Needs Wrangler 4 (the
+  // run_worker_first array in wrangler.jsonc is not supported by Wrangler 3).
+  // scripts/static-server.mjs is kept for manual use but does not run the Worker.
+  // scripts/wrangler.qa.jsonc + scripts/qa-worker.mjs wrap the real worker.js and only keep
+  // .html URLs from being redirected to extensionless paths (see those files).
   webServer: {
-    command: `node scripts/static-server.mjs "${siteRoot}" ${port}`,
-    url: `http://127.0.0.1:${port}/`,
+    command: `wrangler dev --local --ip 127.0.0.1 --port ${port} --config scripts/wrangler.qa.jsonc`,
+    url: `http://127.0.0.1:${port}/api/health`,
     reuseExistingServer: !process.env.CI,
-    timeout: 30_000,
+    timeout: 120_000,
+    env: { WRANGLER_SEND_METRICS: "false" },
   },
 });
