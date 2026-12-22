@@ -48,6 +48,7 @@
 </div>
 
 <div class="container">
+<a class="back-link" data-nav-back href="index.html">← Back to Home</a>
 <p style="text-align:center;font-size:.85rem;color:var(--muted,#7a8fac);margin:0 0 8px">Approved members only · Tap phone or email to contact</p>
 <input type="search" id="search" class="search-bar" placeholder="Search by name, phone, email…" autocomplete="off">
 <p class="count" id="count"></p>
@@ -201,5 +202,6 @@ requireApprovedUser().then(async function(profile){
   loadDirectory();
 });
 </script>
+<script src="nav-back.js"></script>
 </body>
 </html>

@@ -470,9 +470,9 @@ async function showChapter(book, chapter, highlightVerse) {
   if (prevBottom) prevBottom.disabled = disablePrev;
   if (nextBottom) nextBottom.disabled = disableNext;
   document.getElementById('backBtn').textContent = book.testament === 'OT' ? '← Old Testament' : '← New Testament';
-  document.getElementById('backBtn').onclick = function () {
-    window.location.href = book.testament === 'OT' ? 'old-testament/index.html' : 'new-testament/index.html';
-  };
+  // Fallback target when the reader was not opened from inside the app (nav-back.js
+  // goes back in history otherwise).
+  document.getElementById('backBtn').setAttribute('href', book.testament === 'OT' ? 'old-testament/index.html' : 'new-testament/index.html');
   try {
     var data = await loadBookData(book);
     var ch = (data.chapters || []).find(function (c) { return String(c.chapter) === String(chapter); });
