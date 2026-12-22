@@ -2,6 +2,22 @@
 // Update baselines intentionally with:
 //   npx playwright test tests/visual.spec.js --update-snapshots
 const { test, expect } = require("@playwright/test");
+const fs = require("node:fs");
+const path = require("node:path");
+
+// Self-hosted Outfit (SIL OFL 1.1, see tests/fonts/OFL.txt) used only by the visual tests.
+// The Google Fonts stylesheet request is answered with an @font-face that embeds this
+// file, so the pages render in the real Outfit the site uses, identically on any machine
+// and without network access to fonts.googleapis.com / fonts.gstatic.com.
+const OUTFIT_TTF = fs.readFileSync(path.join(__dirname, "fonts", "Outfit[wght].ttf"));
+const OUTFIT_CSS = `@font-face {
+  font-family: 'Outfit';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: block;
+  src: url(data:font/ttf;base64,${OUTFIT_TTF.toString("base64")}) format('truetype-variations');
+}
+`;
 
 const FIXED_TIME = new Date("2026-06-15T12:00:00Z");
 
@@ -78,12 +94,18 @@ test.describe("TBC-APP visual regression", () => {
           (route) => route.abort()
         );
         await page.route(/^https:\/\/(www\.youtube\.com|i\.ytimg\.com)\//, (route) => route.abort());
+        await page.route(/^https:\/\/fonts\.googleapis\.com\//, (route) =>
+          route.fulfill({ status: 200, contentType: "text/css; charset=utf-8", body: OUTFIT_CSS })
+        );
+        await page.route(/^https:\/\/fonts\.gstatic\.com\//, (route) => route.abort());
 
         const resp = await page.goto(p.path, { waitUntil: "networkidle" });
-        // Pin system sans-serif to Liberation Sans (installed by Playwright --with-deps on Ubuntu/Debian)
-        // so local Linux boxes and GitHub Actions ubuntu-latest render identical font metrics.
-        await page.addStyleTag({
-          content: 'body, button, input, select, textarea { font-family: "Liberation Sans", "DejaVu Sans", sans-serif !important; }',
+        // Make sure Outfit is loaded before the screenshot (it is served locally above).
+        await page.evaluate(async () => {
+          if (document.fonts) {
+            await Promise.all([400, 500, 600, 700].map((w) => document.fonts.load(`${w} 16px Outfit`).catch(() => {})));
+            await document.fonts.ready;
+          }
         });
         expect(resp && resp.status()).toBe(200);
 
