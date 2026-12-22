@@ -30,9 +30,9 @@
   bar.className = 'ministry-bar';
   bar.setAttribute('aria-label', 'Church ministries');
   bar.innerHTML =
-    '<a href="https://tbc-website.jacobreese95.workers.dev/"><span class="ministry-logo ministry-logo-church"><img src="img/logo/tbc-wordmark-160.png" srcset="img/logo/tbc-wordmark-160.png 1x, img/logo/tbc-wordmark-320.png 2x" alt="Temple Baptist Church" width="274" height="80"></span><span>Church</span></a>' +
-    '<a href="https://generationoneict.com"><span class="ministry-logo ministry-logo-genone"><img src="img/logo/gen-one-logo-160.png" srcset="img/logo/gen-one-logo-160.png 1x, img/logo/gen-one-logo-320.png 2x" alt="Generation One" width="252" height="80"></span><span>Generation One</span></a>' +
-    '<a href="https://tbc-academy.jacobreese95.workers.dev"><span class="ministry-logo ministry-logo-academy"><img src="img/logo/tba-eagle-256.png" alt="Temple Baptist Academy" width="80" height="80"></span><span>Academy</span></a>';
+    '<a href="https://tbc-website.jacobreese95.workers.dev/"><span class="ministry-logo ministry-logo-church"><img loading="lazy" decoding="async" src="img/logo/tbc-wordmark-160.png" srcset="img/logo/tbc-wordmark-160.png 1x, img/logo/tbc-wordmark-320.png 2x" alt="Temple Baptist Church" width="274" height="80"></span><span>Church</span></a>' +
+    '<a href="https://generationoneict.com"><span class="ministry-logo ministry-logo-genone"><img loading="lazy" decoding="async" src="img/logo/gen-one-logo-160.png" srcset="img/logo/gen-one-logo-160.png 1x, img/logo/gen-one-logo-320.png 2x" alt="Generation One" width="252" height="80"></span><span>Generation One</span></a>' +
+    '<a href="https://tbc-academy.jacobreese95.workers.dev"><span class="ministry-logo ministry-logo-academy"><img loading="lazy" decoding="async" src="img/logo/tba-eagle-256.png" alt="Temple Baptist Academy" width="80" height="80"></span><span>Academy</span></a>';
   // Site footer, copied from the main church site footer (TBC-Website index.html).
   if (!document.querySelector('.site-footer')) {
     var footer = document.createElement('footer');

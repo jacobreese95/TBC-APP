@@ -1,0 +1,9 @@
+/* Self-hosted Outfit (latin subset, variable weight 400-700), SIL Open Font License 1.1 (see OFL.txt).
+   Same file Google Fonts serves for the latin subset, so rendering is unchanged. */
+@font-face {
+  font-family: 'Outfit';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('outfit-latin.woff2') format('woff2');
+}
