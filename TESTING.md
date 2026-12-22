@@ -20,6 +20,7 @@ non-zero if any check fails. Later checks still run when an earlier one fails.
 | HTML validation | `npm run test:html` | `html-validate "**/*.html"` with the tuned config in `.htmlvalidate.json` |
 | Local links/assets | `npm run test:links` | Every local `href`, `src`, `poster`, `srcset`, meta-refresh target, CSS `url()`/`@import`, and URL-type field in JSON (`src`, `url`, `featurePhoto`, ...) must resolve to a file, case-sensitively |
 | External links (opt-in) | `npm run test:links:external` | Same, plus requests every external `http(s)` URL and fails on HTTP >= 400 or network errors. Not part of `npm test`, so CI does not depend on third-party sites |
+| Visual regression | `npm run test:visual` | Playwright screenshot diffs (`tests/visual.spec.js`) against baselines in `tests/__screenshots__/visual.spec.js/` (also runs inside `npm test`) |
 | Smoke tests | `npm run test:smoke` | Playwright (Chromium) against a local static server (`scripts/static-server.mjs`) serving `TBC-APP/` |
 | Firestore rules | `npm run test:rules` | Security-rules policy tests on the Firestore emulator; skipped cleanly if no rules file exists |
 
@@ -208,3 +209,37 @@ TBC-APP/upload-photos.html:112:19 attribute-allowed-values - Attribute "src" has
 Because `npm test` fails on these existing bugs, the deploy gate added to
 `.github/workflows/deploy.yml` will block deploys from `main` until they are fixed
 or the gate is reconsidered.
+
+## Visual regression tests
+
+`tests/visual.spec.js` compares full-page Chromium screenshots (`toHaveScreenshot`)
+for 6 public/unauthenticated pages at desktop (`1280x800`) and mobile (`390x844`)
+viewports (12 baselines total) in `tests/__screenshots__/visual.spec.js/`:
+
+- `/index.html` (`home-desktop.png`, `home-mobile.png`, `<video>` masked)
+- `/login.html` (`login-desktop.png`, `login-mobile.png`)
+- `/about.html` (`about-desktop.png`, `about-mobile.png`)
+- `/events.html` (`events-desktop.png`, `events-mobile.png`, `/api/public-events` stubbed with fixed events)
+- `/sermons.html` (`sermons-desktop.png`, `sermons-mobile.png`, YouTube Data API v3 stubbed)
+- `/bible/index.html` (`bible-desktop.png`, `bible-mobile.png`)
+
+To keep diffs deterministic across local Linux and CI (`ubuntu-latest`):
+
+- Clock is frozen to `2026-06-15T12:00:00Z` with `locale: "en-US"` and `timezoneId: "America/Chicago"`.
+- Live Firebase/Firestore and YouTube requests are stubbed/aborted.
+- CSS animations are disabled (`animations: "disabled"`, `reducedMotion: "reduce"`).
+- `maxDiffPixelRatio` is set to `0.01`.
+
+Visual tests run automatically inside `npm test` (as part of `npx playwright test`),
+and can also be run on their own:
+
+```bash
+npm run test:visual
+```
+
+When an intentional visual change is made, regenerate the baselines in Linux Chromium
+and commit the updated PNGs:
+
+```bash
+npx playwright test tests/visual.spec.js --update-snapshots
+```
