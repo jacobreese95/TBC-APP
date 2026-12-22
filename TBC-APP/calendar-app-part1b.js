@@ -44,7 +44,7 @@ renderSelectedPeople();
 }
 function renderSelectedPeople(){
 const box=document.getElementById('selectedPersonChip');
-box.innerHTML=selectedPeople.map(function(p,i){return '<div class="person-chip">'+(i===0&&selectedPeople.length>=2?'<span style="font-size:.7rem;background:#8845a5;color:#fff;border-radius:6px;padding:1px 6px;margin-right:4px">Song lead</span>':'')+escapeHtml(p.name)+' <button type="button" onclick="removeSelectedPerson(\''+escapeJsSq(p.uid)+'\')">&times;</button></div>'}).join('');
+box.innerHTML=selectedPeople.map(function(p,i){return '<div class="person-chip">'+(i===0&&selectedPeople.length>=2?'<span style="font-size:.7rem;background:#8845a5;color:var(--on-color);border-radius:6px;padding:1px 6px;margin-right:4px">Song lead</span>':'')+escapeHtml(p.name)+' <button type="button" onclick="removeSelectedPerson(\''+escapeJsSq(p.uid)+'\')">&times;</button></div>'}).join('');
 var countEl=document.getElementById('peopleCount');
 if(countEl)countEl.textContent=selectedPeople.length?(selectedPeople.length===1?'1 person selected — type another name to add more':selectedPeople.length+' people selected (first is song lead)'):'';
 const gWrap=document.getElementById('groupNameWrap');
@@ -93,7 +93,7 @@ const peopleMatches=(directory||[]).filter(p=>(p.name&&p.name.toLowerCase().inde
 const groupMatches=(savedGroups||[]).filter(g=>(g.name||'').toLowerCase().indexOf(q)!==-1).slice(0,8);
 let html='';
 if(groupMatches.length){html+='<div style="padding:8px 14px;font-size:.75rem;font-weight:700;color:#8845a5;background:#f5eef8">Groups</div>';html+=groupMatches.map(g=>'<div class="person-result-item" data-gid="'+escapeHtml(g.id)+'"><strong>'+escapeHtml(g.name)+'</strong> <span style="color:#7a8fac;font-size:.85rem">('+(g.members||g.memberUids||[]).length+' people)</span></div>').join('');}
-if(peopleMatches.length){html+='<div style="padding:8px 14px;font-size:.75rem;font-weight:700;color:#45627c;background:#eef2f6">People</div>';html+=peopleMatches.map(p=>'<div class="person-result-item" data-uid="'+escapeHtml(p.uid)+'">'+escapeHtml(p.name)+'</div>').join('');}
+if(peopleMatches.length){html+='<div style="padding:8px 14px;font-size:.75rem;font-weight:700;color:#45627c;background:var(--chip-bg)">People</div>';html+=peopleMatches.map(p=>'<div class="person-result-item" data-uid="'+escapeHtml(p.uid)+'">'+escapeHtml(p.name)+'</div>').join('');}
 if(!html){
   var hint=(savedGroups&&savedGroups.length)?'No matches for "'+escapeHtml(q)+'"':'No saved groups yet — assign 2+ people and enter a group name, then Add Event';
   results.innerHTML='<div style="color:#7a8fac;padding:12px">'+hint+'</div>';

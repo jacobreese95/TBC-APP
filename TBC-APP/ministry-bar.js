@@ -10,8 +10,8 @@
   var style = document.createElement('style');
   style.textContent =
     '.ministry-bar{display:flex;justify-content:center;align-items:flex-start;gap:2.5rem;flex-wrap:wrap;background:#7a8fac;padding:2rem 1rem 2.4rem}' +
-    '.ministry-bar a{display:flex;flex-direction:column;align-items:center;gap:.75rem;color:#fff;text-decoration:none;font-weight:700;font-size:1.15rem;letter-spacing:.04em;text-transform:uppercase}' +
-    '.ministry-bar a:hover,.ministry-bar a:focus-visible{color:#fff}' +
+    '.ministry-bar a{display:flex;flex-direction:column;align-items:center;gap:.75rem;color:var(--on-color);text-decoration:none;font-weight:700;font-size:1.15rem;letter-spacing:.04em;text-transform:uppercase}' +
+    '.ministry-bar a:hover,.ministry-bar a:focus-visible{color:var(--on-color)}' +
     '.ministry-bar .ministry-logo{display:flex;align-items:center;justify-content:center;width:240px;height:80px;background:#7a8fac}' +
     '.ministry-bar .ministry-logo img{display:block;width:100%;height:100%;max-width:100%;object-fit:contain;background:transparent;border-radius:0;filter:brightness(0) invert(1)}' +
     '.ministry-bar .ministry-logo-genone img{width:94%;height:94%}' +
@@ -20,10 +20,10 @@
   style.textContent +=
     '.site-footer{background:#404040;color:#dcdcdc;padding:2.2rem 1rem 1.4rem;font-size:.95rem;line-height:1.55}' +
     '.site-footer .footer-grid{display:grid;gap:1.5rem;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));max-width:960px;margin:0 auto}' +
-    '.site-footer h3{margin:0 0 .65rem;color:#fff;font-size:1rem}' +
+    '.site-footer h3{margin:0 0 .65rem;color:var(--on-color);font-size:1rem}' +
     '.site-footer p{margin:0 0 .5rem;color:#dcdcdc}' +
     '.site-footer a{color:#7bafdd;text-decoration:none;display:inline-block;min-height:24px}' +
-    '.site-footer a:hover,.site-footer a:focus-visible{color:#fff;text-decoration:underline}' +
+    '.site-footer a:hover,.site-footer a:focus-visible{color:var(--on-color);text-decoration:underline}' +
     '.site-footer .footer-bottom{max-width:960px;margin:1.75rem auto 0;padding-top:1rem;border-top:1px solid rgba(220,220,220,.18);font-size:.9rem;color:#b9c0c9;text-align:center}';
   document.head.appendChild(style);
   var bar = document.createElement('nav');

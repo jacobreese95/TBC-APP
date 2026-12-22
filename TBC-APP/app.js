@@ -47,8 +47,8 @@ function render() {
   } else if (currentPage === 'chat') {
     if (currentChatRoom) {
       content = `
-        <div style="padding:10px; background:#003087; color:white;">
-          <button onclick="backToChatList()" style="color:white;">← Back</button>
+        <div style="padding:10px; background:#003087; color:var(--on-color);">
+          <button onclick="backToChatList()" style="color:var(--on-color);">← Back</button>
           <h2>${currentChatRoom}</h2>
         </div>
         <div style="padding:15px; background:#f0f8ff;">
@@ -120,7 +120,7 @@ function renderFilters() {
   const container = document.getElementById('ministry-filters');
   let html = '';
   ministries.forEach(m => {
-    const active = selectedMinistries.includes(m) ? 'background:#003087;color:white;' : 'background:#e0e0e0;';
+    const active = selectedMinistries.includes(m) ? 'background:#003087;color:var(--on-color);' : 'background:#e0e0e0;';
     html += `<button onclick="toggleFilter('${m}')" style="${active} padding:8px; margin:3px;">${m}</button>`;
   });
   container.innerHTML = html;

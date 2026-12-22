@@ -13,6 +13,13 @@
   --white: #ffffff;
   --radius: 14px;
   --shadow: 0 4px 14px rgba(64, 64, 64, 0.12);
+  /* ux/styles-to-tokens: fixed values that must not flip in dark mode */
+  --on-color: #ffffff; /* white text/icons on colored fills (dark --white is #232833) */
+  --chip-bg: #eef2f6; /* light chip / hover background */
+  --blue-strong-a18: rgba(79, 115, 148, 0.18);
+  --blue-strong-a35: rgba(79, 115, 148, 0.35);
+  --blue-strong-a45: rgba(79, 115, 148, 0.45);
+  --shadow-drawer: -4px 0 20px rgba(0,0,0,0.15);
 }
 
 body {
@@ -25,7 +32,7 @@ body {
 
 header {
   background: linear-gradient(135deg, var(--blue-strong) 0%, var(--sky) 55%, var(--lilac) 100%);
-  color: white;
+  color: var(--on-color);
   padding: 18px 16px;
   text-align: center;
 }
@@ -36,7 +43,7 @@ button, .back-btn, .menu-btn, .chapter-btn {
   display: block;
   width: 100%;
   background: linear-gradient(135deg, var(--blue-strong) 0%, var(--sky) 100%);
-  color: white;
+  color: var(--on-color);
   border: none;
   padding: 16px 20px;
   margin: 10px 0;

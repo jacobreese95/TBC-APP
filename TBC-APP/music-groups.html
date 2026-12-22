@@ -9,11 +9,11 @@
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 <style>
-.group-card{background:#fff;border:1px solid rgba(122,143,172,.35);border-radius:14px;padding:16px;margin:12px 0;box-shadow:0 2px 8px rgba(64,64,64,.06)}
+.group-card{background:#fff;border:1px solid rgba(122,143,172,.35);border-radius:var(--radius);padding:16px;margin:12px 0;box-shadow:0 2px 8px rgba(64,64,64,.06)}
 .group-card h3{margin:0 0 8px;color:#404040}
 .meta{font-size:.85rem;color:#7a8fac;margin:4px 0}
 .chip-row{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
-.chip{background:#eef2f6;border:1px solid #4f7394;border-radius:999px;padding:4px 10px;font-size:.85rem;color:#404040}
+.chip{background:var(--chip-bg);border:1px solid var(--blue-strong);border-radius:var(--btn-radius);padding:4px 10px;font-size:.85rem;color:#404040}
 .chip.lead{background:#f3e8ff;border-color:#8845a5}
 .chip.song{background:#f7fafb;border-color:#7a8fac}
 .form-box{background:#fff;padding:16px;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.08);margin:12px 0 20px}
@@ -23,9 +23,9 @@ input.fi,select.fi{width:100%;padding:12px;margin:4px 0 8px;border:1px solid #dd
 .person-results{position:absolute;left:0;right:0;top:100%;background:#fff;border:2px solid #7a8fac;border-top:none;border-radius:0 0 12px 12px;max-height:180px;overflow-y:auto;z-index:40;display:none}
 .person-results.open{display:block}
 .person-results div{padding:10px 12px;cursor:pointer;border-bottom:1px solid #eee}
-.person-results div:hover{background:#eef2f6}
+.person-results div:hover{background:var(--chip-bg)}
 .member-list{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
-.member-list span{display:inline-flex;align-items:center;gap:6px;background:#eef2f6;border:1px solid #4f7394;border-radius:999px;padding:4px 10px;font-size:.85rem}
+.member-list span{display:inline-flex;align-items:center;gap:6px;background:var(--chip-bg);border:1px solid var(--blue-strong);border-radius:var(--btn-radius);padding:4px 10px;font-size:.85rem}
 .member-list button{border:none;background:transparent;color:#c62828;font-weight:700;cursor:pointer}
 .btn-row{display:flex;gap:8px;margin-top:10px}
 .btn-row button{flex:1}

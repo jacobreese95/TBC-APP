@@ -41,7 +41,7 @@
         html+=groupMatches.map(function(g){return '<div class="person-result-item" data-gid="'+escapeHtml(g.id)+'"><strong>'+escapeHtml(g.name)+'</strong> <span style="color:#7a8fac;font-size:.85rem">('+(g.members||g.memberUids||[]).length+' people)</span></div>'}).join('');
       }
       if(peopleMatches.length){
-        html+='<div style="padding:8px 14px;font-size:.75rem;font-weight:700;color:#45627c;background:#eef2f6">People</div>';
+        html+='<div style="padding:8px 14px;font-size:.75rem;font-weight:700;color:#45627c;background:var(--chip-bg)">People</div>';
         html+=peopleMatches.map(function(p){return '<div class="person-result-item" data-uid="'+escapeHtml(p.uid)+'">'+escapeHtml(p.name)+'</div>'}).join('');
       }
       if(!html){var hint=(savedGroups&&savedGroups.length)?('No matches for "'+escapeHtml(q)+'"'):'No saved groups yet — assign 2+ people, type a group name, Add Event';results.innerHTML='<div style="color:#7a8fac;padding:12px">'+hint+'</div>';results.classList.add('open');return}

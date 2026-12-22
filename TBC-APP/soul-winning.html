@@ -13,29 +13,29 @@
     <style>
         .tabs { display: flex; gap: 6px; margin: 12px 0 18px; }
         .tab-btn { flex: 1; padding: 12px 8px; border: none; border-radius: 12px; font-weight: 600; font-size: 0.95rem; cursor: pointer; background: #e8eef2; color: #404040; box-shadow: none; margin: 0; }
-        .tab-btn.active { background: var(--btn-primary-bg, #4f7394); color: #fff; }
+        .tab-btn.active { background: var(--btn-primary-bg, #4f7394); color: var(--on-color); }
         .panel { display: none; }
         .panel.active { display: block; }
-        .card { background: #fff; border: 1px solid rgba(122,143,172,0.35); border-radius: 14px; padding: 16px; margin: 12px 0; box-shadow: 0 2px 8px rgba(64,64,64,0.06); }
+        .card { background: #fff; border: 1px solid rgba(122,143,172,0.35); border-radius: var(--radius); padding: 16px; margin: 12px 0; box-shadow: 0 2px 8px rgba(64,64,64,0.06); }
         label { display: block; font-weight: 600; font-size: 0.9rem; color: #404040; margin: 12px 0 4px; }
-        input, select, textarea { width: 100%; padding: 12px 14px; margin: 0 0 10px; border: 2px solid #7a8fac; border-radius: 14px; font-size: 1rem; background: #fff; color: #404040; box-sizing: border-box; }
+        input, select, textarea { width: 100%; padding: 12px 14px; margin: 0 0 10px; border: 2px solid #7a8fac; border-radius: var(--radius); font-size: 1rem; background: #fff; color: #404040; box-sizing: border-box; }
         textarea { min-height: 80px; resize: vertical; }
-        #map, #mapAdd { height: 320px; border-radius: 14px; border: 2px solid #7a8fac; margin: 10px 0; }
+        #map, #mapAdd { height: 320px; border-radius: var(--radius); border: 2px solid #7a8fac; margin: 10px 0; }
         #map { height: 380px; }
         .lead-item, .territory-item { background: #fff; border: 1px solid rgba(122,143,172,0.35); border-radius: 12px; padding: 14px; margin: 10px 0; }
         .lead-item h3, .territory-item h3 { margin: 0 0 6px; color: #404040; font-size: 1.05rem; }
-        .badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; color: #fff; }
-        .badge.new { background: #4f7394; }
+        .badge { display: inline-block; padding: 3px 10px; border-radius: var(--btn-radius); font-size: 0.75rem; font-weight: 700; color: var(--on-color); }
+        .badge.new { background: var(--blue-strong); }
         .badge.contacted { background: #7bafdd; }
         .badge.follow-up { background: #e67e22; }
         .badge.saved { background: #27ae60; }
         .badge.not-interested { background: #7a8fac; }
-        .badge.open { background: #4f7394; }
+        .badge.open { background: var(--blue-strong); }
         .badge.completed { background: #27ae60; }
         .badge.pending { background: #e67e22; }
         .badge.accepted, .badge.available { background: #27ae60; }
         .badge.declined, .badge.unavailable { background: #c0392b; }
-        .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: #404040; color: #fff; padding: 12px 20px; border-radius: 24px; font-weight: 600; z-index: 3000; display: none; box-shadow: 0 4px 16px rgba(0,0,0,0.25); max-width: 90%; text-align: center; }
+        .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: #404040; color: var(--on-color); padding: 12px 20px; border-radius: 24px; font-weight: 600; z-index: 3000; display: none; box-shadow: 0 4px 16px rgba(0,0,0,0.25); max-width: 90%; text-align: center; }
         .btn-row { display: flex; gap: 8px; margin-top: 8px; }
         .btn-row button { flex: 1; margin: 0; }
         .empty-state { text-align: center; color: #7a8fac; padding: 28px 12px; }
@@ -46,18 +46,18 @@
         .person-results { position: absolute; left: 0; right: 0; top: 100%; background: #fff; border: 2px solid #7a8fac; border-top: none; border-radius: 0 0 12px 12px; max-height: 180px; overflow-y: auto; z-index: 50; display: none; }
         .person-results.open { display: block; }
         .person-result-item { padding: 12px 14px; cursor: pointer; border-bottom: 1px solid #eee; color: #404040; }
-        .person-chip { display: inline-flex; align-items: center; gap: 8px; background: #eef2f6; border: 1px solid #4f7394; border-radius: 999px; padding: 6px 12px; margin: 4px 4px 4px 0; font-weight: 600; }
+        .person-chip { display: inline-flex; align-items: center; gap: 8px; background: var(--chip-bg); border: 1px solid var(--blue-strong); border-radius: var(--btn-radius); padding: 6px 12px; margin: 4px 4px 4px 0; font-weight: 600; }
         .person-chip button { border: none; background: transparent; color: #c62828; font-weight: 700; cursor: pointer; font-size: 1.1rem; }
         .map-hint { font-size: 0.85rem; color: #7a8fac; margin: 0 0 8px; }
         .map-tools { display: none; margin: 0 0 10px; }
         .map-tools.visible { display: block; }
         .filter-row { display: flex; gap: 8px; margin: 0 0 10px; }
         .filter-row button { flex: 1; margin: 0; padding: 10px; border-radius: 12px; border: 2px solid #45627c; background: #fff; color: #45627c; font-weight: 700; cursor: pointer; }
-        .filter-row button.active { background: #4f7394; color: #fff; }
+        .filter-row button.active { background: var(--blue-strong); color: var(--on-color); }
         .req-card { border: 1px solid #ddd; border-radius: 12px; padding: 12px; margin: 10px 0; background: #fff; }
         .req-actions { display: flex; gap: 8px; margin-top: 8px; }
-        .btn-available { flex: 1; background: #27ae60 !important; color: #fff !important; border: none; padding: 12px; border-radius: 10px; font-weight: 700; cursor: pointer; box-shadow: none !important; }
-        .btn-unavailable { flex: 1; background: #c0392b !important; color: #fff !important; border: none; padding: 12px; border-radius: 10px; font-weight: 700; cursor: pointer; box-shadow: none !important; }
+        .btn-available { flex: 1; background: #27ae60 !important; color: var(--on-color) !important; border: none; padding: 12px; border-radius: 10px; font-weight: 700; cursor: pointer; box-shadow: none !important; }
+        .btn-unavailable { flex: 1; background: #c0392b !important; color: var(--on-color) !important; border: none; padding: 12px; border-radius: 10px; font-weight: 700; cursor: pointer; box-shadow: none !important; }
         #my-assignments-section { margin: 0 0 16px; }
         #my-assignments-section h3 { margin: 0 0 8px; color: #404040; font-size: 1.05rem; }
     </style>
