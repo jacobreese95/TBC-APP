@@ -1,0 +1,479 @@
+/* TBC App – shared comms helpers: direct messages, read receipts, push trigger.
+ * Loaded on every page by auth.js (after firebase compat + auth.js).
+ *
+ * Backend: 'conversations' only – conversations/{cid} + conversations/{cid}/messages + .../reads,
+ * chat read receipts in chats/{room}/reads/{uid}. Requires the security/firestore-rules rules deployed.
+ * The old 'compat' paths (top-level messages, dmReads/chatReads on user docs) are kept in the code
+ * but are no longer selected.
+ */
+(function () {
+  if (window.TBCComms) return;
+
+  var MODE_KEY = 'tbc-comms-mode';
+  var modePromise = null;
+  var FV = function () { return firebase.firestore.FieldValue; };
+
+  function fdb() { return (typeof db !== 'undefined') ? db : window.db; }
+  function me() { var a = (typeof auth !== 'undefined') ? auth : window.auth; return a && a.currentUser; }
+
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function conversationId(a, b) { return [String(a), String(b)].sort().join('__'); }
+
+  function newClientId() {
+    return 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  }
+
+  function tsMillis(ts) {
+    if (!ts) return 0;
+    if (typeof ts.toMillis === 'function') return ts.toMillis();
+    if (ts.seconds != null) return ts.seconds * 1000;
+    var d = new Date(ts);
+    return isNaN(d.getTime()) ? 0 : d.getTime();
+  }
+
+  function isPermissionDenied(e) { return e && (e.code === 'permission-denied' || /permission/i.test(e.message || '')); }
+
+  /* ---------- backend detection ---------- */
+  // The new rules allow conversations/{cid} for participants, so comms always uses conversations mode.
+  // Compat mode (top-level messages, receipts/tokens on the user doc) is no longer selected.
+  function detectMode() {
+    return Promise.resolve('conversations');
+  }
+
+  function resetMode() { modePromise = null; try { sessionStorage.removeItem(MODE_KEY); } catch (e) {} }
+
+  /* ---------- directory ---------- */
+  var dirCache = null;
+  function loadDirectory(force) {
+    if (dirCache && !force) return Promise.resolve(dirCache);
+    var q = fdb().collection('users').where('approved', '==', true);
+    // Rules allow approved members to query only approved == true; listing all users is admin-only,
+    // so there is no list-all fallback. On failure return an empty list instead of throwing.
+    return q.get().catch(function (e) { console.warn('directory unavailable', e && e.code); return null; }).then(function (snap) {
+      if (!snap) return dirCache || [];
+      var list = [];
+      snap.forEach(function (doc) {
+        var d = doc.data() || {};
+        if (d.approved === false) return;
+        list.push({ uid: doc.id, name: d.name || d.email || 'Member', photoURL: d.photoURL || '', ministries: d.ministries || [], role: d.role || 'member' });
+      });
+      list.sort(function (a, b) { return a.name.localeCompare(b.name); });
+      dirCache = list;
+      return list;
+    });
+  }
+
+  /* ---------- DM messages ---------- */
+  function normalizeMsg(id, m, pending) {
+    return {
+      id: id,
+      senderId: m.senderId || m.uid || '',
+      senderName: m.senderName || m.name || '',
+      text: m.text || '',
+      clientId: m.clientId || id,
+      createdAt: m.createdAt || null,
+      ms: tsMillis(m.createdAt),
+      pending: !!pending
+    };
+  }
+
+  function sortMsgs(arr) {
+    arr.sort(function (a, b) {
+      // pending local writes have no server timestamp yet: keep them last, by client order
+      var am = a.ms || (a.pending ? Number.MAX_SAFE_INTEGER : 0);
+      var bm = b.ms || (b.pending ? Number.MAX_SAFE_INTEGER : 0);
+      if (am !== bm) return am - bm;
+      return String(a.clientId).localeCompare(String(b.clientId));
+    });
+    // dedupe by clientId (retries reuse the same clientId / doc id)
+    var seen = {}, out = [];
+    arr.forEach(function (m) { if (seen[m.clientId]) return; seen[m.clientId] = 1; out.push(m); });
+    return out;
+  }
+
+  function listenThread(cid, cb, errCb) {
+    var unsub = null, cancelled = false;
+    detectMode().then(function (mode) {
+      if (cancelled) return;
+      var ref = mode === 'conversations'
+        ? fdb().collection('conversations').doc(cid).collection('messages').orderBy('createdAt')
+        : fdb().collection('messages').where('cid', '==', cid);
+      unsub = ref.onSnapshot({ includeMetadataChanges: true }, function (snap) {
+        var arr = [];
+        snap.forEach(function (doc) {
+          var m = doc.data() || {};
+          if (mode === 'compat' && m.kind !== 'dm') return;
+          arr.push(normalizeMsg(doc.id, m, !m.createdAt));
+        });
+        cb(sortMsgs(arr), { mode: mode, fromCache: snap.metadata.fromCache });
+      }, function (err) { if (errCb) errCb(err); });
+    });
+    return function () { cancelled = true; if (unsub) unsub(); };
+  }
+
+  function sendDM(opts) {
+    var user = me();
+    if (!user) return Promise.reject(new Error('Not signed in'));
+    var toUid = opts.toUid;
+    var text = String(opts.text || '').trim();
+    if (!toUid || !text) return Promise.reject(new Error('Missing recipient or text'));
+    if (toUid === user.uid) return Promise.reject(new Error('You cannot message yourself'));
+    var cid = conversationId(user.uid, toUid);
+    var clientId = opts.clientId || newClientId();
+    var parts = [user.uid, toUid].sort();
+    return detectMode().then(function (mode) {
+      if (mode === 'conversations') {
+        var convRef = fdb().collection('conversations').doc(cid);
+        // Write the conversation doc first, then the message: the message rule reads the parent
+        // conversation with get(), which does not see writes from the same batch.
+        var convData = {
+          participants: parts,
+          updatedAt: FV().serverTimestamp(),
+          lastMessage: text.slice(0, 200),
+          lastSenderId: user.uid,
+          lastMessageAt: FV().serverTimestamp()
+        };
+        if (opts.participantNames) convData.participantNames = opts.participantNames;
+        var msg = { senderId: user.uid, senderName: opts.senderName || '', text: text, clientId: clientId, createdAt: FV().serverTimestamp() };
+        return convRef.set(convData, { merge: true }).then(function () {
+          return convRef.collection('messages').doc(clientId).set(msg);
+        });
+      }
+      var doc = {
+        kind: 'dm', cid: cid, participants: parts, senderId: user.uid, recipientId: toUid,
+        senderName: opts.senderName || '', text: text, clientId: clientId,
+        createdAt: FV().serverTimestamp()
+      };
+      if (opts.loadtest) doc.loadtest = opts.loadtest;
+      // doc id = clientId so a retry overwrites instead of duplicating
+      return fdb().collection('messages').doc(clientId).set(doc);
+    }).then(function () {
+      notifyPush({ kind: 'dm', cid: cid, toUid: toUid, messageId: clientId });
+      return { cid: cid, clientId: clientId };
+    });
+  }
+
+  /* Listen to every DM that involves me. cb(messages[]) with normalized msgs (+cid, recipientId). */
+  function listenMyDMs(cb, errCb) {
+    var user = me();
+    if (!user) return function () {};
+    var unsub = null, cancelled = false;
+    detectMode().then(function (mode) {
+      if (cancelled) return;
+      if (mode === 'compat') {
+        unsub = fdb().collection('messages').where('participants', 'array-contains', user.uid)
+          .onSnapshot(function (snap) {
+            var arr = [];
+            snap.forEach(function (doc) {
+              var m = doc.data() || {};
+              if (m.kind !== 'dm') return;
+              var n = normalizeMsg(doc.id, m, !m.createdAt);
+              n.cid = m.cid; n.recipientId = m.recipientId; n.participants = m.participants || [];
+              arr.push(n);
+            });
+            cb(sortMsgs(arr), { mode: mode });
+          }, errCb || function () {});
+      } else {
+        // conversations mode: listen to my conversation docs, then to each thread
+        var threadUnsubs = {};
+        var byCid = {};
+        unsub = fdb().collection('conversations').where('participants', 'array-contains', user.uid)
+          .onSnapshot(function (snap) {
+            var live = {};
+            snap.forEach(function (c) {
+              live[c.id] = 1;
+              if (threadUnsubs[c.id]) return;
+              var parts = (c.data() || {}).participants || [];
+              threadUnsubs[c.id] = c.ref.collection('messages').orderBy('createdAt').onSnapshot(function (ms) {
+                byCid[c.id] = ms.docs.map(function (doc) {
+                  var m = doc.data() || {};
+                  var n = normalizeMsg(doc.id, m, !m.createdAt);
+                  n.cid = c.id; n.participants = parts;
+                  n.recipientId = parts.filter(function (p) { return p !== n.senderId; })[0] || '';
+                  return n;
+                });
+                var all = [];
+                Object.keys(byCid).forEach(function (k) { all = all.concat(byCid[k]); });
+                cb(sortMsgs(all), { mode: mode });
+              }, errCb || function () {});
+            });
+            Object.keys(threadUnsubs).forEach(function (k) {
+              if (!live[k]) { threadUnsubs[k](); delete threadUnsubs[k]; delete byCid[k]; }
+            });
+            if (snap.empty) cb([], { mode: mode });
+          }, errCb || function () {});
+        var outer = unsub;
+        unsub = function () { outer(); Object.keys(threadUnsubs).forEach(function (k) { threadUnsubs[k](); }); };
+      }
+    });
+    return function () { cancelled = true; if (unsub) unsub(); };
+  }
+
+  /* ---------- read receipts ---------- */
+  // DM reads: returns { uid: ms }
+  function listenDMReads(cid, participants, cb) {
+    var unsubs = [], cancelled = false;
+    detectMode().then(function (mode) {
+      if (cancelled) return;
+      if (mode === 'conversations') {
+        unsubs.push(fdb().collection('conversations').doc(cid).collection('reads').onSnapshot(function (snap) {
+          var out = {};
+          snap.forEach(function (d) { out[d.id] = tsMillis((d.data() || {}).lastReadAt); });
+          cb(out);
+        }, function () {}));
+      } else {
+        (participants || []).forEach(function (uid) {
+          unsubs.push(fdb().collection('users').doc(uid).onSnapshot(function (doc) {
+            listenDMReads._cache = listenDMReads._cache || {};
+            var d = doc.data() || {};
+            listenDMReads._cache[cid] = listenDMReads._cache[cid] || {};
+            listenDMReads._cache[cid][uid] = tsMillis((d.dmReads || {})[cid]);
+            cb(Object.assign({}, listenDMReads._cache[cid]));
+          }, function () {}));
+        });
+      }
+    });
+    return function () { cancelled = true; unsubs.forEach(function (u) { u(); }); };
+  }
+
+  var lastMark = {};
+  function markDMRead(cid) {
+    var user = me();
+    if (!user || !cid) return Promise.resolve();
+    var now = Date.now();
+    if (lastMark['dm:' + cid] && now - lastMark['dm:' + cid] < 1500) return Promise.resolve();
+    lastMark['dm:' + cid] = now;
+    return detectMode().then(function (mode) {
+      if (mode === 'conversations') {
+        return fdb().collection('conversations').doc(cid).collection('reads').doc(user.uid)
+          .set({ uid: user.uid, lastReadAt: FV().serverTimestamp() }, { merge: true });
+      }
+      var upd = {}; upd['dmReads.' + cid] = FV().serverTimestamp();
+      return fdb().collection('users').doc(user.uid).update(upd);
+    }).catch(function (e) { console.warn('markDMRead', e && e.code); });
+  }
+
+  function listenChatReads(room, cb) {
+    var unsubs = [], cancelled = false;
+    detectMode().then(function (mode) {
+      if (cancelled) return;
+      if (mode === 'conversations') {
+        unsubs.push(fdb().collection('chats').doc(room).collection('reads').onSnapshot(function (snap) {
+          var out = {};
+          snap.forEach(function (d) { out[d.id] = tsMillis((d.data() || {}).lastReadAt); });
+          cb(out);
+        }, function () {}));
+      } else {
+        // compat: chatReads live on each user doc; listen to approved users
+        unsubs.push(fdb().collection('users').where('approved', '==', true).onSnapshot(function (snap) {
+          var out = {};
+          snap.forEach(function (d) { out[d.id] = tsMillis(((d.data() || {}).chatReads || {})[room]); });
+          cb(out);
+        }, function () {}));
+      }
+    });
+    return function () { cancelled = true; unsubs.forEach(function (u) { u(); }); };
+  }
+
+  function markChatRead(room) {
+    var user = me();
+    if (!user || !room) return Promise.resolve();
+    var now = Date.now();
+    if (lastMark['chat:' + room] && now - lastMark['chat:' + room] < 1500) return Promise.resolve();
+    lastMark['chat:' + room] = now;
+    return detectMode().then(function (mode) {
+      if (mode === 'conversations') {
+        return fdb().collection('chats').doc(room).collection('reads').doc(user.uid)
+          .set({ uid: user.uid, lastReadAt: FV().serverTimestamp() }, { merge: true });
+      }
+      var upd = {}; upd['chatReads.' + room] = FV().serverTimestamp();
+      return fdb().collection('users').doc(user.uid).update(upd);
+    }).catch(function (e) { console.warn('markChatRead', e && e.code); });
+  }
+
+  // My own read markers for DM unread counts: cb({ cid: ms })
+  function listenMyDMReadMap(cb) {
+    var user = me();
+    if (!user) return function () {};
+    var unsub = null, cancelled = false, threadUnsubs = {};
+    detectMode().then(function (mode) {
+      if (cancelled) return;
+      if (mode === 'compat') {
+        unsub = fdb().collection('users').doc(user.uid).onSnapshot(function (doc) {
+          var m = ((doc.data() || {}).dmReads) || {};
+          var out = {};
+          Object.keys(m).forEach(function (k) { out[k] = tsMillis(m[k]); });
+          cb(out);
+        }, function () {});
+      } else {
+        var reads = {};
+        unsub = fdb().collection('conversations').where('participants', 'array-contains', user.uid).onSnapshot(function (snap) {
+          snap.forEach(function (c) {
+            if (threadUnsubs[c.id]) return;
+            threadUnsubs[c.id] = c.ref.collection('reads').doc(user.uid).onSnapshot(function (r) {
+              reads[c.id] = r.exists ? tsMillis((r.data() || {}).lastReadAt) : 0;
+              cb(Object.assign({}, reads));
+            }, function () {});
+          });
+        }, function () {});
+        var outer = unsub;
+        unsub = function () { outer(); Object.keys(threadUnsubs).forEach(function (k) { threadUnsubs[k](); }); };
+      }
+    });
+    return function () { cancelled = true; if (unsub) unsub(); };
+  }
+
+  /* Group DM list into conversations */
+  function summarizeConversations(msgs, myUid, readMap) {
+    var convs = {};
+    msgs.forEach(function (m) {
+      var cid = m.cid;
+      if (!cid) return;
+      var c = convs[cid] || (convs[cid] = { cid: cid, otherUid: '', last: null, unread: 0, count: 0 });
+      var other = (m.participants || []).filter(function (p) { return p !== myUid; })[0] || (m.senderId === myUid ? m.recipientId : m.senderId);
+      c.otherUid = other || c.otherUid;
+      c.count++;
+      if (!c.last || (m.ms || Infinity) >= (c.last.ms || 0)) c.last = m;
+      var readAt = (readMap || {})[cid] || 0;
+      if (m.senderId !== myUid && m.ms && m.ms > readAt) c.unread++;
+    });
+    return Object.keys(convs).map(function (k) { return convs[k]; })
+      .sort(function (a, b) { return ((b.last && b.last.ms) || Infinity) - ((a.last && a.last.ms) || Infinity); });
+  }
+
+  /* ---------- push trigger (best effort) ---------- */
+  function notifyPush(payload) {
+    try {
+      var user = me();
+      if (!user || !user.getIdToken) return;
+      var prefix = (typeof getAssetPrefixForPage === 'function') ? getAssetPrefixForPage() : '';
+      user.getIdToken().then(function (tok) {
+        return fetch(prefix + 'api/push/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tok },
+          body: JSON.stringify(payload),
+          keepalive: true
+        });
+      }).then(function (r) { return r && r.json ? r.json().catch(function () { return null; }) : null; })
+        .then(function (j) { if (j && j.configured === false) console.info('push not configured:', j.reason); })
+        .catch(function () {});
+    } catch (e) {}
+  }
+
+  /* ---------- drawer + home tile injection ---------- */
+  function injectNav() {
+    var prefix = (typeof getAssetPrefixForPage === 'function') ? getAssetPrefixForPage() : '';
+    document.querySelectorAll('.nav-drawer').forEach(function (drawer) {
+      if (drawer.querySelector('[data-tbc-dm]')) return;
+      var a = document.createElement('a');
+      a.href = prefix + 'messages.html';
+      a.id = 'drawer-messages';
+      a.setAttribute('data-tbc-dm', '1');
+      a.textContent = 'Messages';
+      var badge = document.createElement('span');
+      badge.className = 'dm-nav-badge';
+      badge.style.display = 'none';
+      a.appendChild(badge);
+      var anchor = null;
+      drawer.querySelectorAll('a').forEach(function (l) {
+        if (!anchor && /chat\.html/.test(l.getAttribute('href') || '')) anchor = l;
+      });
+      if (anchor && anchor.parentNode === drawer) drawer.insertBefore(a, anchor.nextSibling);
+      else drawer.appendChild(a);
+    });
+    var chatsTile = document.getElementById('btn-chats');
+    var grid = document.getElementById('homeGrid');
+    if (grid && !document.getElementById('btn-messages')) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.id = 'btn-messages';
+      b.className = 'home-tile';
+      b.setAttribute('data-tile-id', 'messages');
+      b.onclick = function () {
+        if (typeof goToProtected === 'function') goToProtected('messages.html');
+        else window.location.href = 'messages.html';
+      };
+      var ic = document.createElement('span'); ic.className = 'tile-icon'; ic.setAttribute('aria-hidden', 'true'); ic.textContent = '✉️';
+      var lb = document.createElement('span'); lb.className = 'tile-label'; lb.textContent = 'Messages';
+      var tb = document.createElement('span'); tb.className = 'dm-tile-badge'; tb.style.display = 'none';
+      b.appendChild(ic); b.appendChild(lb); b.appendChild(tb);
+      if (chatsTile && chatsTile.parentNode === grid) grid.insertBefore(b, chatsTile.nextSibling);
+      else grid.appendChild(b);
+      b.style.display = chatsTile ? chatsTile.style.display : '';
+    }
+  }
+
+  function setNavBadge(n) {
+    document.querySelectorAll('.dm-nav-badge, .dm-tile-badge').forEach(function (el) {
+      if (n > 0) { el.style.display = 'inline-flex'; el.textContent = n > 99 ? '99+' : String(n); }
+      else el.style.display = 'none';
+    });
+    // keep home tile visibility in sync with Chats tile (hidden when logged out)
+    var chatsTile = document.getElementById('btn-chats');
+    var dmTile = document.getElementById('btn-messages');
+    if (chatsTile && dmTile) dmTile.style.display = chatsTile.style.display;
+  }
+
+  var navUnsubs = [];
+  function startNavBadges(profile) {
+    navUnsubs.forEach(function (u) { u(); });
+    navUnsubs = [];
+    if (!profile || profile.approved === false) { setNavBadge(0); return; }
+    var msgs = [], reads = {};
+    function recompute() {
+      var user = me(); if (!user) return;
+      var convs = summarizeConversations(msgs, user.uid, reads);
+      var total = convs.reduce(function (s, c) { return s + c.unread; }, 0);
+      setNavBadge(total);
+      window.__tbcDMUnread = total;
+    }
+    navUnsubs.push(listenMyDMs(function (m) { msgs = m; recompute(); }, function () {}));
+    navUnsubs.push(listenMyDMReadMap(function (r) { reads = r; recompute(); }));
+  }
+
+  function boot() {
+    injectNav();
+    setTimeout(injectNav, 400);
+    if (typeof auth === 'undefined') return;
+    auth.onAuthStateChanged(function (user) {
+      injectNav();
+      resetMode();
+      if (!user) { setNavBadge(0); return; }
+      var p = (typeof ensureUserProfile === 'function') ? ensureUserProfile(user) : Promise.resolve(null);
+      p.then(function (profile) {
+        injectNav();
+        // Only approved users start DM listeners (pending users cannot read messages)
+        if (profile && profile.approved !== false) startNavBadges(profile);
+      }).catch(function () {});
+    });
+    setInterval(function () { setNavBadge(window.__tbcDMUnread || 0); }, 2000);
+  }
+
+  window.TBCComms = {
+    escapeHtml: escapeHtml,
+    conversationId: conversationId,
+    newClientId: newClientId,
+    tsMillis: tsMillis,
+    detectMode: detectMode,
+    loadDirectory: loadDirectory,
+    listenThread: listenThread,
+    sendDM: sendDM,
+    listenMyDMs: listenMyDMs,
+    listenDMReads: listenDMReads,
+    markDMRead: markDMRead,
+    listenChatReads: listenChatReads,
+    markChatRead: markChatRead,
+    listenMyDMReadMap: listenMyDMReadMap,
+    summarizeConversations: summarizeConversations,
+    notifyPush: notifyPush,
+    sortMsgs: sortMsgs
+  };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();

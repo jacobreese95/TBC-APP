@@ -1,0 +1,548 @@
+/* TBC App – calendar integration for recurring events, public flag, and per-instance edits.
+ * Loaded after the calendar-app parts and role modules. Wraps loadEvents, prevMonth/nextMonth,
+ * startEditEvent, deleteEvent and addEvent (including the Media/Nursery/Sentry overrides). */
+(function () {
+  'use strict';
+  var R = window.TBCRecurrence;
+  if (!R || typeof loadEvents !== 'function') return;
+
+  var MAX_SERIES_REQUESTS = 60; // cap volunteer requests generated per recurring series
+  var rawEvents = [];
+  window.__tbcRawEvents = function () { return rawEvents; };
+  var editScope = 'series';      // 'series' | 'instance'
+  var editOccurrence = null;     // original occurrence date being edited
+  var editingSeriesId = null;
+
+  function $(id) { return document.getElementById(id); }
+  function pad(n) { return String(n).padStart(2, '0'); }
+
+  function visibleRange() {
+    var y = currentDate.getFullYear(), m = currentDate.getMonth();
+    return [y + '-' + pad(m + 1) + '-01', y + '-' + pad(m + 1) + '-' + pad(new Date(y, m + 1, 0).getDate())];
+  }
+
+  function expandVisible() {
+    var r = visibleRange();
+    allEvents = R.expandAll(rawEvents, r[0], r[1]);
+  }
+
+  /* ---------- form UI ---------- */
+  function buildForm() {
+    var section = $('add-event-section');
+    if (!section || $('recur-box')) return;
+    var anchor = $('saveEventBtn');
+    var box = document.createElement('div');
+    box.id = 'recur-box';
+    box.className = 'recur-box';
+    box.innerHTML =
+      '<label class="form-label" for="recur-freq">Repeat</label>' +
+      '<select id="recur-freq" class="form-input">' +
+      '<option value="none">Does not repeat</option>' +
+      '<option value="daily">Daily</option>' +
+      '<option value="weekly">Weekly</option>' +
+      '<option value="monthly-date">Monthly (same date)</option>' +
+      '<option value="monthly-nth">Monthly (same weekday, e.g. 2nd Tuesday)</option>' +
+      '</select>' +
+      '<div id="recur-options" style="display:none">' +
+      '<div class="recur-row"><label class="form-label" for="recur-interval">Every</label>' +
+      '<input type="number" id="recur-interval" class="form-input" min="1" max="52" value="1"><span id="recur-interval-unit">week(s)</span></div>' +
+      '<div id="recur-weekdays-wrap"><label class="form-label">On days</label><div class="recur-weekdays" id="recur-weekdays"></div></div>' +
+      '<label class="form-label" for="recur-end">Ends</label>' +
+      '<select id="recur-end" class="form-input"><option value="never">Never (no end date)</option><option value="until">On date</option><option value="count">After a number of times</option></select>' +
+      '<input type="date" id="recur-until" class="form-input" style="display:none">' +
+      '<input type="number" id="recur-count" class="form-input" min="1" max="500" placeholder="Number of occurrences" style="display:none">' +
+      '<p id="recur-summary" style="font-size:.8rem;color:#7a8fac;margin:6px 0 0"></p>' +
+      '</div>' +
+      '<label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-weight:600"><input type="checkbox" id="event-public"> Show on the public events page (no login)</label>' +
+      '<p id="recur-scope-note" class="recur-badge" style="display:none"></p>';
+    section.insertBefore(box, anchor);
+
+    var wd = $('recur-weekdays');
+    ['S', 'M', 'T', 'W', 'T', 'F', 'S'].forEach(function (lbl, i) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.textContent = lbl; b.setAttribute('data-day', String(i));
+      b.setAttribute('aria-label', ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][i]);
+      b.addEventListener('click', function () { b.classList.toggle('on'); updateSummary(); });
+      wd.appendChild(b);
+    });
+    ['recur-freq', 'recur-interval', 'recur-end', 'recur-until', 'recur-count'].forEach(function (id) {
+      $(id).addEventListener('change', syncForm);
+      $(id).addEventListener('input', updateSummary);
+    });
+    var dateEl = $('event-date');
+    if (dateEl) dateEl.addEventListener('change', function () {
+      // default public for Whole Church on new events
+      var min = $('event-ministry');
+      if (!editingEventId && $('event-public') && !$('event-public').dataset.touched) $('event-public').checked = !min || min.value === 'Whole Church';
+    });
+    var pub = $('event-public');
+    pub.addEventListener('change', function () { pub.dataset.touched = '1'; });
+    var min = $('event-ministry');
+    if (min) min.addEventListener('change', function () {
+      if (!editingEventId && !pub.dataset.touched) pub.checked = min.value === 'Whole Church';
+    });
+    pub.checked = !min || min.value === 'Whole Church';
+    syncForm();
+  }
+
+  function syncForm() {
+    var f = $('recur-freq').value;
+    $('recur-options').style.display = f === 'none' ? 'none' : 'block';
+    $('recur-weekdays-wrap').style.display = f === 'weekly' ? 'block' : 'none';
+    $('recur-interval-unit').textContent = f === 'daily' ? 'day(s)' : (f === 'weekly' ? 'week(s)' : 'month(s)');
+    var end = $('recur-end').value;
+    $('recur-until').style.display = end === 'until' ? 'block' : 'none';
+    $('recur-count').style.display = end === 'count' ? 'block' : 'none';
+    updateSummary();
+  }
+
+  function updateSummary() {
+    var rule = readRule();
+    $('recur-summary').textContent = rule ? R.describe(rule, $('event-date').value) : '';
+  }
+
+  function selectedWeekdays() {
+    return [].slice.call(document.querySelectorAll('#recur-weekdays button.on')).map(function (b) { return parseInt(b.getAttribute('data-day'), 10); });
+  }
+
+  function readRule() {
+    var f = $('recur-freq') ? $('recur-freq').value : 'none';
+    if (f === 'none') return null;
+    var startKey = $('event-date').value;
+    var rule = { freq: f.indexOf('monthly') === 0 ? 'monthly' : f, interval: parseInt($('recur-interval').value, 10) || 1 };
+    if (f === 'weekly') rule.byWeekday = selectedWeekdays();
+    if (f === 'monthly-date') rule.monthlyMode = 'date';
+    if (f === 'monthly-nth') {
+      rule.monthlyMode = 'nthWeekday';
+      var d = R.parseKey(startKey) || new Date();
+      var nth = Math.ceil(d.getUTCDate() / 7);
+      var dim = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+      rule.nth = (d.getUTCDate() + 7 > dim) ? -1 : nth; // 5th occurrence is treated as "last"
+      rule.weekday = d.getUTCDay();
+    }
+    var end = $('recur-end').value;
+    if (end === 'until' && $('recur-until').value) rule.until = $('recur-until').value;
+    if (end === 'count' && $('recur-count').value) rule.count = parseInt($('recur-count').value, 10);
+    return R.normalizeRule(rule);
+  }
+
+  function fillRule(rule, ev) {
+    buildForm();
+    rule = R.normalizeRule(rule);
+    var f = 'none';
+    if (rule) f = rule.freq === 'monthly' ? (rule.monthlyMode === 'nthWeekday' ? 'monthly-nth' : 'monthly-date') : rule.freq;
+    $('recur-freq').value = f;
+    $('recur-interval').value = rule ? rule.interval : 1;
+    [].slice.call(document.querySelectorAll('#recur-weekdays button')).forEach(function (b) {
+      var on = !!(rule && rule.byWeekday && rule.byWeekday.indexOf(parseInt(b.getAttribute('data-day'), 10)) !== -1);
+      b.classList.toggle('on', on);
+    });
+    $('recur-end').value = rule && rule.until ? 'until' : (rule && rule.count ? 'count' : 'never');
+    $('recur-until').value = rule && rule.until ? rule.until : '';
+    $('recur-count').value = rule && rule.count ? rule.count : '';
+    var pub = $('event-public');
+    pub.checked = ev ? isPublic(ev) : (!$('event-ministry') || $('event-ministry').value === 'Whole Church');
+    delete pub.dataset.touched;
+    syncForm();
+  }
+
+  function isPublic(ev) {
+    if (!ev) return false;
+    if (typeof ev.public === 'boolean') return ev.public;
+    return ev.ministry === 'Whole Church';
+  }
+  window.tbcEventIsPublic = isPublic;
+
+  function resetForm() {
+    if (!$('recur-box')) return;
+    fillRule(null, null);
+    editScope = 'series'; editOccurrence = null; editingSeriesId = null;
+    $('recur-scope-note').style.display = 'none';
+    $('recur-freq').disabled = false;
+  }
+
+  /* ---------- load + expand ---------- */
+  window.loadEvents = async function () {
+    try {
+      var snapshot = await db.collection('events').get();
+      rawEvents = [];
+      snapshot.forEach(function (doc) { rawEvents.push(Object.assign({ id: doc.id }, doc.data())); });
+    } catch (err) { console.error(err); }
+    expandVisible();
+    renderCalendar();
+  };
+
+  function wrapNav(name) {
+    var orig = window[name];
+    if (typeof orig !== 'function') return;
+    window[name] = function () {
+      var before = currentDate.getTime();
+      var r = orig.apply(this, arguments);
+      expandVisible();
+      renderCalendar();
+      return r;
+    };
+  }
+
+  /* ---------- edit / delete with scope ---------- */
+  function findInstance(id) {
+    return allEvents.find(function (e) { return e.id === id; }) || null;
+  }
+  function seriesDoc(seriesId) {
+    return rawEvents.find(function (e) { return e.id === seriesId; }) || null;
+  }
+
+  function chooseScope(action, cb) {
+    var modal = document.createElement('div');
+    modal.className = 'day-modal open';
+    modal.style.zIndex = '200';
+    var c = document.createElement('div');
+    c.className = 'day-modal-content';
+    var h = document.createElement('h3');
+    h.textContent = action === 'delete' ? 'Delete repeating event' : 'Edit repeating event';
+    c.appendChild(h);
+    [['instance', action === 'delete' ? 'Only this occurrence' : 'Only this occurrence'],
+     ['series', action === 'delete' ? 'The whole series' : 'The whole series']].forEach(function (opt) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'menu-btn'; b.style.marginTop = '8px';
+      b.textContent = opt[1]; b.setAttribute('data-scope', opt[0]);
+      b.addEventListener('click', function () { modal.remove(); cb(opt[0]); });
+      c.appendChild(b);
+    });
+    var x = document.createElement('button');
+    x.type = 'button'; x.className = 'menu-btn'; x.style.cssText = 'margin-top:8px;background:#7a8fac';
+    x.textContent = 'Cancel';
+    x.addEventListener('click', function () { modal.remove(); });
+    c.appendChild(x);
+    modal.appendChild(c);
+    modal.addEventListener('click', function (e) { if (e.target === modal) modal.remove(); });
+    document.body.appendChild(modal);
+  }
+
+  var origStartEdit = window.startEditEvent;
+  window.startEditEvent = function (eventId) {
+    var inst = findInstance(eventId);
+    if (!inst || !inst.isRecurring) {
+      resetForm();
+      origStartEdit(eventId);
+      var base = inst ? seriesDoc(inst.id) : null;
+      if (base) fillRule(base.recurrence, base);
+      return;
+    }
+    if (!canEditEvent(inst)) { alert('You cannot edit this event.'); return; }
+    chooseScope('edit', function (scope) {
+      var series = seriesDoc(inst.seriesId);
+      if (!series) return;
+      editScope = scope;
+      editOccurrence = inst.occurrenceDate;
+      editingSeriesId = inst.seriesId;
+      origStartEdit(inst.seriesId + '@' + inst.occurrenceDate);
+      // origStartEdit looks up by id in allEvents; for instances that is the instance id, so fill manually if needed
+      editingEventId = inst.seriesId;
+      if (scope === 'instance') {
+        $('event-date').value = inst.date || inst.occurrenceDate;
+        if ($('event-time')) $('event-time').value = inst.time || '';
+        if ($('event-title') && inst.title) $('event-title').value = inst.title;
+        if ($('event-desc')) $('event-desc').value = inst.description || '';
+      } else {
+        $('event-date').value = series.date || '';
+      }
+      fillRule(series.recurrence, scope === 'instance' ? inst : series);
+      var note = $('recur-scope-note');
+      note.style.display = 'block';
+      note.textContent = scope === 'instance' ? 'Editing only the occurrence on ' + inst.occurrenceDate + '.' : 'Editing the whole series.';
+      $('recur-freq').disabled = scope === 'instance';
+    });
+  };
+
+  var origCancel = window.cancelEditEvent;
+  window.cancelEditEvent = function () {
+    origCancel.apply(this, arguments);
+    resetForm();
+  };
+
+  var origDelete = window.deleteEvent;
+  window.deleteEvent = async function (eventId) {
+    var inst = findInstance(eventId);
+    if (!inst || !inst.isRecurring) return origDelete(eventId);
+    if (!canEditEvent(inst)) { alert('You cannot delete this event.'); return; }
+    chooseScope('delete', async function (scope) {
+      try {
+        if (scope === 'series') {
+          if (!confirm('Delete every occurrence of this series?')) return;
+          await db.collection('events').doc(inst.seriesId).delete();
+          try {
+            var rs = await db.collection('scheduleRequests').where('eventId', '==', inst.seriesId).where('ministry', '==', inst.ministry || '').get();
+            var batch = db.batch();
+            rs.forEach(function (doc) { batch.delete(doc.ref); });
+            await batch.commit();
+          } catch (e) { console.warn(e); }
+        } else {
+          var upd = { updatedAt: firebase.firestore.FieldValue.serverTimestamp(), updatedByUid: auth.currentUser.uid };
+          upd['exceptions.' + inst.occurrenceDate] = { cancelled: true };
+          await db.collection('events').doc(inst.seriesId).update(upd);
+          try {
+            var rs2 = await db.collection('scheduleRequests').where('eventId', '==', inst.seriesId).where('ministry', '==', inst.ministry || '').get();
+            var b2 = db.batch(), n = 0;
+            rs2.forEach(function (doc) { if ((doc.data() || {}).date === inst.occurrenceDate) { b2.delete(doc.ref); n++; } });
+            if (n) await b2.commit();
+          } catch (e) { console.warn(e); }
+        }
+        closeDayModal();
+        await loadEvents();
+      } catch (err) { alert('Error deleting: ' + (err.message || err)); }
+    });
+  };
+
+  /* ---------- save ---------- */
+  function seriesOccurrences(startKey, rule) {
+    if (!rule) return [startKey];
+    var occ = R.occurrenceDates(startKey, rule, null);
+    return occ.slice(0, MAX_SERIES_REQUESTS);
+  }
+
+  async function saveInstanceEdit(seriesId, occ) {
+    var series = seriesDoc(seriesId);
+    if (!series) throw new Error('Series not found');
+    var ex = {};
+    var newDate = $('event-date').value;
+    var timeEl = $('event-time');
+    var titleEl = $('event-title');
+    var descEl = $('event-desc');
+    if (newDate && newDate !== occ) ex.date = newDate;
+    if (timeEl && series.ministry === 'Whole Church') ex.time = timeEl.value || null;
+    if (titleEl && titleEl.value.trim() && titleEl.value.trim() !== series.title) ex.title = titleEl.value.trim();
+    if (descEl && descEl.value.trim() !== (series.description || '')) ex.description = descEl.value.trim();
+    var pub = $('event-public');
+    if (pub && pub.checked !== isPublic(series)) ex.public = pub.checked;
+    if (!Object.keys(ex).length) ex.unchanged = true;
+    var upd = { updatedAt: firebase.firestore.FieldValue.serverTimestamp(), updatedByUid: auth.currentUser.uid };
+    upd['exceptions.' + occ] = ex;
+    await db.collection('events').doc(seriesId).update(upd);
+    if (ex.date) {
+      try {
+        var rs = await db.collection('scheduleRequests').where('eventId', '==', seriesId).where('ministry', '==', series.ministry || '').get();
+        var b = db.batch(), n = 0;
+        rs.forEach(function (doc) { if ((doc.data() || {}).date === occ) { b.update(doc.ref, { date: ex.date }); n++; } });
+        if (n) await b.commit();
+      } catch (e) { console.warn(e); }
+    }
+  }
+
+  async function tagCreatedEvent(beforeIds, rule, isPub) {
+    // find the event created by the role modules (they don't return the ref)
+    var snap = await db.collection('events').where('createdByUid', '==', auth.currentUser.uid).get();
+    var newest = null;
+    snap.forEach(function (doc) {
+      if (beforeIds[doc.id]) return;
+      var d = doc.data() || {};
+      if (!newest || (d.createdAt && newest.data.createdAt && d.createdAt.toMillis() > newest.data.createdAt.toMillis()) || !newest.data.createdAt) newest = { id: doc.id, data: d };
+    });
+    if (!newest) return null;
+    var upd = { public: isPub };
+    if (rule) { upd.recurrence = rule; upd.exceptions = {}; upd.recurEnd = R.lastPossibleDate(newest.data.date, rule); }
+    await db.collection('events').doc(newest.id).update(upd);
+    if (rule) await createSeriesRequests(newest.id, newest.data, rule);
+    return newest.id;
+  }
+
+  async function createSeriesRequests(seriesId, seriesData, rule) {
+    try {
+      var rs = await db.collection('scheduleRequests').where('eventId', '==', seriesId).where('ministry', '==', seriesData.ministry || '').get();
+      if (rs.empty) return;
+      var occ = seriesOccurrences(seriesData.date, rule).filter(function (d) { return d !== seriesData.date; });
+      if (!occ.length) return;
+      var batch = db.batch(), n = 0;
+      rs.forEach(function (doc) {
+        var base = doc.data() || {};
+        occ.forEach(function (d) {
+          if (n >= 450) return;
+          var copy = Object.assign({}, base, { date: d, seriesId: seriesId, occurrenceDate: d, status: 'pending', ministry: base.ministry || seriesData.ministry || '' });
+          delete copy.respondedAt;
+          batch.set(db.collection('scheduleRequests').doc(), copy);
+          n++;
+        });
+      });
+      if (n) await batch.commit();
+    } catch (e) { console.warn('series requests', e); }
+  }
+
+  // Role modules re-patch window.addEvent on timers and detect their patch via flags on the
+  // function. Carry every *Patched flag across wrappers so neither side re-wraps repeatedly.
+  function patchedFlags(fn) {
+    var out = [];
+    for (var k in fn) if (/Patched$/.test(k) && fn[k]) out.push(k);
+    return out;
+  }
+  function chainHasRecurPatch(fn) {
+    var seen = 0;
+    while (fn && seen++ < 20) {
+      if (fn._recurPatched) return true;
+      fn = fn._recurOrig;
+    }
+    return false;
+  }
+
+  /* New-event hook: called explicitly by each create path (base addEvent in calendar-app-part2.js and the
+   * Media/Nursery/Sentry overrides), because those modules replace window.addEvent independently. */
+  var pendingCreate = null;
+  var processing = false;
+  window.tbcOnEventCreated = function (eventId) {
+    if (!pendingCreate || !eventId) return Promise.resolve();
+    return processPendingCreate(eventId);
+  };
+  async function processPendingCreate(eventId) {
+    if (!pendingCreate || processing) return;
+    processing = true;
+    try {
+      var pc = pendingCreate;
+      pendingCreate = null;
+      var ref = db.collection('events').doc(eventId);
+      var snap = await ref.get();
+      if (!snap.exists) return;
+      var data = snap.data() || {};
+      var u2 = { public: pc.isPub };
+      if (pc.rule) { u2.recurrence = pc.rule; u2.exceptions = {}; u2.recurEnd = R.lastPossibleDate(data.date, pc.rule); }
+      await ref.update(u2);
+      if (pc.rule) await createSeriesRequests(eventId, data, pc.rule);
+      if (window.TBCComms) window.TBCComms.notifyPush({ kind: 'event', eventId: eventId });
+      await loadEvents();
+    } catch (e) { console.warn('recurrence save', e); }
+    finally { processing = false; }
+  }
+
+
+  function installSaveCapture() {
+    var btn = $('saveEventBtn');
+    if (!btn || btn.dataset.recurCapture === '1') return;
+    btn.dataset.recurCapture = '1';
+    btn.addEventListener('click', function () {
+      buildForm();
+      if (editingEventId) { pendingCreate = null; return; }
+      pendingCreate = {
+        rule: readRule(),
+        isPub: $('event-public') ? $('event-public').checked : false,
+        ministry: $('event-ministry') ? $('event-ministry').value : '',
+        at: Date.now()
+      };
+    }, true);
+  }
+
+  function installAddEvent() {
+    if (typeof addEvent !== 'function' || chainHasRecurPatch(window.addEvent)) return;
+    var orig = window.addEvent;
+    var carried = patchedFlags(orig);
+    window.addEvent = async function () {
+      buildForm();
+      var rule = readRule();
+      var isPub = $('event-public') ? $('event-public').checked : false;
+      var ministry = $('event-ministry') ? $('event-ministry').value : '';
+      var wasEdit = !!editingEventId;
+
+      if (wasEdit && editScope === 'instance' && editingSeriesId) {
+        var series = seriesDoc(editingSeriesId);
+        if (!series || !canEditEvent(series)) { alert('You cannot edit this event.'); return; }
+        try {
+          await saveInstanceEdit(editingSeriesId, editOccurrence);
+          cancelEditEvent();
+          closeDayModal();
+          await loadEvents();
+          alert('Occurrence updated.');
+        } catch (err) { alert('Error: ' + (err.message || err)); }
+        return;
+      }
+
+      var roleHandled = ['Media', 'Nursery', 'Sentry'].indexOf(ministry) !== -1 && !wasEdit;
+      var editId = wasEdit ? editingEventId : null;
+      var beforeCount = rawEvents.length;
+      var result = await orig.apply(this, arguments);
+
+      try {
+        if (editId) {
+          var upd = { public: isPub, updatedAt: firebase.firestore.FieldValue.serverTimestamp() };
+          upd.recurrence = rule ? rule : firebase.firestore.FieldValue.delete();
+          upd.recurEnd = rule ? R.lastPossibleDate($('event-date').value || (seriesDoc(editId) || {}).date, rule) : firebase.firestore.FieldValue.delete();
+          await db.collection('events').doc(editId).update(upd);
+        }
+        // new events: pendingCreate was recorded by the Save button listener before any handler ran
+      } catch (e) { console.warn('recurrence save', e); }
+      await loadEvents();
+      resetForm();
+      return result;
+    };
+    window.addEvent._recurPatched = true;
+    window.addEvent._recurOrig = orig;
+    carried.forEach(function (k) { window.addEvent[k] = true; });
+  }
+
+  /* ---------- day modal: recurrence badge ---------- */
+  function decorateDayModal() {
+    if (typeof showDayEvents !== 'function' || showDayEvents._recurDecorated) return;
+    var orig = window.showDayEvents;
+    window.showDayEvents = function (dateStr, events) {
+      orig(dateStr, events);
+      try {
+        var kids = [].slice.call($('day-modal-events').children).filter(function (k) { return k.classList.contains('day-event'); });
+        (events || []).forEach(function (ev, i) {
+          if (!kids[i]) return;
+          if (kids[i].querySelector('.recur-decor')) return;
+          var mark = document.createElement('span');
+          mark.className = 'recur-decor'; mark.style.display = 'none';
+          kids[i].appendChild(mark);
+          if (ev.isRecurring) {
+            var b = document.createElement('div');
+            b.className = 'recur-badge';
+            b.textContent = '🔁 ' + R.describe(ev.recurrence, (seriesDoc(ev.seriesId) || ev).date) + (ev.isException ? ' · changed for this date' : '');
+            kids[i].appendChild(b);
+          }
+          if (auth.currentUser && currentProfile) {
+            var sid = ev.seriesId || ev.id;
+            var rb = document.createElement('button');
+            rb.type = 'button';
+            rb.className = 'remind-btn';
+            rb.style.cssText = 'margin-top:6px;padding:6px 10px;border-radius:10px;border:1px solid #4cb8b9;background:transparent;color:#4cb8b9;font-weight:700;cursor:pointer';
+            var prefs = currentProfile.reminderPrefs || {};
+            var on = Array.isArray(prefs.eventIds) && prefs.eventIds.indexOf(sid) !== -1;
+            rb.textContent = on ? '🔔 Reminder on' : '🔕 Remind me';
+            rb.addEventListener('click', function () {
+              var p2 = currentProfile.reminderPrefs || {};
+              var ids = Array.isArray(p2.eventIds) ? p2.eventIds.slice() : [];
+              var idx = ids.indexOf(sid);
+              if (idx === -1) ids.push(sid); else ids.splice(idx, 1);
+              var next = Object.assign({ enabled: true, offsets: [1440] }, p2, { eventIds: ids });
+              if (idx === -1) next.enabled = true;
+              db.collection('users').doc(auth.currentUser.uid).set({ reminderPrefs: next }, { merge: true }).then(function () {
+                currentProfile.reminderPrefs = next;
+                rb.textContent = idx === -1 ? '🔔 Reminder on' : '🔕 Remind me';
+              }).catch(function (e) { alert('Could not save reminder: ' + (e.message || e)); });
+            });
+            kids[i].appendChild(rb);
+          }
+          if (isPublic(ev) && currentProfile && (currentProfile.role === 'admin' || (currentProfile.leaderOf || []).indexOf(ev.ministry) !== -1)) {
+            var p = document.createElement('div');
+            p.style.cssText = 'font-size:.72rem;color:#7a8fac;margin-top:2px';
+            p.textContent = '🌐 Public';
+            kids[i].appendChild(p);
+          }
+        });
+      } catch (e) {}
+    };
+    window.showDayEvents._recurDecorated = true;
+  }
+
+  function install() {
+    buildForm();
+    installSaveCapture();
+    installAddEvent();
+    decorateDayModal();
+  }
+
+  wrapNav('prevMonth');
+  wrapNav('nextMonth');
+  install();
+  var tries = 0;
+  var iv = setInterval(function () {
+    install();
+    if (++tries > 80) clearInterval(iv);
+  }, 300);
+})();

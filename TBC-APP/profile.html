@@ -102,7 +102,7 @@
         <a href="chat.html">Ministry Chats</a>
         <a href="bible/index.html">Bible</a>
         <a href="give.html">Give on Tithe.ly</a>
-        <a href="sermons.html">Sermons & Live Streams</a>
+        <a href="sermons.html">Sermons &amp; Live Streams</a>
         <a href="soul-winning.html">Soul Winning</a>
         <a href="profile.html">Profile</a>
         <a href="#" onclick="signOutUser().then(() => window.location.href='index.html')">Logout</a>
@@ -113,12 +113,13 @@
         <div class="profile-form">
             <div class="profile-pic-wrap" id="picWrap">
                 <div class="profile-pic-placeholder" id="picPlaceholder">👤</div>
-                <img id="picImg" alt="Profile" style="display:none">
+                <img id="picImg" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" alt="Profile" style="display:none">
             </div>
-            <div class="pic-actions">
+            <div class="pic-actions" id="picActions" style="display:none">
                 <button type="button" class="menu-btn" style="background:#7a8fac" onclick="document.getElementById('picLibrary').click()">📱 From Photos</button>
                 <button type="button" class="menu-btn" style="background:#4cb8b9" onclick="document.getElementById('picCamera').click()">📸 Take Photo</button>
             </div>
+            <p id="picLockedNote" style="display:none;text-align:center;color:#7a8fac;font-size:.85rem;margin:6px 0">Photo upload unlocks after an admin approves your account.</p>
             <input type="file" id="picLibrary" accept="image/*" style="display:none">
             <input type="file" id="picCamera" accept="image/*" capture="user" style="display:none">
             <div class="pic-progress" id="picProgress">
@@ -154,7 +155,7 @@
             <label>Music Groups</label>
             <div id="musicGroupsBox" class="info-box">Loading…</div>
 
-            <label>Songs (from groups & solos)</label>
+            <label>Songs (from groups &amp; solos)</label>
             <div id="songsBox" class="info-box">Loading…</div>
 
             <button class="menu-btn" onclick="saveProfile()">Save Changes</button>
@@ -175,7 +176,20 @@
 
         const storage = firebase.storage();
         let currentProfile = null;
-        const MAX_PIC_MB = 15;
+        const MAX_PIC_MB = 5; // storage.rules refuse profile pictures of 5 MB or more
+        const SAFE_PIC_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'image/heif'];
+
+        // Pending users cannot upload avatars until approved (Jacob, Dec 21 2026); admins can.
+        function canUploadAvatar() {
+            return !!(currentProfile && (currentProfile.approved === true || currentProfile.role === 'admin'));
+        }
+        function syncAvatarUploadUI() {
+            var ok = canUploadAvatar();
+            var a = document.getElementById('picActions');
+            var n = document.getElementById('picLockedNote');
+            if (a) a.style.display = ok ? '' : 'none';
+            if (n) n.style.display = (!ok && currentProfile) ? 'block' : 'none';
+        }
 
         function syncThemeButtons() {
             var t = (typeof getAppTheme === 'function' ? getAppTheme() : 'light');
@@ -228,7 +242,7 @@
                     const img = new Image();
                     img.onerror = function () { reject(new Error('Could not load that photo.')); };
                     img.onload = function () {
-                        const maxSide = 1200;
+                        const maxSide = 1024;
                         let w = img.width;
                         let h = img.height;
                         if (w > maxSide || h > maxSide) {
@@ -266,6 +280,7 @@
             }
             currentProfile = await ensureUserProfile(user);
             if (currentProfile) {
+                syncAvatarUploadUI();
                 document.getElementById('name').value = currentProfile.name || '';
                 document.getElementById('birthday').value = currentProfile.birthday || '';
                 (function(){
@@ -299,6 +314,10 @@
         async function uploadProfilePic(file) {
             const user = auth.currentUser;
             if (!user || !file) return;
+            if (!canUploadAvatar()) {
+                showPicMsg('Photo upload unlocks after an admin approves your account.', true);
+                return;
+            }
 
             const progress = document.getElementById('picProgress');
             const bar = document.getElementById('picBar');
@@ -313,13 +332,19 @@
                     text.textContent = 'Resizing photo…';
                     uploadFile = await compressImage(file);
                 } catch (compressErr) {
-                    if (file.size > MAX_PIC_MB * 1024 * 1024) {
-                        throw compressErr;
+                    // Can't re-encode (e.g. HEIC in some browsers): only upload the original if the rules accept it.
+                    if (SAFE_PIC_TYPES.indexOf(String(file.type || '').toLowerCase()) === -1) {
+                        showPicMsg('That photo format is not supported. Please choose a JPEG or PNG photo.', true);
+                        return;
+                    }
+                    if (file.size >= MAX_PIC_MB * 1024 * 1024) {
+                        showPicMsg('That photo is ' + (file.size / 1024 / 1024).toFixed(1) + ' MB and could not be resized. Profile pictures must be under ' + MAX_PIC_MB + ' MB.', true);
+                        return;
                     }
                     uploadFile = file;
                 }
 
-                if (uploadFile.size > MAX_PIC_MB * 1024 * 1024) {
+                if (uploadFile.size >= MAX_PIC_MB * 1024 * 1024) {
                     showPicMsg('Image is still too large after resize. Try a smaller photo.', true);
                     return;
                 }
@@ -361,7 +386,7 @@
                 console.error(err);
                 var msg = (err && err.message) || 'Upload failed.';
                 if (String(msg).toLowerCase().indexOf('permission') !== -1 || (err && err.code === 'storage/unauthorized')) {
-                    msg = 'Permission denied. Update Firebase Storage rules for profile-pics.';
+                    msg = 'Upload not allowed. Profile pictures must be an image under 5 MB, and you can only change your own picture.';
                 }
                 showPicMsg(msg, true);
             } finally {

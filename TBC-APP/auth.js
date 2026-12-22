@@ -94,6 +94,29 @@ function requireApprovedUser() {
   });
 }
 
+/* Pending-approval guard: signed-in users whose profile is not approved are sent to
+   pending.html from every page that loads auth.js, except the public pages below.
+   Signed-out visitors are left alone (each protected page sends them to login.html). */
+(function redirectPendingUsers() {
+  var PUBLIC_PAGES = ['login.html', 'signup.html', 'pending.html', 'sermons.html', 'give.html', 'events.html', 'about.html'];
+  var path = (window.location.pathname || '').toLowerCase();
+  if (path.indexOf('/bible/') !== -1) return;
+  var file = path.split('/').pop() || '';
+  if (file === '' || file.indexOf('.') === -1) file = file === '' ? 'index.html' : file + '.html';
+  if (PUBLIC_PAGES.indexOf(file) !== -1) return;
+  auth.onAuthStateChanged(async function (user) {
+    if (!user) return;
+    try {
+      var profile = await getUserProfile(user.uid);
+      if (!profile || profile.approved === false) {
+        window.location.replace(getAssetPrefixForPage() + 'pending.html');
+      }
+    } catch (e) {
+      console.warn('pending check', e);
+    }
+  });
+})();
+
 async function isCurrentUserAdmin() {
   const user = auth.currentUser;
   if (!user) return false;
@@ -266,6 +289,51 @@ function getAssetPrefixForPage() {
     s.setAttribute('data-tbc-notif', '1');
     s.async = true;
     (document.head || document.body || document.documentElement).appendChild(s);
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', inject);
+  } else {
+    inject();
+  }
+})();
+
+/* Load shared comms module (direct messages, read receipts, nav entries) + its styles */
+(function loadCommsScript() {
+  function inject() {
+    var prefix = (typeof getAssetPrefixForPage === 'function') ? getAssetPrefixForPage() : '';
+    if (!document.querySelector('link[data-tbc-comms]')) {
+      var l = document.createElement('link');
+      l.rel = 'stylesheet';
+      l.href = prefix + 'comms.css';
+      l.setAttribute('data-tbc-comms', '1');
+      (document.head || document.documentElement).appendChild(l);
+    }
+    if (document.querySelector('script[data-tbc-comms]')) return;
+    var s = document.createElement('script');
+    s.src = prefix + 'comms.js';
+    s.setAttribute('data-tbc-comms', '1');
+    (document.head || document.body || document.documentElement).appendChild(s);
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', inject);
+  } else {
+    inject();
+  }
+})();
+
+/* Load web push config + registration helper (no-op until the VAPID key is configured) */
+(function loadPushScripts() {
+  function add(src, attr) {
+    if (document.querySelector('script[' + attr + ']')) return;
+    var prefix = (typeof getAssetPrefixForPage === 'function') ? getAssetPrefixForPage() : '';
+    var s = document.createElement('script');
+    s.src = prefix + src;
+    s.setAttribute(attr, '1');
+    (document.head || document.body || document.documentElement).appendChild(s);
+  }
+  function inject() {
+    add('push-config.js', 'data-tbc-pushcfg');
+    setTimeout(function () { add('push.js', 'data-tbc-push'); }, 0);
   }
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', inject);

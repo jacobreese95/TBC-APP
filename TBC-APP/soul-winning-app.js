@@ -32,7 +32,10 @@ function switchTab(name) {
   if (name === 'add' && mapAdd) setTimeout(function () { mapAdd.invalidateSize(); }, 50);
 }
 function escapeHtml(str) {
-  return String(str || '').replace(/&/g, '&').replace(/</g, '<').replace(/>/g, '>').replace(/"/g, '"');
+  return String(str == null ? '' : str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+function escapeJsSq(str) {
+  return escapeHtml(String(str == null ? '' : str).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029'));
 }
 function statusBadge(status) {
   var s = (status || 'new').toLowerCase();
@@ -210,7 +213,8 @@ function loadLeads() {
 }
 
 function loadDirectory() {
-  db.collection('users').get().then(function (snap) {
+  // Rules: approved members may only query approved == true (listing all users is admin-only).
+  db.collection('users').where('approved', '==', true).get().then(function (snap) {
     directory = [];
     snap.forEach(function (doc) {
       var d = doc.data() || {};
@@ -274,7 +278,7 @@ function renderTerritoriesList() {
     }).join('<br>');
     var mine = isAssignedToMe(t) ? ' <span class="badge open">Yours</span>' : '';
     var del = canManageTerritories()
-      ? '<button type="button" class="btn-secondary menu-btn" style="margin-top:8px" onclick="deleteTerritory(\'' + t.id + '\')">Remove area</button>'
+      ? '<button type="button" class="btn-secondary menu-btn" style="margin-top:8px" onclick="deleteTerritory(\'' + escapeJsSq(t.id) + '\')">Remove area</button>'
       : '';
     return '<div class="territory-item">' +
       '<h3>' + escapeHtml(t.name || 'Area') + mine + '</h3>' +
@@ -324,7 +328,7 @@ function cancelTerritoryDraw() {
 function renderTerrChips() {
   document.getElementById('terrSelectedChips').innerHTML = terrSelected.map(function (p) {
     return '<span class="person-chip">' + escapeHtml(p.name) +
-      ' <button type="button" onclick="removeTerrPerson(\'' + p.uid + '\')">&times;</button></span>';
+      ' <button type="button" onclick="removeTerrPerson(\'' + escapeJsSq(p.uid) + '\')">&times;</button></span>';
   }).join('');
 }
 function removeTerrPerson(uid) {
@@ -358,7 +362,7 @@ function bindTerrPersonSearch() {
       return;
     }
     results.innerHTML = matches.map(function (p) {
-      return '<div class="person-result-item" data-uid="' + p.uid + '">' + escapeHtml(p.name) + '</div>';
+      return '<div class="person-result-item" data-uid="' + escapeHtml(p.uid) + '">' + escapeHtml(p.name) + '</div>';
     }).join('');
     results.querySelectorAll('.person-result-item[data-uid]').forEach(function (el) {
       el.addEventListener('mousedown', function (e) {
@@ -479,8 +483,8 @@ function renderMyAssignments() {
       (a.notes ? '<p style="margin:0 0 8px;font-size:0.9rem">' + escapeHtml(a.notes) + '</p>' : '') +
       '<p style="margin:0 0 8px">Can you cover this area?</p>' +
       '<div class="req-actions">' +
-      '<button type="button" class="btn-available" onclick="respondTerritoryAssignment(\'' + a.id + '\',\'accepted\',\'' + (a.territoryId || '') + '\')">Accept</button>' +
-      '<button type="button" class="btn-unavailable" onclick="respondTerritoryAssignment(\'' + a.id + '\',\'declined\',\'' + (a.territoryId || '') + '\')">Decline</button>' +
+      '<button type="button" class="btn-available" onclick="respondTerritoryAssignment(\'' + escapeJsSq(a.id) + '\',\'accepted\',\'' + escapeJsSq((a.territoryId || '')) + '\')">Accept</button>' +
+      '<button type="button" class="btn-unavailable" onclick="respondTerritoryAssignment(\'' + escapeJsSq(a.id) + '\',\'declined\',\'' + escapeJsSq((a.territoryId || '')) + '\')">Decline</button>' +
       '</div></div>';
   }).join('');
 }
@@ -530,7 +534,7 @@ function renderList() {
       (l.phone ? '<div>' + escapeHtml(l.phone) + '</div>' : '') +
       (l.address ? '<div style="color:#7a8fac;font-size:0.9rem">' + escapeHtml(l.address) + '</div>' : '') +
       (l.notes ? '<p style="margin:8px 0 0;font-size:0.9rem">' + escapeHtml(l.notes) + '</p>' : '') +
-      '<button type="button" class="btn-secondary menu-btn" style="margin-top:8px" onclick="openEdit(\'' + l.id + '\')">Edit</button>' +
+      '<button type="button" class="btn-secondary menu-btn" style="margin-top:8px" onclick="openEdit(\'' + escapeJsSq(l.id) + '\')">Edit</button>' +
       '</div>';
   }).join('');
 }
@@ -589,7 +593,7 @@ function renderMapMarkers() {
       '<strong>' + escapeHtml(l.name) + '</strong><br>' +
       statusBadge(l.status) + '<br>' +
       (l.address ? escapeHtml(l.address) + '<br>' : '') +
-      '<button onclick="openEdit(\'' + l.id + '\')" style="margin-top:6px;padding:6px 10px;">Edit</button>'
+      '<button onclick="openEdit(\'' + escapeJsSq(l.id) + '\')" style="margin-top:6px;padding:6px 10px;">Edit</button>'
     );
     markersLayer.addLayer(marker);
   });

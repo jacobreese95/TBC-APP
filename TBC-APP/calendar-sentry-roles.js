@@ -7,11 +7,12 @@
 
   function esc(str) {
     if (typeof escapeHtml === 'function') return escapeHtml(str);
-    return String(str || '')
-      .replace(/&/g, '&')
-      .replace(/</g, '<')
-      .replace(/>/g, '>')
-      .replace(/"/g, '"');
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   function clearSentryAssignments() {
@@ -118,7 +119,7 @@
           .map(function (p) {
             return (
               '<div class="person-result-item" data-uid="' +
-              p.uid +
+              esc(p.uid) +
               '">' +
               esc(p.name) +
               '</div>'
@@ -248,7 +249,8 @@
             return { uid: p.uid, name: p.name, role: p.role };
           }),
           sentryRoles: sentryRoles,
-          assignmentStatus: 'pending'
+          assignmentStatus: 'pending',
+          assignedUids: sentryList.map(function (p) { return p.uid; }).filter(function (u, i, a) { return u && a.indexOf(u) === i; })
         };
         var eventRef = await db.collection('events').add(eventData);
         for (var pi = 0; pi < sentryList.length; pi++) {
@@ -261,6 +263,7 @@
             role: person.role,
             assignedToUid: person.uid,
             assignedToName: person.name,
+            assignedUids: sentryList.map(function (p) { return p.uid; }).filter(function (u, i, a) { return u && a.indexOf(u) === i; }),
             createdByUid: auth.currentUser.uid,
             createdByName: currentProfile.name || currentProfile.email || 'Leader',
             status: 'pending',
@@ -270,6 +273,7 @@
         alert('Sentry workers assigned. Requests sent.');
         document.getElementById('event-date').value = '';
         clearSentryAssignments();
+        if (typeof window.tbcOnEventCreated === 'function') { try { await window.tbcOnEventCreated(eventRef.id); } catch (e) { console.warn(e); } }
         if (typeof loadEvents === 'function') await loadEvents();
       } catch (err) {
         alert('Error: ' + err.message);

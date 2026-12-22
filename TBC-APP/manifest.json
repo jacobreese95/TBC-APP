@@ -73,16 +73,6 @@
     "client_mode": "auto"
   },
   "protocol_handlers": [],
-  "share_target": {
-    "action": "/share.html",
-    "method": "GET",
-    "enctype": "application/x-www-form-urlencoded",
-    "params": {
-      "title": "title",
-      "text": "text",
-      "url": "url"
-    }
-  },
   "iarc_rating_id": "",
   "widgets": [],
   "edge_side_panel": {

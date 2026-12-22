@@ -18,16 +18,17 @@
         <a href="chat.html">Ministry Chats</a>
         <a href="bible/index.html">Bible</a>
         <a href="give.html">Give on Tithe.ly</a>
-        <a href="sermons.html">Sermons & Live Streams</a>
+        <a href="sermons.html">Sermons &amp; Live Streams</a>
         <a href="#" onclick="window.open('https://www.google.com/maps/place/11801+E+Lincoln+St,+Wichita,+KS+67207', '_blank'); toggleMenu(); return false;">View Location on Google Maps</a>
         <a href="soul-winning.html">Soul Winning</a>
-        <a href="profile.html">Profile</a>
         <a href="#" onclick="signOutUser().then(() => window.location.href='index.html')">Logout</a>
     </div>
 
     <div class="container" style="text-align:center; margin-top:100px;">
         <h2>Account Pending Approval</h2>
-        <p>Your account has been created. A church leader will review and approve your access shortly.</p>
+        <p>Your account has been created. A church <strong>administrator</strong> must approve your access before you can use the member app. You cannot approve your own account.</p>
+        <p id="pendingStatus" style="color:#7a8fac;font-size:.9rem">Waiting for an administrator to approve your account.</p>
+        <button class="back-btn" id="checkApprovalBtn" onclick="checkApproval()">Check approval status</button>
         <button class="back-btn" onclick="signOutUser().then(() => window.location.href='index.html')">Back to Home</button>
     </div>
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
@@ -35,6 +36,30 @@
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
     <script src="auth.js"></script>
     <script>
+      // Approval is admin-only under the security rules: this page only reads the user's own
+      // profile and never writes approved/role.
+      async function checkApproval(silent) {
+        var st = document.getElementById('pendingStatus');
+        var user = auth.currentUser;
+        if (!user) { if (!silent) window.location.href = 'login.html'; return; }
+        try {
+          var snap = await db.collection('users').doc(user.uid).get();
+          var p = snap.exists ? (snap.data() || {}) : null;
+          if (p && p.approved === true) {
+            st.textContent = 'Your account has been approved. Opening the app…';
+            window.location.href = 'index.html';
+            return;
+          }
+          st.textContent = 'Still waiting for an administrator to approve your account.' + (silent ? '' : ' Please check again later.');
+        } catch (e) {
+          st.textContent = 'Could not check your approval status right now. Please try again later.';
+        }
+      }
+      auth.onAuthStateChanged(function (user) {
+        if (!user) { window.location.href = 'login.html'; return; }
+        checkApproval(true);
+      });
+      setInterval(function () { if (auth.currentUser) checkApproval(true); }, 30000);
       function toggleMenu() {
         document.getElementById('navDrawer').classList.toggle('open');
         document.getElementById('navOverlay').classList.toggle('open');

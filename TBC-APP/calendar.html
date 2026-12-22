@@ -6,6 +6,7 @@
 <title>Calendar - TBC</title>
 <script src="theme.js"></script>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="comms.css">
 <style>
 label.form-label{display:block;font-weight:600;margin:10px 0 4px;color:#404040}
 .media-role-row .form-label{margin:8px 0 4px}
@@ -145,7 +146,7 @@ input.form-input,textarea.form-input,select.form-input{width:100%;padding:12px;m
 <a href="chat.html">Ministry Chats</a>
 <a href="bible/index.html">Bible</a>
 <a href="give.html">Give on Tithe.ly</a>
-<a href="sermons.html">Sermons & Live Streams</a>
+<a href="sermons.html">Sermons &amp; Live Streams</a>
 <a href="soul-winning.html">Soul Winning</a>
 <a href="profile.html">Profile</a>
 <a href="#" onclick="signOutUser().then(()=>location.href='index.html')">Logout</a>
@@ -156,7 +157,7 @@ input.form-input,textarea.form-input,select.form-input{width:100%;padding:12px;m
 <div class="option-grid compact filter-bar" id="filter-bar"></div>
 <div class="cal-nav">
 <div class="cal-nav-btns">
-<button type="button" class="cal-nav-btn" onclick="prevMonth()">< Prev</button>
+<button type="button" class="cal-nav-btn" onclick="prevMonth()">&lt; Prev</button>
 <button type="button" class="cal-nav-btn" onclick="nextMonth()">Next ></button>
 </div>
 <div class="cal-nav-label">
@@ -211,7 +212,7 @@ input.form-input,textarea.form-input,select.form-input{width:100%;padding:12px;m
 </div>
 <div class="day-modal" id="day-modal" onclick="if(event.target.id==='day-modal')closeDayModal()">
 <div class="day-modal-content">
-<h3 id="day-modal-title"></h3>
+<h3 id="day-modal-title">&nbsp;</h3>
 <div id="day-modal-events"></div>
 <button onclick="closeDayModal()" style="width:100%;margin-top:10px;background:#7a8fac;color:#fff;border:none;padding:12px;border-radius:12px;font-weight:bold">Close</button>
 </div>
@@ -229,5 +230,7 @@ input.form-input,textarea.form-input,select.form-input{width:100%;padding:12px;m
 <script src="calendar-app-part1a2.js"></script>
 <script src="calendar-app-part1b.js"></script>
 <script src="calendar-app-part2.js"></script>
+<script src="calendar-recurrence.js"></script>
+<script src="calendar-recurrence-ui.js"></script>
 </body>
 </html>

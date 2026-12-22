@@ -1,0 +1,156 @@
+# Comms + calendar features (branch `feature/comms-calendar`)
+
+Built on `origin/main` @ 907a82b. Not pushed, not deployed. Test serving: `wrangler dev` on 127.0.0.1:8796 from `TBC-APP/`.
+
+## Status
+
+| Feature | Status |
+|---|---|
+| (a) Direct messages | Works in **compat mode** (see Storage). Conversation list, directory picker, 1:1 thread, unread counts, drawer link + home tile. |
+| (b) Push infrastructure | Client, messaging service worker, token storage, Worker `/api/push/send`, reminder cron built. **Sending stubbed** until the VAPID key and `FCM_SERVICE_ACCOUNT` are set. Without them the UI says push is not set up and the Worker returns `{configured:false}`. |
+| (b2) Event reminders | Preferences (profile box + "Remind me" on calendar events), 15-minute cron, idempotent log. Stubbed at the same key boundary. |
+| (c) Read receipts | Works. DMs: "Seen"/"Delivered" under your last message. Ministry chats: "Seen by N" on your messages, unread pills on the chat list. |
+| (d) Recurring events | Works. Daily, weekly (chosen weekdays), monthly by date or nth weekday (5th = last), interval, end date or count, per-instance edit/cancel, series edit/delete. Expanded client-side for the visible month. Volunteer requests per occurrence, max 60 occurrences. |
+| Public calendar | Page at `/events` works logged out: read-only, ministry filter chips, next 90 days, recurring expanded, no member fields. **No data yet**: anonymous Firestore reads of `events` are denied and the Worker fallback needs the service account. Needs the rules change below. |
+
+## Files
+
+New: `TBC-APP/comms.js` (shared DM/receipt/badge/nav module), `comms.css`, `messages.html`, `messages-app.js`, `push-config.js` (VAPID placeholder), `push.js`, `firebase-messaging-sw.js` (own scope, `/sw.js` untouched), `calendar-recurrence.js` (expansion; also embedded in worker.js, keep in sync), `calendar-recurrence-ui.js` (form, expansion, scope chooser, remind-me), `events.html`, `docs/comms-calendar.md`.
+
+Changed: `auth.js` (loads the shared modules), `chat-room-app.js`, `chat.html` (receipts, unread pills, push trigger, recurring week header), `calendar.html`, `calendar-app-part2.js` and the media/nursery/sentry role modules (one line each calling `window.tbcOnEventCreated(eventId)`), `worker.js`, `wrangler.jsonc` (cron `*/15 * * * *`).
+
+## Storage
+
+The client probes `conversations` once per session. Denied under current production rules, so it uses **compat mode**.
+
+Target model (needs rules):
+- `conversations/{cid}`: `participants` [2 sorted uids], `participantNames`, `lastMessage`, `lastSenderId`, `lastMessageAt`, `updatedAt`; `cid = [uidA, uidB].sort().join('__')`.
+- `conversations/{cid}/messages/{clientId}`: `senderId`, `senderName`, `text`, `clientId`, `createdAt`. Doc id = clientId (dedupe).
+- `conversations/{cid}/reads/{uid}`, `chats/{room}/reads/{uid}`: `uid`, `lastReadAt`.
+- `users/{uid}/fcmTokens/{hash}`.
+
+Compat model (works today):
+- DM messages in top-level `messages/{clientId}`: `kind:'dm'`, `cid`, `participants`, `senderId`, `recipientId`, `senderName`, `text`, `clientId`, `createdAt`.
+- Receipts on own user doc: `users/{uid}.dmReads.{cid}`, `users/{uid}.chatReads.{room}`.
+- Tokens on own user doc: `users/{uid}.fcmTokens.{hash}` (the `fcmTokens` subcollection is denied).
+- **Privacy gap measured:** approved non-participant m5 read all 822 messages of the m1-m2 DM thread and could write a message into it with `senderId` set to m1. Approved members can read other users' receipt and token fields. Pending users cannot read or write. **Do not launch DMs until the rules below are deployed.**
+
+Other fields: `users/{uid}.reminderPrefs = {enabled, allPublic, ministries[], eventIds[], offsets[]}`; `events/{id}`: `recurrence`, `exceptions`, `recurEnd`, `public`; `scheduleRequests`: `seriesId`, `occurrenceDate`; `pushReminderLog/{eventId_occurrenceDate_offset_uid}` created by the Worker for idempotency.
+
+Public flag: `public: true` by default for Whole Church events, false for ministry events; leaders/admins can toggle it on create/edit. Events without the field count as public only if `ministry == 'Whole Church'`.
+
+## Rules proposal for the Security Bot (branch security/firestore-rules)
+
+No `firestore.rules` was written in this branch. Current production observations (probed with LOADTEST-feat accounts): anonymous reads denied everywhere; any signed-in user can set `approved:true` and `role:'admin'` on their own user doc; approved users read all users, read/write `chats/{room}/messages`; leaders/admins write events; `conversations/**`, `users/{uid}/fcmTokens`, `users/{uid}/reads`, `chats/{room}/reads` denied; top-level `messages` readable/creatable by approved users, update/delete admin only.
+
+```
+function signedIn() { return request.auth != null; }
+function approved() {
+  return signedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.approved == true;
+}
+function isParticipant(cid) {
+  return approved() && request.auth.uid in get(/databases/$(database)/documents/conversations/$(cid)).data.participants;
+}
+
+match /conversations/{cid} {
+  allow read: if approved() && request.auth.uid in resource.data.participants;
+  allow create: if approved()
+    && request.resource.data.participants.size() == 2
+    && request.auth.uid in request.resource.data.participants;
+  allow update: if approved() && request.auth.uid in resource.data.participants
+    && request.resource.data.participants == resource.data.participants;
+  allow delete: if false;
+
+  match /messages/{mid} {
+    allow read: if isParticipant(cid);
+    allow create: if isParticipant(cid)
+      && request.resource.data.senderId == request.auth.uid
+      && request.resource.data.text is string
+      && request.resource.data.text.size() <= 4000;
+    allow update, delete: if false;
+  }
+  match /reads/{uid} {
+    allow read: if isParticipant(cid);
+    allow write: if isParticipant(cid) && request.auth.uid == uid;
+  }
+}
+
+match /chats/{room}/reads/{uid} {
+  allow read: if approved();
+  allow write: if approved() && request.auth.uid == uid;
+}
+
+match /users/{uid}/fcmTokens/{id} {
+  allow read, write: if signedIn() && request.auth.uid == uid;
+}
+
+// Public calendar: unauthenticated read of public events only.
+// Queries must filter where('public','==',true). Legacy Whole Church events without the
+// field are not covered: backfill public:true, or rely on the Worker fallback.
+match /events/{id} {
+  allow read: if resource.data.public == true || approved();
+  // existing leader/admin write rules unchanged
+}
+
+// Reminder log: written only by the Worker service account (bypasses rules).
+match /pushReminderLog/{id} { allow read, write: if false; }
+
+// Compat top-level messages: lock down after compat DMs are no longer needed.
+match /messages/{id} { allow read, write: if false; }
+```
+
+Known issue to fix in rules: self-approval / self-admin on `users/{uid}`.
+
+After rules deploy the client switches to the target model on the next session. Compat DMs in `messages` are not migrated.
+
+## Worker
+
+- `POST /api/push/send`: Firebase ID token in `Authorization: Bearer`, verified against Google securetoken JWKs. Body `{kind:'dm',cid,toUid,messageId}`, `{kind:'chat',room}` or `{kind:'event',eventId}`. Checks approval and ownership, reads recipient tokens, sends via FCM HTTP v1, prunes dead tokens. No `FCM_SERVICE_ACCOUNT`: 200 `{configured:false}`.
+- `GET /api/push/status`: `{configured, compatMode}`.
+- `GET /api/public-events`: safe fields only (id, title, date, time, ministry, description, recurrence, exceptions). Without the service account: `{configured:false, events:[]}`. `events.html` tries Firestore `where public == true` first, then this.
+- `POST /api/push/run-reminders`: manual run, header `X-Reminder-Secret` = `REMINDER_TRIGGER_SECRET`.
+- `scheduled()`: every 15 min. Approved users with `reminderPrefs.enabled`; events including recurring occurrences over the next ~3 days; start time in America/Chicago (09:00 if no time); sends when a chosen offset fell within the last window. A reminder matches if the user has `allPublic` and the event is public, the event's ministry is in `ministries`, or the event id is in `eventIds`. Idempotency: create-only `pushReminderLog` claim per event/occurrence/offset/user.
+
+Config: secret `FCM_SERVICE_ACCOUNT` (JSON), var `PUSH_COMPAT_MODE="true"` while compat storage is used, optional secret `REMINDER_TRIGGER_SECRET`. Cloudflare Workers disallow eval, so the recurrence code is embedded in worker.js.
+
+## Push flow
+
+Profile -> "Enable push notifications" -> permission prompt on tap -> register `/firebase-messaging-sw.js` at scope `/firebase-cloud-messaging-push-scope` -> `getToken({vapidKey})` -> store token. Senders call `/api/push/send` after a DM, chat message or new event (best effort). Background clicks open the link in the payload; foreground messages show a toast. The in-app bell is unchanged.
+
+## Cross-links (Jacob, 11:49)
+
+Only the main TBC site links into the app; Academy and Gen One do not. App-side outbound links unchanged.
+
+## Jacob's setup steps
+
+1. Firebase console -> Project settings -> Cloud Messaging -> Web Push certificates -> generate key pair; put the public key in `TBC-APP/push-config.js`.
+2. Project settings -> Service accounts -> generate new private key; `cd TBC-APP && npx wrangler secret put FCM_SERVICE_ACCOUNT`. Optionally `wrangler secret put REMINDER_TRIGGER_SECRET`. Set `PUSH_COMPAT_MODE="true"` until rules deploy.
+3. Cron: already in `wrangler.jsonc`; confirm under the Worker's Triggers after deploy.
+4. Security Bot deploys rules based on the snippet.
+5. Backfill `public:true` on existing Whole Church events if they should be public.
+6. `gh auth login` to push the branch (never to main without approval), then merge.
+
+## Decisions to review
+
+- Compat DMs work now but are not private; alternative is hiding DMs until rules deploy.
+- Default public: Whole Church yes, ministry no.
+- Events without a time are treated as 09:00 CT for reminders.
+- Volunteer requests for at most 60 occurrences of a series.
+- Concurrent edits of the same occurrence: last write wins.
+
+## LOADTEST-feat accounts (kept for QA)
+
+Passwords only in `/workspace/tbc-orchestrator/secrets/loadtest-feat-accounts.txt` (chmod 600).
+
+| Email | Role | Ministries |
+|---|---|---|
+| loadtest-feat-admin@example.com | admin | - |
+| loadtest-feat-leader@example.com | leader (leaderOf Music Ministry) | Music Ministry |
+| loadtest-feat-m1@example.com | member | Music Ministry |
+| loadtest-feat-m2@example.com | member | Sentry |
+| loadtest-feat-m3@example.com | member | Nursery |
+| loadtest-feat-m4@example.com | member | Media |
+| loadtest-feat-m5@example.com | member | - |
+| loadtest-feat-pending@example.com | member, NOT approved | - |
+
+Leftover LOADTEST-feat data in tbc-app-60125: 3259 top-level `messages` docs (all stress DM traffic, including 1 spoof check), 24 events, and 1037 scheduleRequests tied to those events (many are duplicates from the earlier nesting bug, since fixed). Accounts kept.

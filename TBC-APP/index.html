@@ -40,6 +40,7 @@
 .home-welcome{max-width:420px;margin:0 auto 14px;padding:0 16px}
 .home-welcome-frame{display:none;position:relative;border-radius:16px;overflow:hidden;background:#1c2a32;aspect-ratio:16/9;box-shadow:var(--shadow)}
 .home-welcome-frame.show{display:block}
+.home-welcome-frame.no-video .home-welcome-unmute{display:none}
 .home-welcome-frame video{width:100%;height:100%;object-fit:cover;display:block}
 .home-welcome-unmute{position:absolute;right:10px;bottom:10px;z-index:2;border:0;border-radius:999px;padding:8px 12px;font-weight:700;font-size:.78rem;background:rgba(0,0,0,.55);color:#fff}
 @media (max-width:360px){.home-grid{gap:8px}.home-tile{min-height:96px;padding:12px 6px 10px}.home-tile .tile-label{font-size:.72rem}.home-tile.photos-tile{min-height:148px;height:148px}}
@@ -55,7 +56,7 @@
 <a href="chat.html" id="drawer-chats">Ministry Chats</a>
 <a href="bible/index.html">Bible</a>
 <a href="give.html">Give on Tithe.ly</a>
-<a href="sermons.html">Sermons & Live Streams</a>
+<a href="sermons.html">Sermons &amp; Live Streams</a>
 <a href="soul-winning.html" id="drawer-soulwinning">Soul Winning</a>
 <a href="upload-photos.html?tab=gallery" id="drawer-upload">Church Photos</a>
 <a href="profile.html" id="drawer-profile">Profile</a>
@@ -65,8 +66,8 @@
 <div class="home-logo-wrap"><img src="tbclogo.jpeg" alt="Temple Baptist Church Logo"></div>
 <h1 class="home-title">Temple <span>Baptist</span> Church</h1>
 <div class="home-welcome">
-  <div class="home-welcome-frame" id="homeWelcomeFrame">
-    <video id="homeWelcomeVideo" playsinline muted loop poster="tbclogo.jpeg">
+  <div class="home-welcome-frame show" id="homeWelcomeFrame">
+    <video id="homeWelcomeVideo" playsinline muted loop preload="metadata" poster="welcome-poster.jpg" aria-label="Welcome video from Temple Baptist Church">
       <source src="welcome.mp4" type="video/mp4">
     </video>
     <button type="button" class="home-welcome-unmute" id="homeWelcomeUnmute">Tap for sound</button>
@@ -83,16 +84,16 @@
 </span>
 </button>
 <button type="button" class="home-tile photos-tile" id="btn-upload" onclick="goToProtected('upload-photos.html?tab=gallery')" title="Church Photos" style="display:none">
-<img class="photos-tile-img" id="homePhotoImg" alt="" style="display:none">
-<div class="photos-tile-empty" id="homePhotoEmpty">
+<img class="photos-tile-img" id="homePhotoImg" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" alt="" style="display:none">
+<span class="photos-tile-empty" id="homePhotoEmpty">
 <span class="tile-icon" aria-hidden="true">📷</span>
 <span style="font-weight:700;font-size:0.9rem">Church Photos</span>
-<span style="font-size:0.75rem;opacity:0.9">Tap to view & upload</span>
-</div>
-<div class="photos-tile-overlay" id="homePhotoOverlay" style="display:none">
+<span style="font-size:0.75rem;opacity:0.9">Tap to view &amp; upload</span>
+</span>
+<span class="photos-tile-overlay" id="homePhotoOverlay" style="display:none">
 <span class="photos-tile-kicker">Church Photos</span>
 <span class="photos-tile-caption" id="homePhotoCaption"></span>
-</div>
+</span>
 </button>
 <button type="button" class="home-tile" onclick="window.location.href='bible/index.html'"><span class="tile-icon" aria-hidden="true">📖</span><span class="tile-label">Bible</span></button>
 <button type="button" class="home-tile" id="btn-calendar" onclick="goToProtected('calendar.html')"><span class="tile-icon" aria-hidden="true">📅</span><span class="tile-label">Calendar</span></button>
@@ -127,12 +128,13 @@ if ('serviceWorker' in navigator) {
 function toggleMenu(){document.getElementById('navDrawer').classList.toggle('open');document.getElementById('navOverlay').classList.toggle('open')}
 async function goToProtected(page){const profile=await requireApprovedUser();if(profile)window.location.href=page}
 var upcomingEvents=[],upcomingIndex=0,upcomingTimer=null;
+function safeUrl(url){var s=String(url==null?'':url).trim();if(!s)return '';var probe=s.replace(/[\u0000-\u0020\u007f]+/g,'');if(/^https?:\/\//i.test(probe))return s;if(/^[a-z][a-z0-9+.\-]*:/i.test(probe)||probe.indexOf('//')===0)return '';return s}
 var homePhotos=[],homePhotoIndex=0,homePhotoTimer=null;
 function formatEventDate(dateStr){if(!dateStr)return '';var parts=String(dateStr).split('-');if(parts.length<3)return dateStr;var d=new Date(parseInt(parts[0],10),parseInt(parts[1],10)-1,parseInt(parts[2],10));if(isNaN(d.getTime()))return dateStr;return d.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'})}
 function showUpcomingSlide(){var titleEl=document.getElementById('upcomingEventTitle');var dateEl=document.getElementById('upcomingEventDate');if(!titleEl||!dateEl)return;if(!upcomingEvents.length){titleEl.textContent='No upcoming Whole Church events';dateEl.textContent='Tap for calendar';return}var ev=upcomingEvents[upcomingIndex%upcomingEvents.length];titleEl.classList.add('fade');setTimeout(function(){titleEl.textContent=ev.title||'Event';dateEl.textContent=formatEventDate(ev.date);titleEl.classList.remove('fade')},200)}
 function startUpcomingCycle(){if(upcomingTimer)clearInterval(upcomingTimer);showUpcomingSlide();if(upcomingEvents.length<2)return;upcomingTimer=setInterval(function(){upcomingIndex=(upcomingIndex+1)%upcomingEvents.length;showUpcomingSlide()},4000)}
 async function loadUpcomingWholeChurchEvents(){var titleEl=document.getElementById('upcomingEventTitle');var dateEl=document.getElementById('upcomingEventDate');try{var today=new Date();var todayStr=today.getFullYear()+'-'+String(today.getMonth()+1).padStart(2,'0')+'-'+String(today.getDate()).padStart(2,'0');var snap;try{snap=await db.collection('events').where('ministry','==','Whole Church').where('date','>=',todayStr).orderBy('date','asc').limit(12).get()}catch(qErr){snap=await db.collection('events').where('ministry','==','Whole Church').get()}upcomingEvents=[];snap.forEach(function(doc){var d=doc.data()||{};if(!d.date||d.date<todayStr)return;upcomingEvents.push({id:doc.id,title:d.title||d.groupName||'Church event',date:d.date})});upcomingEvents.sort(function(a,b){return String(a.date).localeCompare(String(b.date))});upcomingEvents=upcomingEvents.slice(0,12);upcomingIndex=0;startUpcomingCycle()}catch(e){console.warn('upcoming events',e);if(titleEl)titleEl.textContent='Upcoming events';if(dateEl)dateEl.textContent='Open calendar to view'}}
-function showHomePhotoSlide(){var img=document.getElementById('homePhotoImg');var empty=document.getElementById('homePhotoEmpty');var overlay=document.getElementById('homePhotoOverlay');var caption=document.getElementById('homePhotoCaption');if(!img)return;if(!homePhotos.length){img.style.display='none';if(empty)empty.style.display='flex';if(overlay)overlay.style.display='none';return}if(empty)empty.style.display='none';if(overlay)overlay.style.display='flex';img.style.display='block';var p=homePhotos[homePhotoIndex%homePhotos.length];img.classList.add('fade');setTimeout(function(){img.src=p.url;if(caption){var line=p.caption||p.event||'Church photo';caption.textContent=line}img.classList.remove('fade')},220)}
+function showHomePhotoSlide(){var img=document.getElementById('homePhotoImg');var empty=document.getElementById('homePhotoEmpty');var overlay=document.getElementById('homePhotoOverlay');var caption=document.getElementById('homePhotoCaption');if(!img)return;if(!homePhotos.length){img.style.display='none';if(empty)empty.style.display='flex';if(overlay)overlay.style.display='none';return}if(empty)empty.style.display='none';if(overlay)overlay.style.display='flex';img.style.display='block';var p=homePhotos[homePhotoIndex%homePhotos.length];img.classList.add('fade');setTimeout(function(){img.src=safeUrl(p.url);if(caption){var line=p.caption||p.event||'Church photo';caption.textContent=line}img.classList.remove('fade')},220)}
 function startHomePhotoCycle(){if(homePhotoTimer)clearInterval(homePhotoTimer);showHomePhotoSlide();if(homePhotos.length<2)return;homePhotoTimer=setInterval(function(){homePhotoIndex=(homePhotoIndex+1)%homePhotos.length;showHomePhotoSlide()},4500)}
 async function loadHomePhotos(){try{var snap=await db.collection('photos').orderBy('createdAt','desc').limit(20).get();homePhotos=[];snap.forEach(function(doc){var d=doc.data()||{};if(!d.url)return;homePhotos.push({id:doc.id,url:d.url,caption:d.caption||'',event:d.event||''})});homePhotoIndex=0;startHomePhotoCycle()}catch(e){console.warn('home photos',e);homePhotos=[];showHomePhotoSlide()}}
 auth.onAuthStateChanged(async function(user){const bottom=document.getElementById('bottomAuth');const drawerProfile=document.getElementById('drawer-profile');const drawerLogout=document.getElementById('drawer-logout');const drawerCalendar=document.getElementById('drawer-calendar');const drawerDirectory=document.getElementById('drawer-directory');const drawerChats=document.getElementById('drawer-chats');const drawerSoul=document.getElementById('drawer-soulwinning');const drawerUpload=document.getElementById('drawer-upload');const drawerAdmin=document.getElementById('drawer-admin');const btnCalendar=document.getElementById('btn-calendar');const btnDirectory=document.getElementById('btn-directory');const btnChats=document.getElementById('btn-chats');const btnSoul=document.getElementById('btn-soulwinning');const btnUpload=document.getElementById('btn-upload');const btnProfile=document.getElementById('btn-profile');const btnAdmin=document.getElementById('btn-admin');
