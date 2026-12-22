@@ -1,0 +1,17 @@
+{
+  "extends": [
+    "html-validate:recommended"
+  ],
+  "rules": {
+    "no-inline-style": "off",
+    "no-trailing-whitespace": "off",
+    "tel-non-breaking": "off",
+    "no-autoplay": "off",
+    "unique-landmark": "off",
+    "no-deprecated-attr": "warn",
+    "void-style": "off",
+    "attribute-empty-style": "off",
+    "no-implicit-button-type": "warn",
+    "no-implicit-input-type": "warn"
+  }
+}
