@@ -100,7 +100,13 @@ export function createRateLimiter(limit, windowMs) {
     if (recent.length >= limit) { hits.set(key, recent); return false; }
     recent.push(now);
     hits.set(key, recent);
-    if (hits.size > 5000) hits.clear();
+    // P-3 follow-up: when the map grows past 5000 keys, drop only entries whose hits have all
+    // expired, so active counters are not reset.
+    if (hits.size > 5000) {
+      for (const [k, times] of hits) {
+        if (k !== key && !times.some(t => now - t < windowMs)) hits.delete(k);
+      }
+    }
     return true;
   };
 }

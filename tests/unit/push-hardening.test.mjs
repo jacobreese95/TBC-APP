@@ -147,42 +147,43 @@ async function withMock(fn) {
 
 test('P-1 chat: sender outside the room is refused (403), even with a message there', () => withMock(async (log) => {
   CHAT.Nursery = [{ id: 'c1', uid: 'm1', createdAt: ago(1000) }];
-  const r = await call('/api/push/send', 'm1', { kind: 'chat', room: 'Nursery' });
+  const r = await call('/api/push/send', 'm1', { kind: 'chat', room: 'Nursery', messageId: 'c1' });
   assert.equal(r.status, 403);
   assert.equal(sentTo(log).length, 0);
 }));
 
 test('P-1 chat: room member with no message, or only an old message, is refused (404)', () => withMock(async (log) => {
-  let r = await call('/api/push/send', 'n1', { kind: 'chat', room: 'Nursery' });
+  let r = await call('/api/push/send', 'n1', { kind: 'chat', room: 'Nursery', messageId: 'none' });
   assert.equal(r.status, 404);
   CHAT.Nursery = [{ id: 'old', uid: 'n1', createdAt: ago(30 * 60000) }, { id: 'other', uid: 'n2', createdAt: ago(1000) }];
-  r = await call('/api/push/send', 'n1', { kind: 'chat', room: 'Nursery' });
+  r = await call('/api/push/send', 'n1', { kind: 'chat', room: 'Nursery', messageId: 'old' });
   assert.equal(r.status, 404);
   assert.equal(sentTo(log).length, 0);
 }));
 
 test('P-1 chat: room member with a recent message sends to the room (admins included)', () => withMock(async (log) => {
   CHAT.Nursery = [{ id: 'c2', uid: 'n1', createdAt: ago(2000) }];
-  const r = await call('/api/push/send', 'n1', { kind: 'chat', room: 'Nursery' });
+  const r = await call('/api/push/send', 'n1', { kind: 'chat', room: 'Nursery', messageId: 'c2' });
   assert.equal(r.status, 200);
   assert.deepEqual(sentTo(log), ['tok-adm', 'tok-n2']);
-  assert.ok(log.some(l => l.url.includes('/documents/chats/Nursery:runQuery')), 'queried the room messages');
+  assert.ok(log.some(l => l.url.includes('/documents/chats/Nursery/messages/c2')), 'read the message directly by id');
+  assert.ok(!log.some(l => l.url.includes('/documents/chats/Nursery:runQuery')), 'no limit-50 scan');
 }));
 
 test('P-1 chat: leader of the room (leaderOf) and admins are allowed', () => withMock(async (log) => {
   CHAT.Media = [{ id: 'md1', uid: 'lead', createdAt: ago(1000) }];
   CHAT.Sentry = [{ id: 's1', uid: 'adm', createdAt: ago(1000) }];
-  assert.equal((await call('/api/push/send', 'lead', { kind: 'chat', room: 'Media' })).status, 200);
-  assert.equal((await call('/api/push/send', 'adm', { kind: 'chat', room: 'Sentry' })).status, 200);
+  assert.equal((await call('/api/push/send', 'lead', { kind: 'chat', room: 'Media', messageId: 'md1' })).status, 200);
+  assert.equal((await call('/api/push/send', 'adm', { kind: 'chat', room: 'Sentry', messageId: 's1' })).status, 200);
 }));
 
 test('P-2 chat: replaying the same message does not send again', () => withMock(async (log) => {
   CHAT.Nursery = [{ id: 'c3', uid: 'n2', createdAt: ago(1000) }];
-  const a = await call('/api/push/send', 'n2', { kind: 'chat', room: 'Nursery' });
+  const a = await call('/api/push/send', 'n2', { kind: 'chat', room: 'Nursery', messageId: 'c3' });
   assert.equal(a.status, 200);
   const n = sentTo(log).length;
   assert.ok(n > 0);
-  const b = await call('/api/push/send', 'n2', { kind: 'chat', room: 'Nursery' });
+  const b = await call('/api/push/send', 'n2', { kind: 'chat', room: 'Nursery', messageId: 'c3' });
   assert.equal(b.status, 200);
   assert.equal(b.json.duplicate, true);
   assert.equal(sentTo(log).length, n);
@@ -190,7 +191,7 @@ test('P-2 chat: replaying the same message does not send again', () => withMock(
 
 function setupDm(from, to, mid) {
   const cid = [from, to].sort().join('__');
-  DMS['conversations/' + cid + '/messages/' + mid] = { senderId: from, text: 'hi' };
+  DMS['conversations/' + cid + '/messages/' + mid] = { senderId: from, text: 'hi', createdAt: ago(1000) };
   return cid;
 }
 
@@ -220,7 +221,7 @@ test('P-2 chat: per-sender limit returns 429', () => withMock(async () => {
   let limited = 0;
   for (let i = 0; i < 22; i++) {
     CHAT['Whole Church'] = [{ id: 'wc-' + i, uid: 'm1', createdAt: ago(500) }];
-    const r = await call('/api/push/send', 'm1', { kind: 'chat', room: 'Whole Church' });
+    const r = await call('/api/push/send', 'm1', { kind: 'chat', room: 'Whole Church', messageId: 'wc-' + i });
     if (r.status === 429) limited++;
   }
   assert.ok(limited >= 1, 'some sends were limited');
@@ -257,7 +258,7 @@ test('P-7 run-reminders: wrong or missing secret is 403; right secret runs', () 
 
 test('P-8 upstream failure returns a generic 502 and logs only the message', () => withMock(async (log, errs) => {
   failUsers = true;
-  const r = await call('/api/push/send', 'n1', { kind: 'chat', room: 'Nursery' });
+  const r = await call('/api/push/send', 'n1', { kind: 'chat', room: 'Nursery', messageId: 'c9' });
   assert.equal(r.status, 502);
   assert.equal(r.json.error, 'push failed');
   assert.ok(!r.text.includes('SECRET-UPSTREAM-DETAIL'));

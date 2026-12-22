@@ -94,8 +94,10 @@ async function proxyWebster1828(url) {
       'public, max-age=86400'
     );
   } catch (err) {
+    // F-3: generic error body; details only in the log.
+    console.error('webster proxy failed', err && err.message);
     return json(
-      { word: word, found: false, error: err.message || 'Webster proxy failed' },
+      { word: word, found: false, error: 'Webster proxy failed' },
       502
     );
   }
@@ -183,8 +185,10 @@ async function proxyYouTube(url, env) {
       }
     });
   } catch (err) {
+    // F-3: generic error body; details only in the log.
+    console.error('youtube proxy failed', err && err.message);
     return json(
-      { error: { message: err.message || 'YouTube proxy failed' } },
+      { error: { message: 'YouTube proxy failed' } },
       502
     );
   }
@@ -401,7 +405,7 @@ async function pruneToken(t, tok, compat) {
   if (t.path) { await fsDelete(t.path, tok); return true; }
   if (compat && t.id) {
     const mask = 'updateMask.fieldPaths=' + encodeURIComponent('fcmTokens.' + t.id);
-    await fetch(FS_BASE + '/users/' + t.uid + '?' + mask, {
+    await fetch(FS_BASE + '/users/' + encodeURIComponent(String(t.uid)) + '?' + mask, {
       method: 'PATCH', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: {} })
     }).catch(() => {});
     return true;
@@ -414,9 +418,9 @@ async function pruneToken(t, tok, compat) {
 //
 // P-3 (Security review, Dec 22): these limits, and the chat/DM limits below, are kept in Worker
 // memory and are therefore per isolate. Cloudflare runs many isolates across locations and
-// recycles them, so the limits are best effort, not a hard global cap. Also, when a limiter's map
-// passes 5000 keys it clears every counter (see createRateLimiter in push-core.js). Behavior is
-// left as is for now; a durable counter (Durable Object, KV, or a Firestore doc) would make it exact.
+// recycles them, so the limits are best effort, not a hard global cap. When a limiter's map
+// passes 5000 keys it now evicts only expired entries (see createRateLimiter in push-core.js),
+// so active counters are kept. A durable counter (Durable Object, KV, or a Firestore doc) would make it exact.
 const eventSendLimit = createRateLimiter(10, 10 * 60000);
 const eventDupLimit = createRateLimiter(1, 60000);
 // P-2: per-sender limits for chat and DM pushes, and one push per chat/DM message.
@@ -426,24 +430,18 @@ const messageDupLimit = createRateLimiter(1, 10 * 60000);
 // P-1: a chat push must follow a message this sender posted in the room within this window.
 const CHAT_MESSAGE_MAX_AGE_MS = 5 * 60000;
 
-// Finds the sender's most recent message in chats/{room}/messages and returns it only if it is
-// recent. Equality filter only, so no composite index is needed.
-async function recentChatMessageFrom(room, senderUid, tok, nowMs) {
-  const rows = await fsRunQuery({
-    from: [{ collectionId: 'messages' }],
-    where: { fieldFilter: { field: { fieldPath: 'uid' }, op: 'EQUAL', value: { stringValue: String(senderUid) } } },
-    limit: 50
-  }, tok, 'chats/' + encodeURIComponent(room));
-  let best = null, bestMs = -Infinity;
-  rows.forEach(m => {
-    if (m.uid !== senderUid) return;
-    const ms = timestampMs(m.createdAt);
-    if (!Number.isFinite(ms)) return;
-    if (ms > bestMs) { bestMs = ms; best = m; }
-  });
-  if (!best) return null;
-  if (bestMs > nowMs + 60000 || nowMs - bestMs > CHAT_MESSAGE_MAX_AGE_MS) return null;
-  return best;
+// F-1 (Security review, Dec 22): look the message up directly by the id the client sends, instead of
+// scanning an unordered limit-50 query (which missed new messages once a member had >50 in a room).
+// Returns the message only if it was written by this sender and is at most maxAgeMs old.
+function messageIsRecent(msg, nowMs, maxAgeMs) {
+  const ms = timestampMs(msg && msg.createdAt);
+  return Number.isFinite(ms) && ms <= nowMs + 60000 && nowMs - ms <= maxAgeMs;
+}
+async function chatMessageById(room, messageId, senderUid, tok, nowMs) {
+  const m = await fsGet('chats/' + encodeURIComponent(room) + '/messages/' + encodeURIComponent(messageId), tok);
+  if (!m || m.uid !== senderUid) return null;
+  if (!messageIsRecent(m, nowMs, CHAT_MESSAGE_MAX_AGE_MS)) return null;
+  return m;
 }
 
 async function handlePushSend(request, env) {
@@ -484,20 +482,27 @@ async function handlePushSend(request, env) {
       const toUid = String(body.toUid || '');
       const cid = String(body.cid || '');
       if (!toUid || !cid || cid !== [senderUid, toUid].sort().join('__')) return json({ ok: false, error: 'Bad conversation' }, 400);
+      // F-2: a missing messageId is rejected before any Firestore read.
+      const dmId = typeof body.messageId === 'string' ? body.messageId.trim() : '';
+      if (!dmId) return json({ ok: false, error: 'messageId is required' }, 400);
       // confirm a message from this sender exists in the thread (prevents spoofed pushes)
       // The app writes DMs to conversations/{cid}/messages. Also accept a legacy compat-mode
       // message in top-level messages/{id} so pushes keep working for older clients.
-      let exists = false;
-      const mid = encodeURIComponent(String(body.messageId || ''));
+      let dmMsg = null;
+      const mid = encodeURIComponent(dmId);
       const cm = await fsGet('conversations/' + encodeURIComponent(cid) + '/messages/' + mid, tok);
-      exists = !!cm && cm.senderId === senderUid;
-      if (!exists) {
+      if (cm && cm.senderId === senderUid) dmMsg = cm;
+      if (!dmMsg) {
         const m = await fsGet('messages/' + mid, tok);
-        exists = !!m && m.kind === 'dm' && m.senderId === senderUid && m.cid === cid;
+        if (m && m.kind === 'dm' && m.senderId === senderUid && m.cid === cid) dmMsg = m;
       }
-      if (!exists) return json({ ok: false, error: 'Message not found' }, 404);
+      if (!dmMsg) return json({ ok: false, error: 'Message not found' }, 404);
+      // F-2: same 5-minute max age as chat, so an old DM messageId cannot be replayed later.
+      if (!messageIsRecent(dmMsg, Date.now(), CHAT_MESSAGE_MAX_AGE_MS)) {
+        return json({ ok: false, error: 'Message is not recent' }, 404);
+      }
       // P-2: one push per DM message, and a per-sender limit.
-      if (!messageDupLimit('dm:' + cid + ':' + String(body.messageId || ''))) {
+      if (!messageDupLimit('dm:' + cid + ':' + dmId)) {
         return json({ ok: true, configured: true, duplicate: true, sent: 0 }, 200);
       }
       if (!dmSendLimit(senderUid)) return json({ ok: false, error: 'Too many message notifications; try again later' }, 429);
@@ -512,8 +517,11 @@ async function handlePushSend(request, env) {
       if (!PUSH_ROOMS.includes(room)) return json({ ok: false, error: 'Unknown room' }, 400);
       // P-1: the sender must be allowed in the room, the same way firestore.rules canUseRoom decides.
       if (!canUseRoom(sender, room)) return json({ ok: false, error: 'Not a member of this room' }, 403);
-      // P-1: and must have posted a message there recently (the client calls this right after saving one).
-      const chatMsg = await recentChatMessageFrom(room, senderUid, tok, Date.now());
+      // F-1: the client sends the id of the message it just saved.
+      const chatId = typeof body.messageId === 'string' ? body.messageId.trim() : '';
+      if (!chatId) return json({ ok: false, error: 'messageId is required' }, 400);
+      // P-1: and that message must be the sender's own and recent (the client calls this right after saving one).
+      const chatMsg = await chatMessageById(room, chatId, senderUid, tok, Date.now());
       if (!chatMsg) return json({ ok: false, error: 'No recent message from this sender in this room' }, 404);
       // P-2: one push per chat message (replays and retries are ignored), plus a per-sender limit.
       if (!messageDupLimit('chat:' + room + ':' + chatMsg.id)) {
@@ -526,8 +534,10 @@ async function handlePushSend(request, env) {
         if (room === 'Whole Church' || roleOf(u) === 'admin') return true;
         return Array.isArray(u.ministries) && u.ministries.includes(room);
       }).map(u => u.id);
-      title = room + (body.prayer ? ' · Prayer request' : '');
-      text = senderName + (body.prayer ? ' posted a prayer request' : ' posted in ' + room);
+      // F-3: use the stored message's prayer flag, not the request body's.
+      const isPrayer = chatMsg.isPrayer === true;
+      title = room + (isPrayer ? ' · Prayer request' : '');
+      text = senderName + (isPrayer ? ' posted a prayer request' : ' posted in ' + room);
       link = '/chat-room.html?room=' + encodeURIComponent(room);
     } else if (kind === 'event') {
       const ev = await fsGet('events/' + encodeURIComponent(String(body.eventId || '')), tok);
@@ -855,7 +865,9 @@ async function handlePublicEvents(request, env, url) {
       if (err && (err.status === 401 || err.status === 403)) {
         return json({ ok: true, configured: false, events: [], reason: 'Server credentials not configured; public reads need firestore.rules to allow public events' }, 200);
       }
-      return json({ ok: false, error: (err && err.message) || 'failed' }, 502);
+      // F-3: generic error body; details only in the log.
+      console.error('public events failed', err && err.message);
+      return json({ ok: false, error: 'public events failed' }, 502);
     }
   }
   let sa;
@@ -866,7 +878,9 @@ async function handlePublicEvents(request, env, url) {
     const events = all.filter(isPublicEvent).map(publicSafeEvent);
     return json({ ok: true, configured: true, events }, 200, 'public, max-age=60');
   } catch (err) {
-    return json({ ok: false, error: err.message || 'failed' }, 502);
+    // F-3: generic error body; details only in the log.
+    console.error('public events failed', err && err.message);
+    return json({ ok: false, error: 'public events failed' }, 502);
   }
 }
 
