@@ -26,7 +26,7 @@ const ASSETS = [
   '/nav-back.js',
   '/ministry-bar.js',
   '/fonts/outfit.css',
-  '/fonts/outfit-latin.woff2',
+  '/fonts/outfit-latin.woff',
   '/calendar.html',
   '/events.html'
 ];

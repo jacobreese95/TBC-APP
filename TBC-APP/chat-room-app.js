@@ -264,10 +264,50 @@ function sendMessage(isPrayer) {
   });
 }
 
+/* Readable room name in the header and page title (perf/first-load chat-name fix).
+   Ministry rooms keep their names ("Whole Church"). A slug such as "whole-church" maps to its
+   ministry name; a group room uses the display name stored on its Firestore room doc
+   (chats/{room}, or musicGroups/{room}: name, displayName or title); otherwise the slug is title-cased. */
+var ROOM_MINISTRY_NAMES = ['Whole Church', 'Music Ministry', 'Sentry', 'Nursery', 'Media'];
+function roomSlug(s) { return String(s || '').trim().toLowerCase().replace(/[\s_]+/g, '-'); }
+function titleCaseSlug(s) {
+  return String(s || '').split(/[-_\s]+/).filter(Boolean).map(function (w) { return w.charAt(0).toUpperCase() + w.slice(1); }).join(' ');
+}
+function roomDisplayFallback(r) {
+  if (ROOM_MINISTRY_NAMES.indexOf(r) !== -1) return r;
+  var slug = roomSlug(r);
+  for (var i = 0; i < ROOM_MINISTRY_NAMES.length; i++) {
+    if (roomSlug(ROOM_MINISTRY_NAMES[i]) === slug) return ROOM_MINISTRY_NAMES[i];
+  }
+  return /[-_]/.test(r) || r === slug ? titleCaseSlug(r) : r;
+}
+function setRoomTitle(name) {
+  var el = document.getElementById('room-title');
+  if (el) el.textContent = name;
+  document.title = name + ' Chat - TBC Church App';
+}
+async function resolveRoomTitle() {
+  var fallback = roomDisplayFallback(room);
+  if (ROOM_MINISTRY_NAMES.indexOf(fallback) !== -1) return;
+  try {
+    var snap = await db.collection('chats').doc(room).get();
+    var d = (snap && snap.exists && snap.data()) || {};
+    var name = [d.name, d.displayName, d.title].find(function (v) { return typeof v === 'string' && v.trim(); });
+    if (name) { setRoomTitle(name.trim()); return; }
+  } catch (e) { console.warn('room name', e); }
+  // Fall back to a saved music group's name when the room id is the group id.
+  try {
+    var g = await db.collection('musicGroups').doc(room).get();
+    var gd = (g && g.exists && g.data()) || {};
+    if (typeof gd.name === 'string' && gd.name.trim()) setRoomTitle(gd.name.trim());
+  } catch (e) { /* not a group id, or no access: keep the fallback */ }
+}
+
 async function init() {
-  document.getElementById('room-title').textContent = room;
+  setRoomTitle(roomDisplayFallback(room));
   const profile = await requireApprovedUser();
   if (!profile) return;
+  resolveRoomTitle();
   currentUser = auth.currentUser;
   displayName = profile.name || profile.email || 'Member';
   myPhotoURL = profile.photoURL || '';
