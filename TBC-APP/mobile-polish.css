@@ -42,7 +42,7 @@
     min-height: 44px !important;
     padding: 6px 14px 6px 8px !important;
     gap: 8px !important;
-    border-radius: 999px !important;
+    border-radius: var(--btn-radius) !important;
     scroll-snap-align: start;
   }
   body.cal-page .option-grid.compact.filter-bar .option-tile .tile-icon {

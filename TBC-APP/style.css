@@ -20,6 +20,13 @@
   --border: rgba(122, 143, 172, 0.35);
   --radius: 14px;
   --shadow: 0 4px 14px rgba(64, 64, 64, 0.12);
+  /* ux/styles-to-tokens: fixed values that must not flip in dark mode */
+  --on-color: #ffffff; /* white text/icons on colored fills (dark --white is #232833) */
+  --chip-bg: #eef2f6; /* light chip / hover background */
+  --blue-strong-a18: rgba(79, 115, 148, 0.18);
+  --blue-strong-a35: rgba(79, 115, 148, 0.35);
+  --blue-strong-a45: rgba(79, 115, 148, 0.45);
+  --shadow-drawer: -4px 0 20px rgba(0,0,0,0.15);
   --shadow-hover: 0 6px 20px rgba(64, 64, 64, 0.18);
   --input-bg: #ffffff;
   --drawer-bg: #ffffff;
@@ -67,7 +74,7 @@ body {
 
 header {
   background: linear-gradient(135deg, var(--blue-strong) 0%, var(--sky) 55%, var(--lilac) 100%);
-  color: #ffffff;
+  color: var(--on-color);
   padding: 18px 56px 18px 56px;
   text-align: center;
   box-shadow: var(--shadow);
@@ -97,7 +104,7 @@ button,
   display: block;
   width: 100%;
   background: linear-gradient(135deg, var(--blue-strong) 0%, var(--sky) 100%);
-  color: #ffffff;
+  color: var(--on-color);
   border: none;
   padding: 16px 20px;
   margin: 10px 0;
@@ -206,7 +213,7 @@ textarea:focus {
   width: 280px;
   height: 100vh;
   background: var(--drawer-bg);
-  box-shadow: -4px 0 20px rgba(0,0,0,0.15);
+  box-shadow: var(--shadow-drawer);
   z-index: 2001;
   transition: right 0.35s cubic-bezier(0.4, 0, 0.2, 1);
   padding: 70px 0 20px;
@@ -265,7 +272,7 @@ textarea:focus {
 .theme-toggle button.active {
   border-color: var(--accent);
   background: linear-gradient(135deg, var(--blue-strong) 0%, var(--sky) 100%);
-  color: #fff;
+  color: var(--on-color);
 }
 
 [data-theme="dark"] .day-cell,
@@ -324,7 +331,7 @@ textarea:focus {
 .home-tile:hover {
   transform: translateY(-2px);
   box-shadow: var(--shadow-hover);
-  border-color: rgba(79, 115, 148, 0.45);
+  border-color: var(--blue-strong-a45);
 }
 .option-tile:active,
 .home-tile:active { transform: scale(0.97); }
@@ -337,7 +344,7 @@ textarea:focus {
   align-items: center;
   justify-content: center;
   font-size: 1.55rem;
-  background: linear-gradient(135deg, rgba(79, 115, 148, 0.18) 0%, rgba(123, 175, 221, 0.22) 100%);
+  background: linear-gradient(135deg, var(--blue-strong-a18) 0%, rgba(123, 175, 221, 0.22) 100%);
   color: var(--accent);
   line-height: 1;
 }
@@ -352,11 +359,11 @@ textarea:focus {
 }
 .option-tile.active {
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(79, 115, 148, 0.35), var(--shadow);
+  box-shadow: 0 0 0 2px var(--blue-strong-a35), var(--shadow);
 }
 .option-tile.active .tile-icon {
   background: linear-gradient(135deg, var(--blue-strong) 0%, var(--sky) 100%);
-  color: #fff;
+  color: var(--on-color);
 }
 .option-grid.compact { gap: 8px; padding-bottom: 12px; }
 .option-grid.compact .option-tile {
@@ -420,7 +427,7 @@ button.home-tile:hover,
   background: var(--surface) !important;
   color: var(--text) !important;
   box-shadow: var(--shadow-hover) !important;
-  border-color: rgba(79, 115, 148, 0.45) !important;
+  border-color: var(--blue-strong-a45) !important;
 }
 .option-grid.compact button.option-tile,
 .option-grid.compact .option-tile {
@@ -430,7 +437,7 @@ button.home-tile:hover,
 button.option-tile.active,
 .option-tile.active {
   border-color: var(--accent) !important;
-  box-shadow: 0 0 0 2px rgba(79, 115, 148, 0.35), var(--shadow) !important;
+  box-shadow: 0 0 0 2px var(--blue-strong-a35), var(--shadow) !important;
 }
 
 /* Notification bell (left of hamburger) */
@@ -475,9 +482,9 @@ button.option-tile.active,
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
-  border-radius: 999px;
+  border-radius: var(--btn-radius);
   background: #c62828;
-  color: #fff;
+  color: var(--on-color);
   font-size: 0.65rem;
   font-weight: 800;
   display: flex;
@@ -573,13 +580,13 @@ button.option-tile.active,
 /* Song suggestion chips on calendar (override global white button text) */
 .song-chips button {
   border: 1px solid var(--slate, #7a8fac) !important;
-  background: #eef2f6 !important;
+  background: var(--chip-bg) !important;
   background-image: none !important;
   color: #404040 !important;
   width: auto !important;
   margin: 0 !important;
   box-shadow: none !important;
-  border-radius: 999px !important;
+  border-radius: var(--btn-radius) !important;
   padding: 6px 12px !important;
   font-size: 0.85rem !important;
   font-weight: 600 !important;
@@ -731,7 +738,7 @@ button.back-link {
   background-image: none;
   border: 0;
   box-shadow: none;
-  color: #45627c;
+  color: var(--accent);
   font-size: 0.98rem;
   font-weight: 700;
   text-decoration: none;
@@ -739,7 +746,7 @@ button.back-link {
 }
 a.back-link:hover, button.back-link:hover { text-decoration: underline; background: none; filter: none; }
 [data-theme="dark"] a.back-link,
-[data-theme="dark"] button.back-link { color: #9fb8d1; }
+[data-theme="dark"] button.back-link { color: var(--btn-secondary-fg); }
 
 /* ===== Signed-out home: one sign-in prompt, public tiles only ===== */
 .signed-out-prompt {

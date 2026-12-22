@@ -44,7 +44,7 @@ button.list-state-retry {
   min-height: 44px;
   margin: 0;
   padding: 8px 20px;
-  border-radius: 999px;
+  border-radius: var(--btn-radius);
   font-weight: 700;
   cursor: pointer;
 }

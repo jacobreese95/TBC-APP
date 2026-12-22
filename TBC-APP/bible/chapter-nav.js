@@ -16,8 +16,8 @@
   var style = document.createElement('style');
   style.textContent =
     '.chapter-bottom-nav{display:flex;gap:12px;margin:28px 0 16px;width:100%;}' +
-    '.chapter-nav-btn{flex:1;padding:14px 12px;border:none;border-radius:999px;min-height:44px;' +
-    'font-size:1rem;font-weight:600;cursor:pointer;color:#fff;' +
+    '.chapter-nav-btn{flex:1;padding:14px 12px;border:none;border-radius:var(--btn-radius);min-height:44px;' +
+    'font-size:1rem;font-weight:600;cursor:pointer;color:var(--on-color);' +
     'background:var(--btn-primary-bg, #4f7394);' +
     'box-shadow:0 4px 14px rgba(64,64,64,0.12);}' +
     '.chapter-nav-btn:disabled{opacity:0.4;cursor:not-allowed;filter:grayscale(0.3);}' +
