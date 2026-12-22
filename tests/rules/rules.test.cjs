@@ -150,7 +150,7 @@ async function main() {
   console.log('\n== Own profile edits');
   await t('member can edit own safe fields', () => allow(updateDoc(doc(music, 'users/music'), { name: 'New Name', phone: '555', theme: 'dark' })));
   await t('member can update own chatReads/dmReads maps', () => allow(updateDoc(doc(music, 'users/music'), { 'chatReads.Whole Church': new Date(), 'dmReads.x': new Date() })));
-  await t('member can save own websiteHome copy', () => allow(setDoc(doc(music, 'users/music'), { websiteHome: { a: 1 } }, { merge: true })));
+  await t('member cannot save own websiteHome copy (retired, F-SC2)', () => deny(setDoc(doc(music, 'users/music'), { websiteHome: { a: 1 } }, { merge: true })));
   await t('pending can edit own name', () => allow(updateDoc(doc(dbOf('sneaky'), 'users/sneaky'), { name: 'S' })));
   await t('member cannot write unknown field on own doc', () => deny(updateDoc(doc(music, 'users/music'), { somethingElse: 1 })));
   await t('member cannot write oversized name', () => deny(updateDoc(doc(music, 'users/music'), { name: 'x'.repeat(200) })));
@@ -169,6 +169,8 @@ async function main() {
   await t('admin can write settings/homeLayout', () => allow(setDoc(doc(admin, 'settings/homeLayout'), { tileOrder: ['x'] })));
   await t('member cannot write website/home', () => deny(setDoc(doc(music, 'website/home'), { feature1Title: 'hack' })));
   await t('admin can write website/home', () => allow(setDoc(doc(admin, 'website/home'), { feature1Title: 'Welcome' })));
+  await t('admin cannot delete website/home (F-SC2)', () => deny(deleteDoc(doc(admin, 'website/home'))));
+  await t('anon cannot list website (F-SC2)', () => deny(getDocs(collection(anon, 'website'))));
 
   console.log('\n== Ministry chats');
   await t('nursery member reads Nursery room', () => allow(getDocs(collection(nursery, 'chats/Nursery/messages'))));
