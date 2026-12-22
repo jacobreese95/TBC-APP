@@ -37,7 +37,7 @@ Compat model (works today):
 
 Other fields: `users/{uid}.reminderPrefs = {enabled, allPublic, ministries[], eventIds[], offsets[]}`; `events/{id}`: `recurrence`, `exceptions`, `recurEnd`, `public`; `scheduleRequests`: `seriesId`, `occurrenceDate`; `pushReminderLog/{eventId_occurrenceDate_offset_uid}` created by the Worker for idempotency.
 
-Public flag: `public: true` by default for Whole Church events, false for ministry events; leaders/admins can toggle it on create/edit. Events without the field count as public only if `ministry == 'Whole Church'`.
+Public flag: `public: true` by default for Whole Church events, false for ministry events; leaders/admins can toggle it on create/edit. Events without the field count as public only if `ministry == 'Whole Church'`. **Superseded Dec 22, 2026: see "Public calendar: explicit flag only" below.**
 
 ## Rules proposal for the Security Bot (branch security/firestore-rules)
 
@@ -127,7 +127,7 @@ Only the main TBC site links into the app; Academy and Gen One do not. App-side 
 2. Project settings -> Service accounts -> generate new private key; `cd TBC-APP && npx wrangler secret put FCM_SERVICE_ACCOUNT`. Optionally `wrangler secret put REMINDER_TRIGGER_SECRET`. Set `PUSH_COMPAT_MODE="true"` until rules deploy.
 3. Cron: already in `wrangler.jsonc`; confirm under the Worker's Triggers after deploy.
 4. Security Bot deploys rules based on the snippet.
-5. Backfill `public:true` on existing Whole Church events if they should be public.
+5. Backfill `public:true` on existing Whole Church events **that should be public**. Decided Dec 22, 2026: older Whole Church events without the flag stay private unless an admin/leader ticks "Show on the public events page".
 6. `gh auth login` to push the branch (never to main without approval), then merge.
 
 ## Decisions to review
@@ -154,3 +154,16 @@ Passwords only in `/workspace/tbc-orchestrator/secrets/loadtest-feat-accounts.tx
 | loadtest-feat-pending@example.com | member, NOT approved | - |
 
 Leftover LOADTEST-feat data in tbc-app-60125: 3259 top-level `messages` docs (all stress DM traffic, including 1 spoof check), 24 events, and 1037 scheduleRequests tied to those events (many are duplicates from the earlier nesting bug, since fixed). Accounts kept.
+
+## Public calendar: explicit flag only (branch fix/public-events-explicit-flag, Dec 22, 2026)
+
+Jacob's decision (Dec 22): older Whole Church events with no public flag must NOT show publicly. Only events explicitly flagged `public: true` (strict boolean) are public.
+
+- `GET /api/public-events` (worker.js): already filtered with `isPublicEvent(ev) => ev.public === true`; unchanged. There is no Firestore fallback in the Worker. Each returned event now carries `public: true` so the page can check it. `recurrence` is reduced to the rule fields (`freq`, `interval`, `byWeekday`, `monthlyMode`, `nth`, `weekday`, `until`, `count`), and `exceptions` keep only `cancelled`, `date`, `time`, `title`, `description` (strings). A legacy per-occurrence `exceptions[date].public` is dropped. No assignee names, uids, notes or creator ids are returned.
+- `events.html`: previously kept any event whose `public` was not `false` (`ev.public !== false`). Since the Worker did not return `public`, that passed everything the Worker sent, so it relied on the Worker filter. It now requires `ev.public === true`, and exceptions are cleaned the same way before expansion. The page reads only `/api/public-events` (no direct Firestore reads).
+- Reminder cron (worker.js): `allPublic` already used `isPublicEvent`, but recurring occurrences were expanded first, and a legacy `exceptions[date].public` could override the series flag. Occurrences now keep the series doc's `public` value. Ministry and per-event reminder choices are unchanged.
+- Service worker `sw.js`: it cached every same-origin GET, including `/api/public-events`, and served the cached copy when offline. `/api/*` is no longer cached, and the cache name went from `tbc-app-v5` to `tbc-app-v6` so old cached API responses are dropped.
+- `calendar-recurrence-ui.js` (member calendar edit form): `isPublic(ev)` treated a Whole Church event without the flag as public. Editing and saving such an older event therefore wrote `public: true` and made it public. It now returns `ev.public === true` only, which also drives the "Public" badge in the day modal (read from the series doc). Editing a single occurrence used to be able to write `exceptions[date].public`; it no longer does, and the public checkbox is disabled for single-occurrence edits. There is no per-occurrence public override.
+- Unchanged: new events still default the checkbox to checked for Whole Church (and no ministry) and unchecked for other ministries. The saved value is always an explicit boolean, so this is a form default, not an inference at read time.
+- `firestore.rules` already allows anonymous reads only when `'public' in d && d.public == true`. No rules change is needed.
+- Tests: `node --test tests/public-events/public-events.test.mjs` runs the real Worker with a mocked fetch (no live Firebase).
