@@ -75,6 +75,24 @@
     return (h % 12 === 0 ? 12 : h % 12) + ':' + (p[1] || '00') + ' ' + (h >= 12 ? 'PM' : 'AM');
   }
 
+  var SITE_URL = 'https://tbc-website.jacobreese95.workers.dev/';
+  // Regular service times, copied from the About page and the site footer (Wednesday 7:00 PM, Jacob Dec 21).
+  var SERVICE_TIMES = ['Sunday School — 9:45 AM', 'Sunday Morning Service — 11:00 AM', 'Sunday Evening — 5:00 PM', 'Wednesday Evening — 7:00 PM'];
+  var FETCH_TIMEOUT_MS = 15000;
+
+  function showNoPublicEvents(list) {
+    var opts = {
+      lines: ['Our regular service times:'].concat(SERVICE_TIMES),
+      actions: [
+        { label: 'Visit the church website', href: SITE_URL },
+        { label: 'Sign in', href: 'login.html' }
+      ]
+    };
+    var msg = 'No public events are listed for the next 90 days, but you are always welcome to worship with us!';
+    if (window.TBCListState) TBCListState.empty(list, msg, opts);
+    else { var p = document.createElement('p'); p.className = 'pub-empty'; p.textContent = msg; list.appendChild(p); }
+  }
+
   function renderFilters() {
     var box = document.getElementById('pub-filters');
     box.textContent = '';
@@ -98,8 +116,19 @@
     list.textContent = '';
     var shown = instances.filter(function (e) { return selected.has(e.ministry || 'Whole Church'); });
     if (!shown.length) {
-      if (window.TBCListState) TBCListState.empty(list, 'No upcoming public events.');
-      else { var p = document.createElement('p'); p.className = 'pub-empty'; p.textContent = 'No upcoming public events.'; list.appendChild(p); }
+      if (!instances.length) { showNoPublicEvents(list); return; }
+      // Events exist, but the ministry filters hide all of them.
+      var fmsg = 'No public events match the ministries you picked.';
+      var fopts = { actions: [{ label: 'Show all ministries', href: '#pub-filters' }] };
+      if (window.TBCListState) {
+        TBCListState.empty(list, fmsg, fopts);
+        var all = list.querySelector('.list-state-action');
+        if (all) all.addEventListener('click', function (e) {
+          e.preventDefault();
+          MINISTRIES.forEach(function (x) { selected.add(x); });
+          renderFilters(); renderList();
+        });
+      } else { var fp = document.createElement('p'); fp.className = 'pub-empty'; fp.textContent = fmsg; list.appendChild(fp); }
       return;
     }
     var day = '';
@@ -127,7 +156,14 @@
     // public-safe fields (no names, uids, assignments or notes). Direct Firestore reads of
     // public event docs would expose assignee names, and the legacy ministry=='Whole Church'
     // query is refused for signed-out users by the new rules.
-    var res = await fetch('/api/public-events', { cache: 'no-cache' });
+    var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, FETCH_TIMEOUT_MS) : null;
+    var res;
+    try {
+      res = await fetch('/api/public-events', { cache: 'no-cache', signal: ctrl ? ctrl.signal : undefined });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
     if (!res.ok) throw new Error('public events ' + res.status);
     var j = await res.json().catch(function () { return {}; });
     return { source: 'worker', configured: j.configured !== false, events: Array.isArray(j.events) ? j.events : [] };
@@ -144,15 +180,12 @@
     });
     instances = window.TBCRecurrence.expandAll(raw, key(today), key(end));
     renderFilters(); renderList();
-    if (!instances.length && r.source === 'worker' && r.configured === false) {
-      var list = document.getElementById('pub-list');
-      if (window.TBCListState) TBCListState.empty(list, 'The public events list is not available yet.');
-      else { var p = document.createElement('p'); p.className = 'pub-empty'; p.textContent = 'The public events list is not available yet.'; list.appendChild(p); }
-    }
+    if (!instances.length) showNoPublicEvents(document.getElementById('pub-list'));
   }).catch(function (err) {
     console.error(err);
     var list = document.getElementById('pub-list');
-    if (window.TBCListState) TBCListState.error(list, 'Could not load events right now. Check your connection and try again.', loadPublicEvents);
+    var eopts = { actions: [{ label: 'Visit the church website', href: SITE_URL }] };
+    if (window.TBCListState) TBCListState.error(list, 'Could not load events right now. Check your connection and try again.', loadPublicEvents, eopts);
     else { list.textContent = ''; var p = document.createElement('p'); p.className = 'pub-empty'; p.textContent = 'Could not load events right now.'; list.appendChild(p); }
   });
   }

@@ -2,6 +2,7 @@
    Usage:
      TBCListState.loading(el, 'Loading events…');
      TBCListState.empty(el, 'No events yet.');
+     TBCListState.empty(el, 'No events yet.', { lines: [...], actions: [{ label, href }] });
      TBCListState.error(el, 'Could not load events right now.', function () { loadEvents(); });
    el may be an element or an element id. Messages are set as text, never as HTML.
    Errors are logged to the console by the caller; users only see the friendly message
@@ -57,15 +58,49 @@
     put(el, b);
   }
 
-  function empty(target, message) {
+  // Optional extras (ux/signed-out-empty-states): opts.lines adds short detail lines
+  // (e.g. service times) and opts.actions adds link buttons [{ label, href, external }].
+  // Text is set with textContent; hrefs are limited to http(s) and relative URLs.
+  function extras(b, opts) {
+    if (!opts) return;
+    if (Array.isArray(opts.lines) && opts.lines.length) {
+      var ul = document.createElement('ul');
+      ul.className = 'list-state-lines';
+      opts.lines.forEach(function (line) {
+        var li = document.createElement('li');
+        li.textContent = line;
+        ul.appendChild(li);
+      });
+      b.appendChild(ul);
+    }
+    if (Array.isArray(opts.actions) && opts.actions.length) {
+      var row = document.createElement('div');
+      row.className = 'list-state-actions';
+      opts.actions.forEach(function (a, i) {
+        if (!a || !a.href || !a.label) return;
+        var href = String(a.href).trim();
+        if (/^[a-z][a-z0-9+.\-]*:/i.test(href) && !/^https?:/i.test(href)) return;
+        var link = document.createElement('a');
+        link.className = 'list-state-action' + (i === 0 ? ' primary' : '');
+        link.href = href;
+        link.textContent = a.label;
+        if (a.external || /^https?:/i.test(href)) { link.target = '_blank'; link.rel = 'noopener'; }
+        row.appendChild(link);
+      });
+      if (row.childNodes.length) b.appendChild(row);
+    }
+  }
+
+  function empty(target, message, opts) {
     var el = resolve(target);
     if (!el) return;
     var b = box('empty');
     b.appendChild(text('list-state-text', message || 'Nothing here yet.'));
+    extras(b, opts);
     put(el, b);
   }
 
-  function error(target, message, retry) {
+  function error(target, message, retry, opts) {
     var el = resolve(target);
     if (!el) return;
     var b = box('error');
@@ -81,6 +116,7 @@
       });
       b.appendChild(btn);
     }
+    extras(b, opts);
     put(el, b);
   }
 
