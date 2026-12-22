@@ -134,18 +134,59 @@ service cloud.firestore {
 
     // ---------------- events ----------------
     function isPublicEvent(d) {
-      // Explicit flag wins; legacy events without the flag follow the events.html default
-      // (Whole Church events are public).
+      // Decision (Jacob, Dec 22, 2026): only an explicit public == true is public.
       // Safe option: only an explicit public == true is readable without login.
       // Legacy events without the flag stay private until an admin marks them public.
       return 'public' in d && d.public == true;
+    }
+    // L3 (Security review, Dec 22): every field the app writes on events/{id}.
+    function eventFields() {
+      return ['date', 'title', 'description', 'ministry', 'time',
+              'createdByUid', 'createdByName', 'createdAt', 'updatedAt', 'updatedByUid',
+              'assignedToUid', 'assignedToName', 'assignedPeople', 'assignedUids', 'assignmentStatus',
+              'songLeadUid', 'songLeadName', 'song', 'groupName', 'musicGroupId',
+              'nurseryRoles', 'mediaRoles', 'sentryRoles',
+              'public', 'recurrence', 'exceptions', 'recurEnd'];
+    }
+    // recurrence as written by calendar-recurrence.js normalizeRule()/readRule().
+    function validRecurrence(d) {
+      return !('recurrence' in d) || d.recurrence == null || (
+        d.recurrence is map &&
+        d.recurrence.keys().hasOnly(['freq', 'interval', 'byWeekday', 'monthlyMode', 'nth', 'weekday', 'until', 'count']) &&
+        (!('freq' in d.recurrence) || d.recurrence.freq in ['daily', 'weekly', 'monthly']) &&
+        (!('interval' in d.recurrence) || (d.recurrence.interval is int && d.recurrence.interval >= 1 && d.recurrence.interval <= 52)) &&
+        (!('byWeekday' in d.recurrence) || (d.recurrence.byWeekday is list && d.recurrence.byWeekday.size() <= 7)) &&
+        (!('monthlyMode' in d.recurrence) || d.recurrence.monthlyMode in ['date', 'nthWeekday']) &&
+        (!('nth' in d.recurrence) || (d.recurrence.nth is int && d.recurrence.nth >= -1 && d.recurrence.nth <= 5)) &&
+        (!('weekday' in d.recurrence) || (d.recurrence.weekday is int && d.recurrence.weekday >= 0 && d.recurrence.weekday <= 6)) &&
+        (!('until' in d.recurrence) || d.recurrence.until == null || isStr(d.recurrence.until, 10)) &&
+        (!('count' in d.recurrence) || d.recurrence.count == null || (d.recurrence.count is int && d.recurrence.count >= 1 && d.recurrence.count <= 5000))
+      );
+    }
+    // exceptions is keyed by date; rules cannot iterate map values, so only the map type
+    // and a size bound are checked. The Worker and events.html whitelist what they output.
+    function validExceptions(d) {
+      return !('exceptions' in d) || d.exceptions == null || (d.exceptions is map && d.exceptions.size() <= 1000);
     }
     function validEvent(d) {
       return isStr(d.get('title', ''), 200) && optStr(d, 'description', 5000) &&
              optStr(d, 'date', 10) && optStr(d, 'time', 20) && optStr(d, 'ministry', 60) &&
              optBool(d, 'public') && optList(d, 'assignedPeople', 50) &&
              // assignedUids (fix/rules-compat) must be a list when present.
-             optList(d, 'assignedUids', 50);
+             optList(d, 'assignedUids', 50) &&
+             optStr(d, 'recurEnd', 10) &&
+             validRecurrence(d) && validExceptions(d);
+    }
+    // Unknown keys: a create may only use known fields; an update may not ADD unknown
+    // fields, but an existing doc that already has an unknown field can still be edited.
+    // I4 (Security review, Dec 22): an update also may not CHANGE an existing unknown
+    // field (removing one is still allowed), so legacy unknown keys can't be overwritten.
+    function eventCreateKeysOk(d) {
+      return d.keys().hasOnly(eventFields());
+    }
+    function eventUpdateKeysOk() {
+      let diff = request.resource.data.diff(resource.data);
+      return diff.addedKeys().union(diff.changedKeys()).hasOnly(eventFields());
     }
     // Decision (b), strict default: event status (assignmentStatus) is edited ONLY by
     // admins and leaders of the event's ministry (canManageEvent below). No assignee,
@@ -169,10 +210,12 @@ service cloud.firestore {
       allow get, list: if isApproved() || isPublicEvent(resource.data);
       allow create: if canManageEvent(request.resource.data) &&
                        request.resource.data.get('createdByUid', '') == uid() &&
-                       validEvent(request.resource.data);
+                       validEvent(request.resource.data) &&
+                       eventCreateKeysOk(request.resource.data);
       allow update: if (canManageEvent(resource.data) &&
                         (isAdmin() || canManageEvent(request.resource.data)) &&
-                        validEvent(request.resource.data)) ||
+                        validEvent(request.resource.data) &&
+                        eventUpdateKeysOk()) ||
                        songLeadSongEdit();
       allow delete: if canManageEvent(resource.data);
     }
