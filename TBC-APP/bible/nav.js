@@ -8,16 +8,7 @@
   }
   window.toggleMenu = toggleMenu;
 
-  if (!document.getElementById('home-logo-style')) {
-    var logoStyle = document.createElement('style');
-    logoStyle.id = 'home-logo-style';
-    logoStyle.textContent =
-      '.home-logo-btn{position:fixed;top:10px;left:12px;z-index:3000;display:block;' +
-      'width:44px;height:44px;border-radius:50%;overflow:hidden;box-shadow:0 4px 14px rgba(64,64,64,0.18);' +
-      'background:#fff;padding:2px;text-decoration:none;}' +
-      '.home-logo-btn img{width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;}';
-    (document.head || document.documentElement).appendChild(logoStyle);
-  }
+  // Logo button styles come from home-logo.css (imported by bible/style.css).
 
   var html =
     '<button class="hamburger" onclick="toggleMenu()" aria-label="Open menu">' +
@@ -40,14 +31,20 @@
     '<img src="../../../../tbc-logo-clear-mark.png" alt="TBC Home" width="176" height="176">' +
     '</a>';
 
+  function logoHtml() {
+    return '<a id="home-logo-btn" class="home-logo-btn" href="../../../../index.html" title="Home" aria-label="Go to home">' +
+      '<img src="../../../../tbc-logo-clear-mark.png" alt="TBC Home" width="176" height="176"></a>';
+  }
+
   function injectNavChrome() {
     if (!document.getElementById('navDrawer')) {
-      document.body.insertAdjacentHTML('afterbegin', html);
-    } else if (!document.getElementById('home-logo-btn')) {
-      var logo =
-        '<a id="home-logo-btn" class="home-logo-btn" href="../../../../index.html" title="Home" aria-label="Go to home">' +
-        '<img src="../../../../tbc-logo-clear-mark.png" alt="TBC Home" width="176" height="176"></a>';
-      document.body.insertAdjacentHTML('afterbegin', logo);
+      // Add the menu; add the logo only if the page does not already have one.
+      var hasLogo = !!document.querySelector('.home-logo-btn');
+      var navOnly = html.replace(logoHtml(), '');
+      document.body.insertAdjacentHTML('afterbegin', hasLogo ? navOnly : html);
+    }
+    if (!document.querySelector('.home-logo-btn')) {
+      document.body.insertAdjacentHTML('afterbegin', logoHtml());
     }
   }
 
