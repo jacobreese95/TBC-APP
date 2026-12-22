@@ -627,6 +627,148 @@ a[data-admin-only="1"]:not(.is-admin-visible) {
   display: none !important;
 }
 
+/* ===== Button tokens (ux/buttons-tokens) =====
+   Shared primary / secondary / danger buttons, pill shaped like the website's .btn.
+   Primary uses a deeper teal so white labels reach 4.5:1 (white on #4cb8b9 is 2.4:1).
+   Every button keeps a 44px minimum touch target. Tiles, icon buttons, chips and
+   segmented controls keep their own look. */
+:root,
+[data-theme="light"] {
+  --btn-primary-bg: #267071;
+  --btn-primary-bg-hover: #1f5d5e;
+  --btn-primary-fg: #ffffff;
+  --btn-secondary-bg: var(--surface);
+  --btn-secondary-fg: #1f5d5e;
+  --btn-secondary-border: #267071;
+  --btn-danger-bg: #b3261e;
+  --btn-danger-bg-hover: #8f1e18;
+  --btn-danger-fg: #ffffff;
+  --btn-radius: 999px;
+  --btn-min-height: 44px;
+  --header-bg: linear-gradient(135deg, var(--teal) 0%, var(--sky) 55%, var(--lilac) 100%);
+}
+[data-theme="dark"] {
+  --btn-primary-bg: #267071;
+  --btn-primary-bg-hover: #1f5d5e;
+  --btn-primary-fg: #ffffff;
+  --btn-secondary-bg: var(--surface);
+  --btn-secondary-fg: #8fd6d7;
+  --btn-secondary-border: #5fb9ba;
+  --btn-danger-bg: #c0392b;
+  --btn-danger-bg-hover: #a93226;
+  --btn-danger-fg: #ffffff;
+}
+
+header { background: var(--header-bg); }
+
+button,
+.menu-btn,
+.chapter-btn,
+.book-btn,
+.back-btn,
+.big-btn,
+.notes-btn,
+.give-btn,
+.maps-btn,
+.soulwinning-btn,
+a.menu-btn {
+  background: var(--btn-primary-bg);
+  background-image: none;
+  color: var(--btn-primary-fg);
+  border: 2px solid transparent;
+  border-radius: var(--btn-radius);
+  min-height: var(--btn-min-height);
+}
+button:hover,
+.menu-btn:hover,
+.back-btn:hover,
+.big-btn:hover,
+.chapter-btn:hover,
+.book-btn:hover,
+.give-btn:hover,
+.maps-btn:hover {
+  background: var(--btn-primary-bg-hover);
+  filter: none;
+}
+button:focus-visible,
+.menu-btn:focus-visible,
+a.back-link:focus-visible {
+  outline: 3px solid var(--sky);
+  outline-offset: 2px;
+}
+
+/* Secondary */
+button.btn-secondary,
+.btn-secondary,
+.menu-btn.btn-secondary,
+button.btn-secondary.menu-btn {
+  background: var(--btn-secondary-bg) !important;
+  background-image: none !important;
+  color: var(--btn-secondary-fg) !important;
+  border: 2px solid var(--btn-secondary-border) !important;
+  box-shadow: none !important;
+}
+
+/* Danger */
+button.btn-danger,
+.btn-danger,
+.menu-btn.btn-danger {
+  background: var(--btn-danger-bg) !important;
+  background-image: none !important;
+  color: var(--btn-danger-fg) !important;
+  border-color: transparent !important;
+}
+button.btn-danger:hover,
+.btn-danger:hover { background: var(--btn-danger-bg-hover) !important; }
+
+/* Segmented / toggle controls keep their rounded-rectangle shape */
+.theme-toggle button,
+.tab-btn,
+.cal-nav-btn,
+.song-chips button {
+  border-radius: 12px;
+}
+.theme-toggle button.active,
+.tab-btn.active {
+  background: var(--btn-primary-bg);
+  background-image: none;
+  color: var(--btn-primary-fg);
+}
+
+/* Icon buttons and tiles are not pill buttons */
+.hamburger,
+.notif-bell,
+.home-logo-btn { border-radius: 50%; }
+button.home-tile,
+.home-tile,
+button.option-tile,
+.option-tile { border-radius: 16px; }
+.hamburger, .notif-bell, .home-logo-btn { border-radius: 50%; }
+
+/* Small back link (replaces the large gradient Back buttons) */
+a.back-link,
+button.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  min-height: 44px;
+  margin: 4px 0 8px;
+  padding: 8px 4px;
+  background: none;
+  background-image: none;
+  border: 0;
+  box-shadow: none;
+  color: #1f5d5e;
+  font-size: 0.98rem;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+a.back-link:hover, button.back-link:hover { text-decoration: underline; background: none; filter: none; }
+[data-theme="dark"] a.back-link,
+[data-theme="dark"] button.back-link { color: #8fd6d7; }
+
 /* ===== Signed-out home: one sign-in prompt, public tiles only ===== */
 .signed-out-prompt {
   max-width: 420px;

@@ -20,7 +20,7 @@
     .notes-btn {
       width: 100%;
       margin: 8px 0 0;
-      background: linear-gradient(135deg, #8845a5 0%, #ac8ce6 100%) !important;
+      background: var(--btn-primary-bg, #267071) !important;
     }
     .search-hint {
       font-size: 0.82rem;
@@ -58,7 +58,7 @@
   <header><h1>King James Bible</h1></header>
 
   <div class="container">
-    <button class="back-btn" onclick="window.location.href='../index.html'">← Back to Home</button>
+    <a class="back-link" href="../index.html">← Back to Home</a>
 
     <input type="text" id="refSearch" class="search-bar" placeholder="Go to a verse (e.g. John 3:16)" autocomplete="off">
     <p class="search-hint">Type a reference and press Go — or browse by testament below</p>

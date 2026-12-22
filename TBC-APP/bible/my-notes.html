@@ -16,8 +16,6 @@
     .save-msg { color: var(--teal); font-size: 0.85rem; margin-top: 6px; display: none; }
     .note-actions { display: flex; gap: 8px; margin-top: 8px; }
     .note-actions button { flex: 1; margin: 0; height: 40px; font-size: 0.9rem; }
-    .btn-danger { background: #c62828 !important; }
-    .btn-secondary { background: var(--input-bg) !important; color: var(--text) !important; border: 2px solid var(--border) !important; box-shadow: none !important; }
   </style>
 </head>
 <body>
@@ -31,7 +29,7 @@
   </div>
   <header><h1>My Notes</h1></header>
   <div class="container">
-    <button class="back-btn" onclick="window.location.href='index.html'">← Back to Bible</button>
+    <a class="back-link" href="index.html">← Back to Bible</a>
     <p style="margin-bottom: 16px; color: var(--muted); font-size: 0.95rem;">Notes are saved on this device. Tap a reference to open that verse.</p>
     <div id="notes-list"><p class="empty-msg">Loading notes…</p></div>
   </div>

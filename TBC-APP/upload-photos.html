@@ -13,7 +13,7 @@
 <style>
 .tabs{display:flex;gap:6px;margin:12px 0 18px}
 .tab-btn{flex:1;padding:12px 8px;border:none;border-radius:12px;font-weight:600;font-size:.95rem;cursor:pointer;background:#e8eef2;color:#404040;box-shadow:none;margin:0}
-.tab-btn.active{background:linear-gradient(135deg,#4cb8b9 0%,#7bafdd 100%);color:#fff}
+.tab-btn.active{background:var(--btn-primary-bg,#267071);color:#fff}
 .panel{display:none}.panel.active{display:block}
 .upload-card{background:#fff;border:1px solid rgba(122,143,172,.35);border-radius:14px;padding:16px;margin:12px 0;box-shadow:0 2px 8px rgba(64,64,64,.06)}
 .drop-zone{border:2px dashed #7a8fac;border-radius:14px;padding:28px 16px;text-align:center;background:#f7fafb;cursor:default}
@@ -45,15 +45,13 @@ select{width:100%;height:48px;padding:12px 14px;margin:0 0 10px;border:2px solid
 #lightbox .lb-nav{display:flex;gap:10px;margin-top:12px;width:100%;max-width:360px}
 #lightbox .lb-nav button{flex:1;margin:0;background:#fff;color:#404040;border:none;padding:12px;border-radius:12px;font-weight:700;cursor:pointer}
 #lightbox .lb-counter{color:rgba(255,255,255,.85);font-size:.85rem;margin-top:8px}
-.btn-danger{background:linear-gradient(135deg,#c62828 0%,#e57373 100%)!important}
-.btn-secondary{background:linear-gradient(135deg,#7a8fac 0%,#7bafdd 100%)!important}
 .filter-row{margin-bottom:12px}.filter-row select{margin:0}
 </style>
 </head>
 <body>
 <header><h1>Church Photos</h1></header>
 <div class="container">
-<button class="back-btn" onclick="window.location.href='index.html'">← Back to Home</button>
+<a class="back-link" href="index.html">← Back to Home</a>
 <div class="tabs">
 <button class="tab-btn" data-tab="upload" onclick="switchTab('upload')">Upload</button>
 <button class="tab-btn active" data-tab="gallery" onclick="switchTab('gallery')">Gallery <span id="photoCount" style="opacity:.85"></span></button>

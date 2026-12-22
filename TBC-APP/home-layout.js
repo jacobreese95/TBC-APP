@@ -56,8 +56,8 @@
     s.textContent = [
       '.layout-toolbar{max-width:420px;margin:16px auto 28px;padding:0 4px;display:none;gap:8px;align-items:center;flex-wrap:wrap}',
       '.layout-toolbar.visible{display:flex}',
-      '.layout-toolbar button{flex:1;min-width:120px;margin:0;padding:10px 12px;border-radius:12px;border:2px solid #4cb8b9;background:#fff;color:#4cb8b9;font-weight:700;cursor:pointer;font-size:.85rem}',
-      '.layout-toolbar button.primary{background:linear-gradient(135deg,#4cb8b9 0%,#7bafdd 100%);color:#fff;border:none}',
+      '.layout-toolbar button{flex:1;min-width:120px;margin:0;padding:10px 12px;border-radius:999px;border:2px solid var(--btn-secondary-border,#267071);background:var(--surface,#fff);color:var(--btn-secondary-fg,#1f5d5e);font-weight:700;cursor:pointer;font-size:.85rem}',
+      '.layout-toolbar button.primary{background:var(--btn-primary-bg,#267071);color:#fff;border:none}',
       '.layout-hint{width:100%;font-size:.8rem;color:var(--muted,#7a8fac);margin:0}',
       '.home-grid.layout-edit .home-tile{position:relative;outline:2px dashed rgba(76,184,185,.55)}',
       '.tile-move-controls{display:none;position:absolute;top:6px;right:6px;z-index:5;gap:4px}',
