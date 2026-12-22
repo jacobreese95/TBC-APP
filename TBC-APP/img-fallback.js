@@ -146,6 +146,31 @@
     return UPLOAD_UNAVAILABLE_MSG;
   }
 
+  // Gallery delete. The stored file is deleted first; the Firestore record is
+  // deleted only if that succeeded or the file was already gone
+  // (storage/object-not-found). Any other file-delete failure (e.g. Storage
+  // unavailable) is rethrown so the record is kept and no false success shows.
+  function isObjectNotFound(err) {
+    return !!err && err.code === 'storage/object-not-found';
+  }
+
+  // deps: { storagePath, deleteFile(path) -> Promise, deleteRecord() -> Promise }
+  // Resolves to { fileAlreadyGone: bool }. Rejects if the file or record delete failed.
+  async function deleteGalleryPhoto(deps) {
+    var fileAlreadyGone = false;
+    if (deps.storagePath) {
+      try {
+        await deps.deleteFile(deps.storagePath);
+      } catch (err) {
+        if (!isObjectNotFound(err)) throw err;
+        fileAlreadyGone = true;
+        try { console.warn('Stored photo file already gone; removing its record', err); } catch (e) {}
+      }
+    }
+    await deps.deleteRecord();
+    return { fileAlreadyGone: fileAlreadyGone };
+  }
+
   return {
     UPLOAD_UNAVAILABLE_MSG: UPLOAD_UNAVAILABLE_MSG,
     initials: initials,
@@ -153,6 +178,8 @@
     handleImageLoad: handleImageLoad,
     install: install,
     isLocalValidationError: isLocalValidationError,
-    friendlyUploadError: friendlyUploadError
+    friendlyUploadError: friendlyUploadError,
+    isObjectNotFound: isObjectNotFound,
+    deleteGalleryPhoto: deleteGalleryPhoto
   };
 });
