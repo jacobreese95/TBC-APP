@@ -414,6 +414,14 @@ async function main() {
   await t('[L3] leader cannot create event with an unknown field', () => deny(addDoc(collection(leader, 'events'), { ...base, notes: 'x' })));
   await t('[L3] leader cannot add an unknown field on update', () => deny(updateDoc(doc(leader, 'events/series1'), { notes: 'x' })));
   await t('[L3] leader can still edit a legacy event that already has an unknown field', () => allow(updateDoc(doc(leader, 'events/legacyExtra'), { title: 'Old edited', legacyField: 'kept' })));
+  // ---- I4 (Security review, Dec 22): updates may not change an existing unknown field ----
+  await t('[I4] leader cannot change an existing unknown field on a legacy event', () => deny(updateDoc(doc(leader, 'events/legacyExtra'), { legacyField: 'changed' })));
+  await t('[I4] admin cannot change an existing unknown field on a legacy event', () => deny(updateDoc(doc(admin, 'events/legacyExtra'), { legacyField: 'changed by admin' })));
+  await t('[I4] leader cannot change an existing unknown field together with a known field', () => deny(updateDoc(doc(leader, 'events/legacyExtra'), { title: 'Old again', legacyField: 'other' })));
+  await t('[I4] leader can rewrite an existing unknown field with its unchanged value', () => allow(updateDoc(doc(leader, 'events/legacyExtra'), { legacyField: 'kept' })));
+  await t('[I4] normal app update of a legacy event (known fields only) is allowed', () => allow(updateDoc(doc(leader, 'events/legacyExtra'), { title: 'Old edited 2', time: '19:00', description: 'd', updatedByUid: 'leader' })));
+  await t('[I4] normal app update of a current event (schedule + assignment fields) is allowed', () => allow(updateDoc(doc(leader, 'events/series1'), { title: 'Weekly practice', time: '18:30', assignedUids: ['music'], assignedPeople: [{ uid: 'music', name: 'm' }], assignmentStatus: 'pending', public: true })));
+  await t('[I4] leader can remove an existing unknown field from a legacy event', () => allow(updateDoc(doc(leader, 'events/legacyExtra'), { legacyField: deleteField() })));
   await t('[L3] leader can save a single-occurrence exception (date/time/title/description)', () => allow(updateDoc(doc(leader, 'events/series1'), { 'exceptions.2027-01-10': { date: '2027-01-11', time: '18:00', title: 'Moved', description: 'x' } })));
   await t('[L3] leader can cancel a single occurrence', () => allow(updateDoc(doc(leader, 'events/series1'), { 'exceptions.2027-01-17': { cancelled: true } })));
   await t('[L3] leader can turn recurrence off (delete recurrence/recurEnd)', () => allow(updateDoc(doc(leader, 'events/series1'), { recurrence: deleteField(), recurEnd: deleteField(), public: true })));
