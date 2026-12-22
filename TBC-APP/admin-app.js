@@ -153,7 +153,7 @@ function safeUrl(url) {
             profileHTML += '<label class="section-label" style="margin-top:10px">Profile photo</label>';
             profileHTML += '<div class="admin-avatar-row">';
             if (photoURL) {
-                profileHTML += '<img class="admin-avatar" id="avatar-img-' + user.uid + '" src="' + escapeHtml(safeUrl(photoURL)) + '" alt="Photo">';
+                profileHTML += '<img class="admin-avatar" data-fallback="avatar" data-fallback-name="' + escapeHtml(user.name || '') + '" id="avatar-img-' + user.uid + '" src="' + escapeHtml(safeUrl(photoURL)) + '" alt="Photo">';
             } else {
                 profileHTML += '<div class="admin-avatar-placeholder" id="avatar-ph-' + user.uid + '">No<br>photo</div>';
                 profileHTML += '<img class="admin-avatar" id="avatar-img-' + user.uid + '" src="" alt="Photo" style="display:none">';
@@ -193,7 +193,7 @@ function safeUrl(url) {
                 ${profileHTML}
 
                 <label class="section-label" for="role-${user.uid}">Role</label>
-                <select class="role-select" id="role-${user.uid}" onchange="toggleLeaderSection('${user.uid}')">
+                <select class="role-select" id="role-${user.uid}" data-original-role="${escapeHtml(user.role || 'member')}" onchange="toggleLeaderSection('${user.uid}')">
                     <option value="member" ${user.role === 'member' ? 'selected' : ''}>Member (Regular User)</option>
                     <option value="leader" ${user.role === 'leader' ? 'selected' : ''}>Leader</option>
                     <option value="admin" ${user.role === 'admin' ? 'selected' : ''}>Admin</option>
@@ -214,6 +214,7 @@ function safeUrl(url) {
                     <option value="true" ${user.approved ? 'selected' : ''}>Approved</option>
                     <option value="false" ${!user.approved ? 'selected' : ''}>Pending Approval</option>
                 </select>
+                <p class="hint" id="approved-note-${user.uid}" style="display:none;">Promoting a member to Leader or Admin approves them automatically when saved.</p>
 
                 <button class="save-btn" onclick="saveUser('${user.uid}')">Save Changes</button>
             `;
@@ -273,11 +274,29 @@ function safeUrl(url) {
                 if (ph) ph.style.display = 'none';
                 if (status) status.textContent = 'Photo saved.';
             } catch (err) {
-                console.error(err);
-                if (status) status.textContent = 'Error: ' + (err.message || err);
-                alert('Photo upload failed: ' + (err.message || err));
+                // Friendly message for Storage/network failures; the real error goes to the console.
+                var msg = (window.TBCImgFallback ? window.TBCImgFallback.friendlyUploadError(err, 'Admin profile photo upload failed') : (console.error(err), 'Photo uploads are temporarily unavailable. Please try again later.'));
+                if (status) status.textContent = msg;
+                alert(msg);
+                if (input) input.value = '';
             }
         };
+
+        // When the role dropdown changes a member to Leader or Admin, select
+        // Approved and say so. The field is never locked, so an existing leader
+        // or admin can still be set back to Pending (suspended).
+        function syncApprovedWithRole(uid) {
+            const roleEl = document.getElementById('role-' + uid);
+            const approvedEl = document.getElementById('approved-' + uid);
+            const note = document.getElementById('approved-note-' + uid);
+            if (!roleEl || !approvedEl) return;
+            const previousRole = roleEl.getAttribute('data-original-role') || 'member';
+            const helper = window.TBCAdminUserUpdate;
+            const promoted = helper ? helper.isPromotion(previousRole, roleEl.value)
+                                    : (previousRole !== 'leader' && previousRole !== 'admin' && (roleEl.value === 'leader' || roleEl.value === 'admin'));
+            if (promoted) approvedEl.value = 'true';
+            if (note) note.style.display = promoted ? 'block' : 'none';
+        }
 
         window.toggleLeaderSection = function(uid) {
             const role = document.getElementById('role-' + uid).value;
@@ -285,6 +304,7 @@ function safeUrl(url) {
             if (section) {
                 if (role === 'leader' || role === 'admin') section.style.display = 'block';
             }
+            syncApprovedWithRole(uid);
         };
 
         window.saveUser = async function(uid) {
@@ -320,7 +340,7 @@ function safeUrl(url) {
             const musicGroupNames = linesToList(groupsEl);
 
             try {
-                const payload = {
+                const fields = {
                     role: role,
                     ministries: ministries,
                     leaderOf: leaderOf,
@@ -333,7 +353,14 @@ function safeUrl(url) {
                     songs: songs,
                     musicGroupNames: musicGroupNames
                 };
-                if (photoURLEl && photoURLEl.value) payload.photoURL = photoURLEl.value;
+                if (photoURLEl && photoURLEl.value) fields.photoURL = photoURLEl.value;
+                // Promotion to Leader/Admin => approved: true; otherwise keep the
+                // Approval Status field (see admin-user-update.js).
+                const previousRole = document.getElementById('role-' + uid).getAttribute('data-original-role') || 'member';
+                const promoted = previousRole !== 'leader' && previousRole !== 'admin' && (role === 'leader' || role === 'admin');
+                const payload = window.TBCAdminUserUpdate
+                    ? window.TBCAdminUserUpdate.buildUserUpdate(fields, previousRole)
+                    : Object.assign({}, fields, promoted ? { approved: true } : { approved: approved === true });
                 await db.collection('users').doc(uid).set(payload, { merge: true });
                 alert('User updated successfully!');
                 loadUsers();

@@ -31,7 +31,10 @@
     var p = dirByUid[uid];
     if (p && p.photoURL && /^https?:\/\//i.test(p.photoURL)) {
       var img = document.createElement('img');
-      img.className = 'dm-avatar'; img.alt = ''; img.src = p.photoURL;
+      img.className = 'dm-avatar'; img.alt = '';
+      img.setAttribute('data-fallback', 'avatar');
+      img.setAttribute('data-fallback-name', nameOf(uid));
+      img.src = p.photoURL;
       parent.appendChild(img);
     } else {
       var ph = document.createElement('div');

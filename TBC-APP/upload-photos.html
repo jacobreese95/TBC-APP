@@ -8,6 +8,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="img-fallback.css">
+<script src="img-fallback.js"></script>
 <style>
 .tabs{display:flex;gap:6px;margin:12px 0 18px}
 .tab-btn{flex:1;padding:12px 8px;border:none;border-radius:12px;font-weight:600;font-size:.95rem;cursor:pointer;background:#e8eef2;color:#404040;box-shadow:none;margin:0}
@@ -110,7 +112,7 @@ select{width:100%;height:48px;padding:12px 14px;margin:0 0 10px;border:2px solid
 </div>
 </div>
 <div id="lightbox">
-<img id="lbImage" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" alt="">
+<img id="lbImage" data-fallback="photo" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" alt="">
 <div class="lb-caption" id="lbCaption"></div>
 <div class="lb-counter" id="lbCounter"></div>
 <div class="lb-nav">
@@ -246,7 +248,9 @@ async function uploadPhotos() {
     } catch (err) {
       console.error(err);
       errors++;
-      lastErrorMsg = (err && err.code) ? (err.code + ': ' + (err.message || '')) : ((err && err.message) || 'Upload error');
+      // Friendly message instead of the raw Storage error (which stays in the console).
+      lastErrorMsg = window.TBCImgFallback ? window.TBCImgFallback.friendlyUploadError(err, 'Photo upload failed')
+        : (console.error(err), 'Photo uploads are temporarily unavailable. Please try again later.');
     }
     bar.style.width = (done / total * 100) + '%';
   }
@@ -257,7 +261,7 @@ async function uploadPhotos() {
   document.getElementById('photoEvent').selectedIndex = 0;
   wrap.style.display = 'none';
   btn.disabled = false;
-  if (errors && !done) showToast(lastErrorMsg || 'Upload failed. Enable Storage + check rules.');
+  if (errors && !done) showToast(lastErrorMsg || 'Photo uploads are temporarily unavailable. Please try again later.');
   else if (errors) showToast(done + ' uploaded, ' + errors + ' failed');
   else showToast(done + ' photo' + (done > 1 ? 's' : '') + ' uploaded with timestamp!');
   switchTab('gallery');
@@ -315,7 +319,7 @@ function renderGallery() {
   grid.innerHTML = list.map(function (p) {
     const dateStr = p.createdAt && p.createdAt.toDate ? p.createdAt.toDate().toLocaleString() : '';
     return '<div class="gallery-item" onclick="openLightbox(\'' + escapeJsSq(p.id) + '\')">' +
-      '<img src="' + escapeHtml(safeUrl(p.url)) + '" alt="" loading="lazy">' +
+      '<img data-fallback="photo" src="' + escapeHtml(safeUrl(p.url)) + '" alt="" loading="lazy">' +
       '<div class="gallery-meta"><strong>' + escapeHtml(p.caption || '(no caption)') + '</strong><br>' +
       escapeHtml(p.event || '') + ' · ' + escapeHtml(p.uploadedBy || '') +
       (dateStr ? '<br>' + dateStr : '') + '</div></div>';
@@ -368,7 +372,10 @@ async function deleteCurrentPhoto() {
     await db.collection('photos').doc(p.id).delete();
     closeLightbox();
     showToast('Photo deleted');
-  } catch (err) { showToast('Error: ' + err.message); }
+  } catch (err) {
+    showToast(window.TBCImgFallback ? window.TBCImgFallback.friendlyUploadError(err, 'Photo delete failed')
+      : (console.error(err), 'Photo uploads are temporarily unavailable. Please try again later.'));
+  }
 }
 document.getElementById('lightbox').addEventListener('click', function (e) {
   if (e.target === this) closeLightbox();
