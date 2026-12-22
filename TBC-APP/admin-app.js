@@ -214,6 +214,7 @@ function safeUrl(url) {
                     <option value="true" ${user.approved ? 'selected' : ''}>Approved</option>
                     <option value="false" ${!user.approved ? 'selected' : ''}>Pending Approval</option>
                 </select>
+                <p class="hint" id="approved-note-${user.uid}" style="display:none;">Leaders and admins are approved automatically when saved.</p>
 
                 <button class="save-btn" onclick="saveUser('${user.uid}')">Save Changes</button>
             `;
@@ -279,12 +280,29 @@ function safeUrl(url) {
             }
         };
 
+        // Keep the Approval Status field consistent with the role: choosing
+        // Leader or Admin marks the user Approved (admin-user-update.js).
+        function syncApprovedWithRole(uid) {
+            const roleEl = document.getElementById('role-' + uid);
+            const approvedEl = document.getElementById('approved-' + uid);
+            const note = document.getElementById('approved-note-' + uid);
+            if (!roleEl || !approvedEl) return;
+            const helper = window.TBCAdminUserUpdate;
+            const implied = helper ? helper.roleImpliesApproved(roleEl.value)
+                                   : (roleEl.value === 'leader' || roleEl.value === 'admin');
+            if (implied) approvedEl.value = 'true';
+            // Lock the field while the role is Leader/Admin so it can't contradict the saved value.
+            approvedEl.disabled = implied;
+            if (note) note.style.display = implied ? 'block' : 'none';
+        }
+
         window.toggleLeaderSection = function(uid) {
             const role = document.getElementById('role-' + uid).value;
             const section = document.getElementById('leader-section-' + uid);
             if (section) {
                 if (role === 'leader' || role === 'admin') section.style.display = 'block';
             }
+            syncApprovedWithRole(uid);
         };
 
         window.saveUser = async function(uid) {
@@ -320,7 +338,7 @@ function safeUrl(url) {
             const musicGroupNames = linesToList(groupsEl);
 
             try {
-                const payload = {
+                const fields = {
                     role: role,
                     ministries: ministries,
                     leaderOf: leaderOf,
@@ -333,7 +351,11 @@ function safeUrl(url) {
                     songs: songs,
                     musicGroupNames: musicGroupNames
                 };
-                if (photoURLEl && photoURLEl.value) payload.photoURL = photoURLEl.value;
+                if (photoURLEl && photoURLEl.value) fields.photoURL = photoURLEl.value;
+                // Leader/Admin role => approved: true (see admin-user-update.js).
+                const payload = window.TBCAdminUserUpdate
+                    ? window.TBCAdminUserUpdate.buildUserUpdate(fields)
+                    : Object.assign({}, fields, (role === 'leader' || role === 'admin') ? { approved: true } : {});
                 await db.collection('users').doc(uid).set(payload, { merge: true });
                 alert('User updated successfully!');
                 loadUsers();
