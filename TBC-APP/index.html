@@ -10,6 +10,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="TBC">
 <link rel="apple-touch-icon" href="app-icon-519.png">
+    <link rel="stylesheet" href="img-fallback.css">
+    <script src="img-fallback.js"></script>
 <script src="theme.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -93,7 +95,7 @@
 </span>
 </button>
 <button type="button" class="home-tile photos-tile" id="btn-upload" onclick="goToProtected('upload-photos.html?tab=gallery')" title="Church Photos" style="display:none">
-<img class="photos-tile-img" id="homePhotoImg" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" alt="" style="display:none">
+<img class="photos-tile-img" id="homePhotoImg" data-fallback="photo" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" alt="" style="display:none">
 <span class="photos-tile-empty" id="homePhotoEmpty">
 <span class="tile-icon" aria-hidden="true">📷</span>
 <span style="font-weight:700;font-size:0.9rem">Church Photos</span>

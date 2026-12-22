@@ -4,6 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Church Directory - TBC</title>
+    <link rel="stylesheet" href="img-fallback.css">
+    <script src="img-fallback.js"></script>
 <script src="theme.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -128,7 +130,7 @@ function renderList(filter){
     var age = ageFromBirthday(m.birthday);
     var ageHtml = age !== null ? '<span class="dir-age">' + age + ' yrs</span>' : '';
     var avatar = m.photoURL
-      ? '<img class="dir-avatar" src="' + escapeHtml(safeUrl(m.photoURL)) + '" alt="">'
+      ? '<img class="dir-avatar" data-fallback="avatar" data-fallback-name="' + escapeHtml(m.name || '') + '" src="' + escapeHtml(safeUrl(m.photoURL)) + '" alt="">'
       : '<div class="dir-avatar-ph">👤</div>';
     var phone = m.phone
       ? '<div class="dir-meta">📞 <a href="tel:' + escapeHtml(m.phone.replace(/[^\d+]/g,'')) + '">' + escapeHtml(m.phone) + '</a></div>'
