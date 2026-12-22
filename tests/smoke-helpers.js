@@ -128,3 +128,34 @@ function pageKey(u) {
 }
 
 module.exports = { listPages, walkHtmlFiles, watchPage, siteRoot, repoRoot, qa };
+
+// YouTube proxy fixtures shared by the sermons tests.
+const YT_FIXTURE_IDS = ["LOADTESTvid1", "LOADTESTvid2", "LOADTESTvid3"];
+function youtubeFixture(url) {
+  const u = new URL(url);
+  if (u.pathname.endsWith("/search")) {
+    if (u.searchParams.get("eventType") === "live") return { items: [] };
+    return { items: YT_FIXTURE_IDS.map((id) => ({ id: { videoId: id }, snippet: { title: "LOADTEST sermon " + id } })) };
+  }
+  const ids = (u.searchParams.get("id") || "").split(",").filter(Boolean);
+  return {
+    items: ids.map((id, i) => ({
+      id,
+      snippet: { title: "LOADTEST sermon " + id, publishedAt: "2026-12-0" + (i + 1) + "T16:00:00Z", thumbnails: {} },
+      liveStreamingDetails: { actualStartTime: "2026-12-0" + (i + 1) + "T16:00:00Z" },
+    })),
+  };
+}
+// mode: "ok" (200 fixture), "403" (upstream permission error), "timeout" (never answers)
+async function stubYoutubeProxy(page, mode) {
+  await page.route("**/api/youtube/**", async (route) => {
+    if (mode === "timeout") return; // left hanging; the page's 15s timeout fires
+    if (mode === "403") {
+      return route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: { message: "YouTube is unavailable right now" } }) });
+    }
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(youtubeFixture(route.request().url())) });
+  });
+  await page.route(/^https:\/\/(www\.youtube\.com|i\.ytimg\.com)\//, (route) => route.abort());
+}
+module.exports.stubYoutubeProxy = stubYoutubeProxy;
+module.exports.youtubeFixture = youtubeFixture;
