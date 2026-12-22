@@ -1,7 +1,7 @@
 (function () {
   // Copied from TBC-Website js/ministry-bar.js (main 08d87d6) for the app's public pages
   // (home, sermons, give, about), plus the site footer. App changes: image paths point to
-  // img/logo/ in the app, and the Church link goes to the main church site (https://tbcwichita.com).
+  // img/logo/ in the app, and the Church link goes to the main church site (https://tbc-website.jacobreese95.workers.dev/).
   if (document.querySelector('.ministry-bar')) return;
   // Shared ministry bar standard (TBC Design Consistency Bot, Dec 21, 2026):
   // 240x80 logo boxes on desktop, 180x60 on mobile, object-fit: contain, on #7a8fac, label below.
@@ -30,9 +30,9 @@
   bar.className = 'ministry-bar';
   bar.setAttribute('aria-label', 'Church ministries');
   bar.innerHTML =
-    '<a href="https://tbcwichita.com"><span class="ministry-logo ministry-logo-church"><img src="img/logo/tbc-wordmark-160.png" srcset="img/logo/tbc-wordmark-160.png 1x, img/logo/tbc-wordmark-320.png 2x" alt="Temple Baptist Church" width="274" height="80"></span><span>Church</span></a>' +
+    '<a href="https://tbc-website.jacobreese95.workers.dev/"><span class="ministry-logo ministry-logo-church"><img src="img/logo/tbc-wordmark-160.png" srcset="img/logo/tbc-wordmark-160.png 1x, img/logo/tbc-wordmark-320.png 2x" alt="Temple Baptist Church" width="274" height="80"></span><span>Church</span></a>' +
     '<a href="https://generationoneict.com"><span class="ministry-logo ministry-logo-genone"><img src="img/logo/gen-one-logo-160.png" srcset="img/logo/gen-one-logo-160.png 1x, img/logo/gen-one-logo-320.png 2x" alt="Generation One" width="252" height="80"></span><span>Generation One</span></a>' +
-    '<a href="https://htmlpreview.github.io/?https://github.com/jacobreese95/TBC-Academy/blob/main/index.html"><span class="ministry-logo ministry-logo-academy"><img src="img/logo/tba-eagle-256.png" alt="Temple Baptist Academy" width="80" height="80"></span><span>Academy</span></a>';
+    '<a href="https://tbc-academy.jacobreese95.workers.dev"><span class="ministry-logo ministry-logo-academy"><img src="img/logo/tba-eagle-256.png" alt="Temple Baptist Academy" width="80" height="80"></span><span>Academy</span></a>';
   // Site footer, copied from the main church site footer (TBC-Website index.html).
   if (!document.querySelector('.site-footer')) {
     var footer = document.createElement('footer');
@@ -41,7 +41,7 @@
       '<div class="footer-grid">' +
       '<div><h3>Temple Baptist Church</h3><p>11801 E Lincoln St<br>Wichita, KS 67207</p><p><a href="tel:+13163480260">(316) 348-0260</a><br><a href="mailto:tbcwichita@gmail.com">tbcwichita@gmail.com</a></p></div>' +
       '<div><h3>Service Times</h3><p>Sunday School &mdash; 9:45 AM<br>Sunday Morning &mdash; 11:00 AM<br>Sunday Evening &mdash; 5:00 PM<br>Wednesday &mdash; 7:00 PM</p></div>' +
-      '<div><h3>Quick Links</h3><p><a href="https://tbcwichita.com">Church Website</a><br><a href="give.html">Give</a><br><a href="about.html">About</a><br><a href="sermons.html">Sermons &amp; Live</a></p></div>' +
+      '<div><h3>Quick Links</h3><p><a href="https://tbc-website.jacobreese95.workers.dev/">Church Website</a><br><a href="give.html">Give</a><br><a href="about.html">About</a><br><a href="sermons.html">Sermons &amp; Live</a></p></div>' +
       '</div>' +
       '<div class="footer-bottom"><p>&copy; ' + new Date().getFullYear() + ' Temple Baptist Church &middot; Wichita, Kansas</p></div>';
     document.body.appendChild(footer);

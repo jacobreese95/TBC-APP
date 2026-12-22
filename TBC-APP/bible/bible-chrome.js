@@ -79,9 +79,9 @@
     var style = document.createElement('style');
     style.textContent =
       '.chapter-bottom-nav{display:flex;gap:12px;margin:28px 0 20px;width:100%;}' +
-      '.chapter-nav-btn{flex:1;padding:14px 12px;border:none;border-radius:14px;' +
+      '.chapter-nav-btn{flex:1;padding:14px 12px;border:none;border-radius:999px;min-height:44px;' +
       'font-size:1rem;font-weight:600;cursor:pointer;color:#fff;' +
-      'background:linear-gradient(135deg,#4cb8b9 0%,#7bafdd 100%);' +
+      'background:var(--btn-primary-bg,#267071);' +
       'box-shadow:0 4px 14px rgba(64,64,64,0.12);}' +
       '.chapter-nav-btn:disabled{opacity:0.4;cursor:not-allowed;filter:grayscale(0.3);}' +
       '.chapter-nav-btn:not(:disabled):active{transform:translateY(1px);}';
