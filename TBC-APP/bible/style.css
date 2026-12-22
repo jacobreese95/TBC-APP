@@ -6,14 +6,16 @@
   --cream: #dedcd0;
   --charcoal: #404040;
   --lime: #b0dc77;
-  --teal: #4cb8b9;
+  --teal: #4cb8b9; /* brand accent teal, kept as a swatch */
+  --blue-strong: #4f7394; /* church site button fill, white text 5.0:1 */
+  --accent: #45627c; /* church site link blue: accent text/links, 4.6:1 on cream */
   --purple: #8845a5;
   --lilac: #ac8ce6;
   --white: #ffffff;
   --bg: #dedcd0;
   --surface: #ffffff;
   --text: #404040;
-  --muted: #7a8fac;
+  --muted: #516077; /* church site muted text, 4.6:1 on cream */
   --border: rgba(122, 143, 172, 0.35);
   --input-bg: #ffffff;
   --drawer-bg: #ffffff;
@@ -29,6 +31,8 @@
   --charcoal: #e8eaed;
   --lime: #9bc95a;
   --teal: #3da8a9;
+  --blue-strong: #4f7394;
+  --accent: #8cc0ec; /* church site link-on-dark */
   --purple: #a56bc4;
   --lilac: #9b7fd4;
   --white: #232833;
@@ -56,7 +60,7 @@ body {
 }
 
 header {
-  background: linear-gradient(135deg, var(--teal) 0%, var(--sky) 55%, var(--lilac) 100%);
+  background: linear-gradient(135deg, var(--blue-strong) 0%, var(--sky) 55%, var(--lilac) 100%);
   color: #ffffff;
   padding: 18px 56px 18px 56px;
   text-align: center;
@@ -88,7 +92,7 @@ button,
 .soulwinning-btn {
   display: block;
   width: 100%;
-  background: linear-gradient(135deg, var(--teal) 0%, var(--sky) 100%);
+  background: linear-gradient(135deg, var(--blue-strong) 0%, var(--sky) 100%);
   color: #ffffff;
   border: none;
   padding: 16px 20px;
@@ -160,8 +164,8 @@ textarea {
 .search-bar:focus,
 input:focus,
 textarea:focus {
-  border-color: var(--teal);
-  box-shadow: 0 0 0 3px rgba(76, 184, 185, 0.25);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(79, 115, 148, 0.25);
 }
 
 .section,
@@ -177,7 +181,7 @@ textarea:focus {
 }
 
 .verse { cursor: pointer; }
-.verse:hover { border-color: var(--teal); box-shadow: var(--shadow); }
+.verse:hover { border-color: var(--accent); box-shadow: var(--shadow); }
 .verse strong { color: var(--purple); }
 .verse-text { font-size: 1.1rem; line-height: 1.55; margin: 8px 0 4px; color: var(--text); }
 .verse-menu {
@@ -189,7 +193,7 @@ textarea:focus {
 
 .word-block {
   background: var(--input-bg);
-  border-left: 4px solid var(--teal);
+  border-left: 4px solid var(--accent);
   padding: 12px 14px;
   margin: 10px 0;
   border-radius: 0 10px 10px 0;
@@ -218,7 +222,7 @@ textarea:focus {
 
 mark { background: var(--lime); padding: 0 3px; border-radius: 3px; }
 
-a { color: var(--teal); font-weight: 600; }
+a { color: var(--accent); font-weight: 600; }
 
 a:hover { color: var(--purple); }
 
@@ -327,7 +331,7 @@ h2 { color: var(--text); font-size: 1.2rem; margin: 8px 0 12px; }
 
 .nav-drawer a:hover {
   background: var(--input-bg);
-  color: var(--teal);
+  color: var(--accent);
 }
 
 .nav-overlay {
@@ -349,31 +353,31 @@ h2 { color: var(--text); font-size: 1.2rem; margin: 8px 0 12px; }
 }
 /* ===== Button tokens (ux/buttons-tokens) =====
    Shared primary / secondary / danger buttons, pill shaped like the website's .btn.
-   Primary uses a deeper teal so white labels reach 4.5:1 (white on #4cb8b9 is 2.4:1).
+   Primary uses the church website's --blue-strong so white labels reach 5.0:1.
    Every button keeps a 44px minimum touch target. Tiles, icon buttons, chips and
    segmented controls keep their own look. */
 :root,
 [data-theme="light"] {
-  --btn-primary-bg: #267071;
-  --btn-primary-bg-hover: #1f5d5e;
+  --btn-primary-bg: #4f7394;
+  --btn-primary-bg-hover: #3f5e7a;
   --btn-primary-fg: #ffffff;
   --btn-secondary-bg: var(--surface);
-  --btn-secondary-fg: #1f5d5e;
-  --btn-secondary-border: #267071;
+  --btn-secondary-fg: #45627c;
+  --btn-secondary-border: #4f7394;
   --btn-danger-bg: #b3261e;
   --btn-danger-bg-hover: #8f1e18;
   --btn-danger-fg: #ffffff;
   --btn-radius: 999px;
   --btn-min-height: 44px;
-  --header-bg: linear-gradient(135deg, var(--teal) 0%, var(--sky) 55%, var(--lilac) 100%);
+  --header-bg: linear-gradient(135deg, var(--blue-strong) 0%, var(--sky) 55%, var(--slate) 100%);
 }
 [data-theme="dark"] {
-  --btn-primary-bg: #267071;
-  --btn-primary-bg-hover: #1f5d5e;
+  --btn-primary-bg: #4f7394;
+  --btn-primary-bg-hover: #3f5e7a;
   --btn-primary-fg: #ffffff;
   --btn-secondary-bg: var(--surface);
-  --btn-secondary-fg: #8fd6d7;
-  --btn-secondary-border: #5fb9ba;
+  --btn-secondary-fg: #9fb8d1;
+  --btn-secondary-border: #7b9ab8;
   --btn-danger-bg: #c0392b;
   --btn-danger-bg-hover: #a93226;
   --btn-danger-fg: #ffffff;
@@ -479,7 +483,7 @@ button.back-link {
   background-image: none;
   border: 0;
   box-shadow: none;
-  color: #1f5d5e;
+  color: #45627c;
   font-size: 0.98rem;
   font-weight: 700;
   text-decoration: none;
@@ -487,4 +491,4 @@ button.back-link {
 }
 a.back-link:hover, button.back-link:hover { text-decoration: underline; background: none; filter: none; }
 [data-theme="dark"] a.back-link,
-[data-theme="dark"] button.back-link { color: #8fd6d7; }
+[data-theme="dark"] button.back-link { color: #9fb8d1; }
