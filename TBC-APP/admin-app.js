@@ -106,6 +106,10 @@ function safeUrl(url) {
         function createUserCard(user) {
             const div = document.createElement('div');
             div.className = 'user-card ' + (user.approved ? 'approved' : 'pending');
+            // ux/admin-readability: status in words (plus the card tint), not color alone.
+            const statusBadge = user.approved
+                ? '<span class="status-badge is-approved"><span class="status-icon" aria-hidden="true">\u2713</span>Approved</span>'
+                : '<span class="status-badge is-pending"><span class="status-icon" aria-hidden="true">\u23f3</span>Pending approval</span>';
             div.dataset.uid = user.uid;
 
             const userMinistries = user.ministries || ['Whole Church'];
@@ -166,7 +170,7 @@ function safeUrl(url) {
                 profileHTML += '<img class="admin-avatar" id="avatar-img-' + user.uid + '" src="" alt="Photo" style="display:none">';
             }
             profileHTML += '<div style="flex:1">';
-            profileHTML += '<input type="file" accept="image/*" id="photo-file-' + user.uid + '" onchange="adminUploadPhoto(\'' + user.uid + '\', this)">';
+            profileHTML += '<input type="file" accept="image/*" aria-label="Choose a profile photo for ' + escapeHtml(user.name || 'this member') + '" id="photo-file-' + user.uid + '" onchange="adminUploadPhoto(\'' + user.uid + '\', this)">';
             profileHTML += '<div class="photo-status" id="photo-status-' + user.uid + '" role="status" aria-live="polite"></div>';
             profileHTML += '<input type="hidden" id="photoURL-' + user.uid + '" value="' + escapeHtml(photoURL) + '">';
             profileHTML += '</div></div>';
@@ -190,10 +194,11 @@ function safeUrl(url) {
                     <div>
                         <div class="user-name">${escapeHtml(user.name || 'No name')}${roleBadge}</div>
                         <div class="user-email">${escapeHtml(user.email || '')}</div>
+                        <div class="status-badges">${statusBadge}</div>
                     </div>
-                    <div style="text-align:right;font-size:0.85rem;">
+                    <div class="user-meta">
                         <div><strong>Role:</strong> ${escapeHtml(user.role || 'member')}</div>
-                        ${leaderOf.length ? `<div style="color:#45627c;"><strong>Leads:</strong> ${escapeHtml(leaderOf.join(', '))}</div>` : ''}
+                        ${leaderOf.length ? `<div class="user-leads"><strong>Leads:</strong> ${escapeHtml(leaderOf.join(', '))}</div>` : ''}
                     </div>
                 </div>
 
