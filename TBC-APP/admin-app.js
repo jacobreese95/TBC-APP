@@ -153,7 +153,7 @@ function safeUrl(url) {
             profileHTML += '<label class="section-label" style="margin-top:10px">Profile photo</label>';
             profileHTML += '<div class="admin-avatar-row">';
             if (photoURL) {
-                profileHTML += '<img class="admin-avatar" id="avatar-img-' + user.uid + '" src="' + escapeHtml(safeUrl(photoURL)) + '" alt="Photo">';
+                profileHTML += '<img class="admin-avatar" data-fallback="avatar" data-fallback-name="' + escapeHtml(user.name || '') + '" id="avatar-img-' + user.uid + '" src="' + escapeHtml(safeUrl(photoURL)) + '" alt="Photo">';
             } else {
                 profileHTML += '<div class="admin-avatar-placeholder" id="avatar-ph-' + user.uid + '">No<br>photo</div>';
                 profileHTML += '<img class="admin-avatar" id="avatar-img-' + user.uid + '" src="" alt="Photo" style="display:none">';
@@ -274,9 +274,11 @@ function safeUrl(url) {
                 if (ph) ph.style.display = 'none';
                 if (status) status.textContent = 'Photo saved.';
             } catch (err) {
-                console.error(err);
-                if (status) status.textContent = 'Error: ' + (err.message || err);
-                alert('Photo upload failed: ' + (err.message || err));
+                // Friendly message for Storage/network failures; the real error goes to the console.
+                var msg = (window.TBCImgFallback ? window.TBCImgFallback.friendlyUploadError(err, 'Admin profile photo upload failed') : (console.error(err), 'Photo uploads are temporarily unavailable. Please try again later.'));
+                if (status) status.textContent = msg;
+                alert(msg);
+                if (input) input.value = '';
             }
         };
 
