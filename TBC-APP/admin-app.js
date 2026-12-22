@@ -193,7 +193,7 @@ function safeUrl(url) {
                 ${profileHTML}
 
                 <label class="section-label" for="role-${user.uid}">Role</label>
-                <select class="role-select" id="role-${user.uid}" onchange="toggleLeaderSection('${user.uid}')">
+                <select class="role-select" id="role-${user.uid}" data-original-role="${escapeHtml(user.role || 'member')}" onchange="toggleLeaderSection('${user.uid}')">
                     <option value="member" ${user.role === 'member' ? 'selected' : ''}>Member (Regular User)</option>
                     <option value="leader" ${user.role === 'leader' ? 'selected' : ''}>Leader</option>
                     <option value="admin" ${user.role === 'admin' ? 'selected' : ''}>Admin</option>
@@ -214,7 +214,7 @@ function safeUrl(url) {
                     <option value="true" ${user.approved ? 'selected' : ''}>Approved</option>
                     <option value="false" ${!user.approved ? 'selected' : ''}>Pending Approval</option>
                 </select>
-                <p class="hint" id="approved-note-${user.uid}" style="display:none;">Leaders and admins are approved automatically when saved.</p>
+                <p class="hint" id="approved-note-${user.uid}" style="display:none;">Promoting a member to Leader or Admin approves them automatically when saved.</p>
 
                 <button class="save-btn" onclick="saveUser('${user.uid}')">Save Changes</button>
             `;
@@ -280,20 +280,20 @@ function safeUrl(url) {
             }
         };
 
-        // Keep the Approval Status field consistent with the role: choosing
-        // Leader or Admin marks the user Approved (admin-user-update.js).
+        // When the role dropdown changes a member to Leader or Admin, select
+        // Approved and say so. The field is never locked, so an existing leader
+        // or admin can still be set back to Pending (suspended).
         function syncApprovedWithRole(uid) {
             const roleEl = document.getElementById('role-' + uid);
             const approvedEl = document.getElementById('approved-' + uid);
             const note = document.getElementById('approved-note-' + uid);
             if (!roleEl || !approvedEl) return;
+            const previousRole = roleEl.getAttribute('data-original-role') || 'member';
             const helper = window.TBCAdminUserUpdate;
-            const implied = helper ? helper.roleImpliesApproved(roleEl.value)
-                                   : (roleEl.value === 'leader' || roleEl.value === 'admin');
-            if (implied) approvedEl.value = 'true';
-            // Lock the field while the role is Leader/Admin so it can't contradict the saved value.
-            approvedEl.disabled = implied;
-            if (note) note.style.display = implied ? 'block' : 'none';
+            const promoted = helper ? helper.isPromotion(previousRole, roleEl.value)
+                                    : (previousRole !== 'leader' && previousRole !== 'admin' && (roleEl.value === 'leader' || roleEl.value === 'admin'));
+            if (promoted) approvedEl.value = 'true';
+            if (note) note.style.display = promoted ? 'block' : 'none';
         }
 
         window.toggleLeaderSection = function(uid) {
@@ -352,10 +352,13 @@ function safeUrl(url) {
                     musicGroupNames: musicGroupNames
                 };
                 if (photoURLEl && photoURLEl.value) fields.photoURL = photoURLEl.value;
-                // Leader/Admin role => approved: true (see admin-user-update.js).
+                // Promotion to Leader/Admin => approved: true; otherwise keep the
+                // Approval Status field (see admin-user-update.js).
+                const previousRole = document.getElementById('role-' + uid).getAttribute('data-original-role') || 'member';
+                const promoted = previousRole !== 'leader' && previousRole !== 'admin' && (role === 'leader' || role === 'admin');
                 const payload = window.TBCAdminUserUpdate
-                    ? window.TBCAdminUserUpdate.buildUserUpdate(fields)
-                    : Object.assign({}, fields, (role === 'leader' || role === 'admin') ? { approved: true } : {});
+                    ? window.TBCAdminUserUpdate.buildUserUpdate(fields, previousRole)
+                    : Object.assign({}, fields, promoted ? { approved: true } : { approved: approved === true });
                 await db.collection('users').doc(uid).set(payload, { merge: true });
                 alert('User updated successfully!');
                 loadUsers();
