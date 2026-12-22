@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Calendar - TBC</title>
 <script src="theme.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -140,9 +140,10 @@ input.form-input,textarea.form-input,select.form-input{width:100%;padding:12px;m
 }
 </style>
 <link rel="stylesheet" href="list-state.css">
+<link rel="stylesheet" href="mobile-polish.css">
 <script src="list-state.js"></script>
 </head>
-<body>
+<body class="cal-page">
 <button class="hamburger" onclick="toggleDrawer()" aria-label="Open menu"><span></span><span></span><span></span></button>
 <div class="nav-overlay" id="overlay" onclick="toggleDrawer()"></div>
 <div class="nav-drawer" id="drawer">
