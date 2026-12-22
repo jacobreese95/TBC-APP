@@ -1,0 +1,6 @@
+node_modules/
+.emulator-cache/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+test-results.json
