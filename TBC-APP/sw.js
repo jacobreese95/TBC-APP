@@ -1,8 +1,4 @@
-<<<<<<< HEAD
 const CACHE_NAME = 'tbc-app-v7';
-=======
-const CACHE_NAME = 'tbc-app-v6';
->>>>>>> origin/main
 const ASSETS = [
   '/',
   '/index.html',
