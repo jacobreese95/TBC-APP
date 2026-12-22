@@ -157,12 +157,37 @@
           });
         });
       }
+      // ux/signed-out-empty-states: visitors never see the API-key setup or raw errors.
+      var SITE_URL = 'https://tbc-website.jacobreese95.workers.dev/';
+      var YT_STREAMS_URL = 'https://www.youtube.com/@TBCWichita1/streams';
+      var FETCH_TIMEOUT_MS = 15000;
+      function visitorActions() {
+        return [
+          { label: 'Watch on YouTube', href: YT_STREAMS_URL },
+          { label: 'Visit the church website', href: SITE_URL }
+        ];
+      }
+      function showStreamsUnavailable() {
+        document.getElementById('apiSetup').style.display = 'none';
+        hideError();
+        var msg = 'Streams aren\'t available here right now. You can watch our services on YouTube.';
+        if (window.TBCListState) TBCListState.error('featured', msg, loadStreams, { actions: visitorActions() });
+        else document.getElementById('featured').innerHTML = '<div class="stream-status">' + msg + '</div>';
+      }
+
       async function ytGet(path, params) {
         var key = getApiKey();
         var q = new URLSearchParams(Object.assign({ key: key }, params));
         var url = 'https://www.googleapis.com/youtube/v3/' + path + '?' + q.toString();
-        var res = await fetch(url);
-        var data = await res.json();
+        var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+        var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, FETCH_TIMEOUT_MS) : null;
+        var res, data;
+        try {
+          res = await fetch(url, { signal: ctrl ? ctrl.signal : undefined });
+          data = await res.json();
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
         if (!res.ok) {
           var msg = (data.error && data.error.message) || ('YouTube API error ' + res.status);
           throw new Error(msg);
@@ -197,12 +222,7 @@
       async function loadStreams() {
         hideError();
         var key = getApiKey();
-        if (!key) {
-          document.getElementById('apiSetup').style.display = 'block';
-          if (window.TBCListState) TBCListState.empty('featured', 'Add a YouTube API key above to load services.');
-          else document.getElementById('featured').innerHTML = '<div class="stream-status">Add a YouTube API key above to load services.</div>';
-          return;
-        }
+        if (!key) { showStreamsUnavailable(); return; }
         document.getElementById('apiSetup').style.display = 'none';
         if (window.TBCListState) TBCListState.loading('featured', 'Loading streams…', { skeleton: true, rows: 2 });
         else document.getElementById('featured').innerHTML = '<div class="stream-status">Loading streams…</div>';
@@ -214,7 +234,7 @@
           if (liveVideo) { featured = liveVideo; isLive = true; }
           else if (streams.length) { featured = streams[0]; }
           if (!featured) {
-            if (window.TBCListState) TBCListState.empty('featured', 'No livestreams yet. Check back on Sunday.');
+            if (window.TBCListState) TBCListState.empty('featured', 'No livestreams yet. Check back on Sunday.', { actions: visitorActions() });
             else document.getElementById('featured').innerHTML = '<div class="stream-status">No livestreams found yet. Check back on Sunday.</div>';
             return;
           }
@@ -222,15 +242,7 @@
           renderRecent(streams, featured.id);
         } catch (e) {
           console.error(e);
-          var msg = e.message || 'Could not load YouTube streams.';
-          if (/API key|keyInvalid|keyExpired|permission|forbidden|403|400/i.test(msg)) {
-            document.getElementById('apiSetup').style.display = 'block';
-            msg = 'YouTube API key missing or invalid. Paste a valid key above.';
-          }
-          if (document.getElementById('apiSetup').style.display === 'block') showError(msg);
-          else hideError();
-          if (window.TBCListState) TBCListState.error('featured', 'Unable to load streams right now. Please try again.', loadStreams);
-          else document.getElementById('featured').innerHTML = '<div class="stream-status">Unable to load streams right now.</div>';
+          showStreamsUnavailable();
         }
       }
       document.getElementById('saveApiKeyBtn').addEventListener('click', function () {
