@@ -78,7 +78,7 @@
   </div>
   <header><h1 id="pageTitle">King James Bible</h1></header>
   <div class="container">
-    <button class="back-link" type="button" id="backBtn">← Books</button>
+    <a id="backBtn" class="back-link" data-nav-back href="index.html">← Back to Bible</a>
     <div class="reader-toolbar">
       <select id="bookSelect" aria-label="Book"></select>
       <select id="chapterSelect" aria-label="Chapter"></select>
@@ -122,5 +122,6 @@
   <script src="data/books.js"></script>
   <script src="bible-chrome.js"></script>
   <script src="reader-app.js?v=5"></script>
+<script src="../nav-back.js"></script>
 </body>
 </html>
