@@ -58,7 +58,7 @@
   <header><h1>King James Bible</h1></header>
 
   <div class="container">
-    <a class="back-link" href="../index.html">← Back to Home</a>
+    <a class="back-link" data-nav-back href="../index.html">← Back to Home</a>
 
     <input type="text" id="refSearch" class="search-bar" placeholder="Go to a verse (e.g. John 3:16)" autocomplete="off">
     <p class="search-hint">Type a reference and press Go — or browse by testament below</p>
@@ -107,5 +107,6 @@
       if (e.key === 'Enter') jump();
     });
   </script>
+<script src="../nav-back.js"></script>
 </body>
 </html>
