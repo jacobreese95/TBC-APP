@@ -82,7 +82,8 @@ test.describe("TBC-APP visual regression", () => {
             body: JSON.stringify(PUBLIC_EVENTS_FIXTURE),
           })
         );
-        await page.route(/^https:\/\/www\.googleapis\.com\/youtube\/v3\//, (route) =>
+        // sermons.html now loads streams from the Worker's /api/youtube proxy.
+        await page.route("**/api/youtube/**", (route) =>
           route.fulfill({
             status: 200,
             contentType: "application/json",

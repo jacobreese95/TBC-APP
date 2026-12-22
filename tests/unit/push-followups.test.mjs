@@ -224,7 +224,7 @@ test('F-3 Webster, YouTube and public-events 502s return a generic body and log 
   upstreamFail = true;
   const checks = [
     ['/api/webster1828/grace', 'Webster proxy failed'],
-    ['/api/youtube/search?part=snippet', 'YouTube proxy failed'],
+    ['/api/youtube/search?part=snippet', 'YouTube is unavailable right now'],
     ['/api/public-events', 'public events failed'],
   ];
   for (const [p, msg] of checks) {

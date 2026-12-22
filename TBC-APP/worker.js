@@ -18,7 +18,7 @@ export default {
     }
 
     if (url.pathname.startsWith('/api/youtube/')) {
-      return proxyYouTube(url, env);
+      return proxyYouTube(url, env, request);
     }
 
     if (url.pathname === '/api/webster1828' || url.pathname.startsWith('/api/webster1828/')) {
@@ -145,52 +145,79 @@ function extractWebsterDefinition(html, word) {
   return { title: title, text: text };
 }
 
-async function proxyYouTube(url, env) {
+// YouTube Data API proxy for sermons.html. The API key (env.YOUTUBE_API_KEY) stays on the server.
+// Only the endpoints and query parameters the sermons page uses are allowed through.
+const YT_ALLOWED = {
+  search: ['part', 'channelId', 'eventType', 'type', 'order', 'maxResults'],
+  videos: ['part', 'id'],
+  playlistItems: ['part', 'playlistId', 'maxResults', 'pageToken'],
+  channels: ['part', 'id', 'forHandle', 'forUsername']
+};
+const YT_TIMEOUT_MS = 10000;
+
+function ytError(message, status) {
+  return json({ error: { message } }, status, 'no-store');
+}
+
+async function proxyYouTube(url, env, request) {
+  if (request && request.method !== 'GET') return ytError('GET only', 405);
   const key = env.YOUTUBE_API_KEY;
-  if (!key) {
-    return json(
-      {
-        error: {
-          message:
-            'YouTube API key is not configured on the server. Add YOUTUBE_API_KEY in Cloudflare Worker secrets.'
-        }
-      },
-      500
-    );
+  if (!key) return ytError('Sermons are not configured on the server', 503);
+
+  const rest = url.pathname.replace(/^\/api\/youtube\/?/, '').replace(/\/+$/, '');
+  if (!rest || rest.includes('/') || !Object.prototype.hasOwnProperty.call(YT_ALLOWED, rest)) {
+    return ytError('Invalid YouTube API path', 400);
+  }
+  const allowedParams = YT_ALLOWED[rest];
+  for (const name of url.searchParams.keys()) {
+    // A client-supplied key is ignored; anything else unknown is refused.
+    if (name.toLowerCase() === 'key') continue;
+    if (!allowedParams.includes(name)) return ytError('Unsupported YouTube API parameter', 400);
   }
 
-  const resource = url.pathname.replace(/^\/api\/youtube\/?/, '').split('/')[0];
-  const allowed = new Set(['search', 'videos', 'channels', 'playlistItems']);
-  if (!resource || !allowed.has(resource)) {
-    return json({ error: { message: 'Invalid YouTube API path' } }, 400);
-  }
-
-  const gUrl = new URL('https://www.googleapis.com/youtube/v3/' + resource);
-  url.searchParams.forEach((value, name) => {
-    if (name.toLowerCase() === 'key') return;
-    gUrl.searchParams.set(name, value);
+  const gUrl = new URL('https://www.googleapis.com/youtube/v3/' + rest);
+  const cacheUrl = new URL(url.origin + '/api/youtube/' + rest);
+  allowedParams.forEach((name) => {
+    const v = url.searchParams.get(name);
+    if (v != null) { gUrl.searchParams.set(name, v); cacheUrl.searchParams.set(name, v); }
   });
   gUrl.searchParams.set('key', key);
 
+  // Edge cache (keyed without the API key) so repeat visits don't spend YouTube quota.
+  let cache = null;
+  try { cache = typeof caches !== 'undefined' && caches.default ? caches.default : null; } catch (e) { cache = null; }
+  const cacheKey = new Request(cacheUrl.toString(), { method: 'GET' });
+  if (cache) {
+    const hit = await cache.match(cacheKey).catch(() => null);
+    if (hit) return hit;
+  }
+
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), YT_TIMEOUT_MS) : null;
   try {
-    const res = await fetch(gUrl.toString(), {
-      headers: { Accept: 'application/json' }
-    });
+    const res = await fetch(gUrl.toString(), { headers: { Accept: 'application/json' }, signal: ctrl ? ctrl.signal : undefined });
     const body = await res.text();
-    return new Response(body, {
-      status: res.status,
-      headers: {
-        'Content-Type': 'application/json',
-        'Cache-Control': res.ok ? 'public, max-age=120' : 'no-store'
-      }
+    if (!res.ok) {
+      // Generic body: never forward Google's error payload. Log only the status.
+      console.error('youtube proxy upstream status', res.status, rest);
+      return ytError('YouTube is unavailable right now', res.status >= 500 ? 502 : res.status);
+    }
+    let parsed;
+    try { parsed = JSON.parse(body); } catch (e) { return ytError('YouTube is unavailable right now', 502); }
+    // Live status changes quickly; completed streams and video details can be cached longer.
+    const live = rest === 'search' && url.searchParams.get('eventType') === 'live';
+    const ttl = live ? 60 : 300;
+    const out = new Response(JSON.stringify(parsed), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=' + ttl }
     });
+    if (cache) await cache.put(cacheKey, out.clone()).catch(() => {});
+    return out;
   } catch (err) {
-    // F-3: generic error body; details only in the log.
-    console.error('youtube proxy failed', err && err.message);
-    return json(
-      { error: { message: 'YouTube proxy failed' } },
-      502
-    );
+    console.error('youtube proxy failed', err && err.name === 'AbortError' ? 'timeout' : (err && err.message));
+    return ytError('YouTube is unavailable right now', 502);
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 

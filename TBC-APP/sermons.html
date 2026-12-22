@@ -27,10 +27,6 @@
         .stream-status { text-align: center; padding: 28px 16px; color: var(--muted); font-size: 0.95rem; }
         .stream-error { background: rgba(198, 40, 40, 0.08); border: 1px solid rgba(198, 40, 40, 0.25); color: var(--text); border-radius: 12px; padding: 14px 16px; font-size: 0.9rem; margin-bottom: 14px; line-height: 1.4; }
         .yt-link { display: block; text-align: center; margin-top: 16px; color: var(--accent); font-weight: 600; text-decoration: none; font-size: 0.95rem; }
-        .api-setup { background: var(--surface); border: 1px dashed var(--border); border-radius: 12px; padding: 14px 16px; margin-bottom: 16px; font-size: 0.88rem; color: var(--muted); line-height: 1.45; }
-        .api-setup strong { color: var(--text); }
-        .api-setup input { margin-top: 10px; margin-bottom: 8px; }
-        .api-setup button { margin: 0; width: auto; display: inline-block; padding: 10px 16px; font-size: 0.9rem; }
     </style>
 <link rel="stylesheet" href="list-state.css">
 <script src="list-state.js"></script>
@@ -52,11 +48,6 @@
     <header><h1>Sermons &amp; Live</h1></header>
     <div class="container">
 <a class="back-link" data-nav-back href="index.html">← Back to Home</a>
-        <div id="apiSetup" class="api-setup" style="display:none">
-            <strong>One-time setup:</strong> Paste your YouTube Data API key below so the app can load live streams automatically.
-            <input type="text" id="apiKeyInput" class="form-input" placeholder="YouTube API key" autocomplete="off">
-            <button type="button" id="saveApiKeyBtn">Save key</button>
-        </div>
         <div id="streamError" class="stream-error" style="display:none"></div>
         <div id="featured" class="stream-status"></div>
         <div class="section-label" id="recentLabel" style="display:none">Recent livestreams</div>
@@ -70,19 +61,10 @@
     <script src="home-logo.js"></script>
     <script>
       var CHANNEL_ID = 'UCQqlzMIDobV23YjacOZysSg';
-      var API_KEY_STORAGE = 'tbc-youtube-api-key';
-      var HARDCODED_API_KEY = 'AIzaSyBCbF-l-iS52aiS7Rsr6zL_bTHxzLo2Mj0';
 
       function toggleMenu() {
         document.getElementById('navDrawer').classList.toggle('open');
         document.getElementById('navOverlay').classList.toggle('open');
-      }
-      function getApiKey() {
-        if (HARDCODED_API_KEY) return HARDCODED_API_KEY;
-        try { return localStorage.getItem(API_KEY_STORAGE) || ''; } catch (e) { return ''; }
-      }
-      function setApiKey(key) {
-        try { localStorage.setItem(API_KEY_STORAGE, key); } catch (e) {}
       }
       function showError(msg) {
         var el = document.getElementById('streamError');
@@ -157,9 +139,11 @@
           });
         });
       }
-      // ux/signed-out-empty-states: visitors never see the API-key setup or raw errors.
+      // Visitors never see raw errors. Sermon data comes from the Worker proxy (/api/youtube/...),
+      // which keeps the YouTube API key on the server.
       var SITE_URL = 'https://tbc-website.jacobreese95.workers.dev/';
       var YT_STREAMS_URL = 'https://www.youtube.com/@TBCWichita1/streams';
+      var YT_CHANNEL_URL = 'https://www.youtube.com/channel/UCQqlzMIDobV23YjacOZysSg';
       var FETCH_TIMEOUT_MS = 15000;
       function visitorActions() {
         return [
@@ -167,18 +151,25 @@
           { label: 'Visit the church website', href: SITE_URL }
         ];
       }
+      function unavailableActions() {
+        return [
+          { label: 'watch on YouTube', href: YT_CHANNEL_URL },
+          { label: 'Visit the church website', href: SITE_URL }
+        ];
+      }
+      // Any upstream error or timeout: one friendly message, never raw error text.
       function showStreamsUnavailable() {
-        document.getElementById('apiSetup').style.display = 'none';
         hideError();
-        var msg = 'Streams aren\'t available here right now. You can watch our services on YouTube.';
-        if (window.TBCListState) TBCListState.error('featured', msg, loadStreams, { actions: visitorActions() });
-        else document.getElementById('featured').innerHTML = '<div class="stream-status">' + msg + '</div>';
+        var msg = 'Sermons are temporarily unavailable \u2014 watch on YouTube';
+        if (window.TBCListState) TBCListState.error('featured', msg, loadStreams, { actions: unavailableActions() });
+        else document.getElementById('featured').innerHTML = '<div class="stream-status">' + msg + ' <a href="' + YT_CHANNEL_URL + '" target="_blank" rel="noopener">watch on YouTube</a></div>';
+        document.getElementById('recentLabel').style.display = 'none';
+        document.getElementById('recentList').innerHTML = '';
       }
 
       async function ytGet(path, params) {
-        var key = getApiKey();
-        var q = new URLSearchParams(Object.assign({ key: key }, params));
-        var url = 'https://www.googleapis.com/youtube/v3/' + path + '?' + q.toString();
+        var q = new URLSearchParams(params);
+        var url = '/api/youtube/' + encodeURIComponent(path) + '?' + q.toString();
         var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
         var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, FETCH_TIMEOUT_MS) : null;
         var res, data;
@@ -188,10 +179,7 @@
         } finally {
           if (timer) clearTimeout(timer);
         }
-        if (!res.ok) {
-          var msg = (data.error && data.error.message) || ('YouTube API error ' + res.status);
-          throw new Error(msg);
-        }
+        if (!res.ok) throw new Error('Sermons request failed (' + res.status + ')');
         return data;
       }
       async function fetchCompletedLivestreams() {
@@ -221,9 +209,6 @@
       }
       async function loadStreams() {
         hideError();
-        var key = getApiKey();
-        if (!key) { showStreamsUnavailable(); return; }
-        document.getElementById('apiSetup').style.display = 'none';
         if (window.TBCListState) TBCListState.loading('featured', 'Loading streams…', { skeleton: true, rows: 2 });
         else document.getElementById('featured').innerHTML = '<div class="stream-status">Loading streams…</div>';
         try {
@@ -241,20 +226,9 @@
           renderFeatured(featured, isLive);
           renderRecent(streams, featured.id);
         } catch (e) {
-          console.error(e);
           showStreamsUnavailable();
         }
       }
-      document.getElementById('saveApiKeyBtn').addEventListener('click', function () {
-        var key = (document.getElementById('apiKeyInput').value || '').trim();
-        if (!key) return;
-        setApiKey(key);
-        loadStreams();
-      });
-      (function () {
-        var existing = getApiKey();
-        if (existing) document.getElementById('apiKeyInput').value = existing;
-      })();
       loadStreams();
     </script>
 <script src="nav-back.js"></script>
