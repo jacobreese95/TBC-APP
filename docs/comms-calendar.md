@@ -37,7 +37,7 @@ Compat model (works today):
 
 Other fields: `users/{uid}.reminderPrefs = {enabled, allPublic, ministries[], eventIds[], offsets[]}`; `events/{id}`: `recurrence`, `exceptions`, `recurEnd`, `public`; `scheduleRequests`: `seriesId`, `occurrenceDate`; `pushReminderLog/{eventId_occurrenceDate_offset_uid}` created by the Worker for idempotency.
 
-Public flag: `public: true` by default for Whole Church events, false for ministry events; leaders/admins can toggle it on create/edit. Events without the field count as public only if `ministry == 'Whole Church'`. **Superseded Dec 22, 2026: see "Public calendar: explicit flag only" below.**
+Public flag: `public: true` by default for Whole Church events, false for ministry events; leaders/admins can toggle it on create/edit. Events without the field are **not** public, whatever their ministry (Jacob, Dec 22, 2026; see "Public calendar: explicit flag only" below).
 
 ## Rules proposal for the Security Bot (branch security/firestore-rules)
 
@@ -107,7 +107,7 @@ After rules deploy the client switches to the target model on the next session. 
 
 - `POST /api/push/send`: Firebase ID token in `Authorization: Bearer`, verified against Google securetoken JWKs. Body `{kind:'dm',cid,toUid,messageId}`, `{kind:'chat',room}` or `{kind:'event',eventId}`. Checks approval and ownership, reads recipient tokens, sends via FCM HTTP v1, prunes dead tokens. No `FCM_SERVICE_ACCOUNT`: 200 `{configured:false}`.
 - `GET /api/push/status`: `{configured, compatMode}`.
-- `GET /api/public-events`: safe fields only (id, title, date, time, ministry, description, recurrence, exceptions). Without the service account: `{configured:false, events:[]}`. `events.html` tries Firestore `where public == true` first, then this.
+- `GET /api/public-events`: safe fields only (id, title, date, time, ministry, description, recurrence, exceptions). Without the service account: `{configured:false, events:[]}`. `events.html` reads only this endpoint (no direct Firestore reads). Only events with `public === true` are returned, each marked `public: true`.
 - `POST /api/push/run-reminders`: manual run, header `X-Reminder-Secret` = `REMINDER_TRIGGER_SECRET`.
 - `scheduled()`: every 15 min. Approved users with `reminderPrefs.enabled`; events including recurring occurrences over the next ~3 days; start time in America/Chicago (09:00 if no time); sends when a chosen offset fell within the last window. A reminder matches if the user has `allPublic` and the event is public, the event's ministry is in `ministries`, or the event id is in `eventIds`. Idempotency: create-only `pushReminderLog` claim per event/occurrence/offset/user.
 

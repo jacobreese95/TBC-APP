@@ -55,6 +55,7 @@ const EVENTS = [
     recurrence: { freq: 'weekly', interval: 1, secret: 'x' }, exceptions: { [TM]: { public: false, time: '19:00', notes: 'hidden', assignedUids: ['u'] } } },
 ];
 
+let USERS = null; // optional override of the users list
 function installFetch(log) {
   const real = globalThis.fetch;
   globalThis.fetch = async (input, init = {}) => {
@@ -64,7 +65,8 @@ function installFetch(log) {
     const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
     if (url.startsWith('https://oauth2.googleapis.com/token')) return J({ access_token: 'fake', expires_in: 3600 });
     if (url.includes('/documents/events?')) return J({ documents: EVENTS.map(e => { const { id, ...d } = e; return doc('events', id, d); }) });
-    if (url.includes('/documents/users?')) return J({ documents: [doc('users', 'u1', { approved: true, reminderPrefs: { enabled: true, allPublic: true, offsets: [1440] } })] });
+    if (url.includes('/documents/users?')) if (USERS) return J({ documents: USERS.map(u => { const { id, ...d } = u; return doc('users', id, d); }) });
+    return J({ documents: [doc('users', 'u1', { approved: true, reminderPrefs: { enabled: true, allPublic: true, offsets: [1440] } })] });
     if (url.includes('/fcmTokens')) return J({ documents: [doc('users/u1/fcmTokens', 't1', { token: 'tok1' })] });
     if (url.includes('pushReminderLog') && method === 'POST') return J({});
     if (url.includes('fcm.googleapis.com')) return J({ name: 'ok' });
@@ -158,4 +160,28 @@ test('reminder cron: allPublic reminders follow the series doc flag only', async
     const series = claims.map(c => c.split('_')[0]).sort();
     assert.deepEqual(series, ['pubMusic', 'pubSeriesOccPrivate', 'pubWC']);
   } finally { restore(); }
+});
+
+test('L1: reminder cron skips profiles with no approved field, unless they are admins', async () => {
+  const log = []; const restore = installFetch(log);
+  try {
+    const start = new Date(Date.now() + 1440 * 60000 - 5 * 60000);
+    const hhmm = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Chicago', hour: '2-digit', minute: '2-digit', hour12: false }).format(start);
+    const dayKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(start);
+    EVENTS.forEach(e => { e.time = hhmm; if (!e.recurrence) e.date = dayKey; });
+    const prefs = { enabled: true, allPublic: true, offsets: [1440] };
+    USERS = [
+      { id: 'okApproved', approved: true, role: 'member', reminderPrefs: prefs },
+      { id: 'noApprovedField', role: 'member', reminderPrefs: prefs },
+      { id: 'pendingFalse', approved: false, role: 'member', reminderPrefs: prefs },
+      { id: 'adminNoField', role: 'admin', reminderPrefs: prefs },
+    ];
+    let p; const ctx = { waitUntil(x) { p = x; } };
+    await worker.scheduled({ scheduledTime: Date.now() }, { FCM_SERVICE_ACCOUNT: SA }, ctx);
+    const summary = await p;
+    assert.equal(summary.subscribers, 2);
+    const claims = log.filter(l => l.url.includes('pushReminderLog') && l.method === 'POST').map(l => decodeURIComponent(new URL(l.url).searchParams.get('documentId')));
+    const uids = [...new Set(claims.map(c => c.split('_').pop()))].sort();
+    assert.deepEqual(uids, ['adminNoField', 'okApproved']);
+  } finally { USERS = null; restore(); }
 });

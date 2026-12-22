@@ -361,7 +361,9 @@ async function fsDelete(path, tok) {
   await fetch(FS_BASE + '/' + path, { method: 'DELETE', headers: { Authorization: 'Bearer ' + tok } }).catch(() => {});
 }
 
-function isApproved(u) { return !!u && u.approved !== false; }
+// L1 (Security review, Dec 22): only an explicit approved === true (or an admin) counts;
+// a profile with no approved field is NOT approved, matching firestore.rules isApproved().
+function isApproved(u) { return !!u && (u.approved === true || roleOf(u) === 'admin'); }
 function roleOf(u) { return String((u && u.role) || '').toLowerCase(); }
 
 // Push tokens are stored in users/{uid}/fcmTokens/{hash}. Tokens saved earlier in the legacy
