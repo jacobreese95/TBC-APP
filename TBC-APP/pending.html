@@ -32,7 +32,7 @@
         <p>Your account has been created. A church <strong>administrator</strong> must approve your access before you can use the member app. You cannot approve your own account.</p>
         <p id="pendingStatus" style="color:#7a8fac;font-size:.9rem">Waiting for an administrator to approve your account.</p>
         <button class="back-btn" id="checkApprovalBtn" onclick="checkApproval()">Check approval status</button>
-        <button class="back-btn" onclick="signOutUser().then(() => window.location.href='index.html')">Back to Home</button>
+        <button class="btn-secondary" onclick="signOutUser().then(() => window.location.href='index.html')">Back to Home</button>
     </div>
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>

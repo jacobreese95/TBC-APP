@@ -212,7 +212,7 @@
       c.appendChild(b);
     });
     var x = document.createElement('button');
-    x.type = 'button'; x.className = 'menu-btn'; x.style.cssText = 'margin-top:8px;background:#7a8fac';
+    x.type = 'button'; x.className = 'menu-btn'; x.classList.add('btn-secondary'); x.style.cssText = 'margin-top:8px';
     x.textContent = 'Cancel';
     x.addEventListener('click', function () { modal.remove(); });
     c.appendChild(x);

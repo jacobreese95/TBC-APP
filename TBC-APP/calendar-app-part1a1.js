@@ -174,7 +174,7 @@ div.innerHTML='<strong>'+escapeHtml(ev.title||'')+'</strong>'+(ev.time?'<div sty
 if(canEditEvent(ev)){
   var actions=document.createElement('div');
   actions.style.cssText='display:flex;gap:8px;margin-top:10px';
-  actions.innerHTML='<button type="button" style="flex:1;padding:8px;border-radius:10px;border:none;background:#4cb8b9;color:#fff;font-weight:700;cursor:pointer" onclick="startEditEvent(\''+escapeJsSq(ev.id)+'\')">Edit</button><button type="button" style="flex:1;padding:8px;border-radius:10px;border:none;background:#c0392b;color:#fff;font-weight:700;cursor:pointer" onclick="deleteEvent(\''+escapeJsSq(ev.id)+'\')">Delete</button>';
+  actions.innerHTML='<button type="button" class="btn-secondary" style="flex:1;padding:8px;font-weight:700;cursor:pointer" onclick="startEditEvent(\''+escapeJsSq(ev.id)+'\')">Edit</button><button type="button" class="btn-danger" style="flex:1;padding:8px;font-weight:700;cursor:pointer" onclick="deleteEvent(\''+escapeJsSq(ev.id)+'\')">Delete</button>';
   div.appendChild(actions);
 }
 eventsEl.appendChild(div);
