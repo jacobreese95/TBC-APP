@@ -1,13 +1,11 @@
-const CACHE_NAME = 'tbc-app-v22';
+const CACHE_NAME = 'tbc-app-v25';
 const ASSETS = [
   '/',
   '/index.html',
   '/style.css',
-  '/home-logo.css',
   '/theme.js',
   '/auth.js',
   '/home-layout.js',
-  '/welcome-home.js',
   '/tbc-logo-clear.png',
   '/tbc-logo-clear-mark.png',
   '/app-icon.png',
