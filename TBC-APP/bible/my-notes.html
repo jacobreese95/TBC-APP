@@ -29,7 +29,7 @@
   </div>
   <header><h1>My Notes</h1></header>
   <div class="container">
-    <a class="back-link" href="index.html">← Back to Bible</a>
+    <a class="back-link" data-nav-back href="index.html">← Back to Bible</a>
     <p style="margin-bottom: 16px; color: var(--muted); font-size: 0.95rem;">Notes are saved on this device. Tap a reference to open that verse.</p>
     <div id="notes-list"><p class="empty-msg">Loading notes…</p></div>
   </div>
@@ -103,5 +103,6 @@
     }
     loadNotes();
   </script>
+<script src="../nav-back.js"></script>
 </body>
 </html>
