@@ -7,7 +7,7 @@ const isLeader=profile.role==='leader';
 const leaderOf=Array.isArray(profile.leaderOf)?profile.leaderOf.slice():[];
 let allowed=[];
 if(isAdmin){allowed=allMinistries.slice();hint.textContent='As an admin you can create events for any ministry.'}
-else if(isLeader&&leaderOf.length){allowed=leaderOf.filter(m=>allMinistries.includes(m));if(!allowed.length)allowed=leaderOf.slice();hint.textContent='You can create events for: '+allowed.join(', ')}
+else if(leaderOf.length){allowed=leaderOf.filter(m=>allMinistries.includes(m));if(!allowed.length)allowed=leaderOf.slice();hint.textContent='You can create events for: '+allowed.join(', ')}
 else{section.style.display='none';return}
 if(!allowed.length){section.style.display='none';return}
 select.innerHTML=allowed.map(m=>'<option value="'+escapeHtml(m)+'">'+escapeHtml(m)+'</option>').join('');
@@ -24,12 +24,9 @@ directory=[];
 snap.forEach(doc=>{const d=doc.data();directory.push({uid:doc.id,name:d.name||d.email||'Member',email:d.email||'',songs:Array.isArray(d.songs)?d.songs:[]})});
 directory.sort((a,b)=>a.name.localeCompare(b.name));
 }catch(err){
-try{
-const snap=await db.collection('users').get();
+// Rules: listing all users is admin-only, so no list-all fallback; degrade to an empty picker.
+console.error('Could not load approved members',err);
 directory=[];
-snap.forEach(doc=>{const d=doc.data();if(d.approved===false)return;directory.push({uid:doc.id,name:d.name||d.email||'Member',email:d.email||'',songs:Array.isArray(d.songs)?d.songs:[]})});
-directory.sort((a,b)=>a.name.localeCompare(b.name));
-}catch(e2){console.error(e2)}
 }
 }
 async function loadSavedGroups(){

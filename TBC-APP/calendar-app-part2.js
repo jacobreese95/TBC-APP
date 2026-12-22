@@ -1,3 +1,27 @@
+// Uids of everyone assigned to an event (rules can check array membership, not lists of maps).
+function tbcAssignedUids(people,extra){
+var out=[];
+(people||[]).forEach(function(p){if(p&&p.uid&&out.indexOf(p.uid)===-1)out.push(p.uid)});
+(extra||[]).forEach(function(u){if(u&&out.indexOf(u)===-1)out.push(u)});
+return out;
+}
+// Songs (Jacob, Dec 21 2026): the Music group leader (leaderOf includes 'Music Ministry') may add songs to
+// any person's list; everyone else may change only their own list. Admins kept, because firestore.rules
+// let admins update any profile.
+function tbcCanMirrorSongs(){
+if(!currentProfile)return false;
+if(currentProfile.role==='admin')return true;
+return (currentProfile.leaderOf||[]).indexOf('Music Ministry')!==-1;
+}
+// Event assignment status (Jacob, Dec 21 2026): only admins and leaders of that event's ministry may set it.
+function tbcCanSetEventStatus(ev){
+if(!currentProfile||!ev)return false;
+if(currentProfile.role==='admin')return true;
+return !!ev.ministry&&(currentProfile.leaderOf||[]).indexOf(ev.ministry)!==-1;
+}
+function tbcIsAnyLeader(){
+return !!currentProfile&&(currentProfile.role==='admin'||(currentProfile.leaderOf||[]).length>0);
+}
 async function addEvent(){
 if(!currentProfile)return;
 const date=document.getElementById('event-date').value;
@@ -25,6 +49,7 @@ var existing=allEvents.find(function(e){return e.id===editingEventId});
 if(!existing||!canEditEvent(existing)){alert('You cannot edit this event.');return}
 }else if(!isAdmin&&!leaderOf.includes(ministry)){alert('You can only create events for ministries you lead.');return}
 if(isSchedule&&ministry!=='Media'&&ministry!=='Nursery'&&ministry!=='Sentry'&&!selectedPeople.length){alert('Please assign at least one person for this schedule.');return}
+let songMirrorFailed=false;
 try{
 const eventData={date,title,description:isMusic?'':desc,ministry,time:time||null,createdByUid:auth.currentUser.uid,createdByName:currentProfile.name||currentProfile.email||'Leader',createdAt:firebase.firestore.FieldValue.serverTimestamp()};
 if(isSchedule&&selectedPeople.length){
@@ -34,6 +59,7 @@ eventData.assignedPeople=selectedPeople.map(p=>({uid:p.uid,name:p.name}));
 eventData.assignmentStatus='pending';
 eventData.songLeadUid=selectedPeople[0].uid;
 eventData.songLeadName=selectedPeople[0].name;
+eventData.assignedUids=tbcAssignedUids(selectedPeople,[selectedPeople[0].uid]);
 if(selectedPeople.length>=2&&groupName)eventData.groupName=groupName;
 }
 if(isMusic&&groupName)eventData.groupName=groupName;
@@ -48,6 +74,7 @@ if(eventData.groupName)updates.groupName=eventData.groupName;
 if(eventData.song)updates.song=eventData.song;
 if(eventData.songLeadUid)updates.songLeadUid=eventData.songLeadUid;
 if(eventData.songLeadName)updates.songLeadName=eventData.songLeadName;
+if(eventData.assignedUids)updates.assignedUids=eventData.assignedUids;
 await db.collection('events').doc(editingEventId).update(updates);
 eventRef={id:editingEventId};
 }else{
@@ -63,12 +90,17 @@ if(!editingEventId&&isSchedule&&selectedPeople.length){
 for(let pi=0;pi<selectedPeople.length;pi++){
 const person=selectedPeople[pi];
 const isSongLead=isMusic&&(pi===0);
-await db.collection('scheduleRequests').add({eventId:eventRef.id,date,title,ministry,song:song||null,groupName:groupName||null,assignedToUid:person.uid,assignedToName:person.name,isSongLead:!!isSongLead,createdByUid:auth.currentUser.uid,createdByName:currentProfile.name||currentProfile.email||'Leader',status:'pending',createdAt:firebase.firestore.FieldValue.serverTimestamp()});
-if(isMusic&&song&&isSongLead){try{await db.collection('users').doc(person.uid).update({songs:firebase.firestore.FieldValue.arrayUnion(song)})}catch(e){}}
+await db.collection('scheduleRequests').add({eventId:eventRef.id,date,title,ministry,song:song||null,groupName:groupName||null,assignedToUid:person.uid,assignedToName:person.name,isSongLead:!!isSongLead,assignedUids:tbcAssignedUids(selectedPeople,[selectedPeople[0].uid]),createdByUid:auth.currentUser.uid,createdByName:currentProfile.name||currentProfile.email||'Leader',status:'pending',createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+if(isMusic&&song&&isSongLead){
+const isSelf=auth.currentUser&&person.uid===auth.currentUser.uid;
+// Only the owner, the Music group leader (leaderOf) and admins may change another member's songs.
+if(isSelf||tbcCanMirrorSongs()){try{await db.collection('users').doc(person.uid).update({songs:firebase.firestore.FieldValue.arrayUnion(song)})}catch(e){console.warn('Could not add song to song lead profile',e);songMirrorFailed=true}}
 }
 }
+}
+if(!editingEventId&&typeof window.tbcOnEventCreated==='function'){try{await window.tbcOnEventCreated(eventRef.id);}catch(e){console.warn(e)}}
 var wasEdit=!!editingEventId;
-alert(wasEdit?'Event updated.':(isMusic&&groupName?'Saved group "'+groupName+'" with '+selectedPeople.length+' people.':'Event added!'));
+alert(wasEdit?'Event updated.':(isMusic&&groupName?'Saved group "'+groupName+'" with '+selectedPeople.length+' people.':'Event added!')+(songMirrorFailed?' (The song could not be added to the song lead\'s profile.)':''));
 if(typeof cancelEditEvent==='function'){cancelEditEvent();}
 else{
 document.getElementById('event-date').value='';
@@ -115,10 +147,11 @@ if(!song){alert('Please enter the song before accepting.');return}
 var updates={status:status,respondedAt:firebase.firestore.FieldValue.serverTimestamp()};
 if(song)updates.song=song;
 await db.collection('scheduleRequests').doc(requestId).update(updates);
-if(eventId){
-var eventUpdates={assignmentStatus:status};
-if(song){eventUpdates.song=song;var ed=(await db.collection('events').doc(eventId).get()).data()||{};eventUpdates.title=(ed.groupName||ed.assignedToName||'')+' — '+song;}
-try{await db.collection('events').doc(eventId).update(eventUpdates)}catch(e){}
+// Leader-only event status (Jacob, Dec 21 2026): a reply is stored only on the responder's own
+// scheduleRequests doc and never writes assignmentStatus to the event; the group status is computed on read.
+// The song lead may still copy the chosen song onto the event ({song, title} only, allowed by rules 94681ab).
+if(song&&eventId&&(isSongLead||tbcCanSetEventStatus({ministry:ministry}))){
+try{var ed=(await db.collection('events').doc(eventId).get()).data()||{};await db.collection('events').doc(eventId).update({song:song,title:(ed.groupName||ed.assignedToName||'')+' — '+song})}catch(e){console.warn('song not copied to event',e)}
 }
 if(song&&auth.currentUser){try{await db.collection('users').doc(auth.currentUser.uid).update({songs:firebase.firestore.FieldValue.arrayUnion(song)})}catch(e){}}
 alert(status==='available'?'Marked available. Thank you!':'Marked not available.');
@@ -136,3 +169,109 @@ loadMyRequests();
 loadEvents();
 }
 });
+
+/* ---------- group assignment status: roll-up computed on read from scheduleRequests ----------
+ * Members' replies live only on their own scheduleRequests docs. Leaders/admins can read an event's
+ * requests (rules: isAnyLeader), so they see a roll-up; everyone else sees the stored assignmentStatus,
+ * which only leaders/admins write. */
+var tbcStatusReqs={};      // eventId -> [requests]
+var tbcStatusLoaded=false;
+function tbcRollupStatus(ev){
+  var eid=ev.seriesId||ev.id;
+  var list=(tbcStatusReqs[eid]||[]).filter(function(r){
+    if(!ev.isRecurring)return true;
+    var d=r.occurrenceDate||r.date;
+    return !d||d===(ev.occurrenceDate||ev.date)||(!r.seriesId&&d===ev.date&&(ev.occurrenceDate||ev.date)===ev.date);
+  });
+  if(!list.length)return null;
+  var declined=0,pending=0,accepted=0;
+  list.forEach(function(r){ if(r.status==='unavailable')declined++; else if(r.status==='available')accepted++; else pending++; });
+  var label;
+  if(declined)label='declined by '+declined+' of '+list.length;
+  else if(pending)label=accepted?accepted+' of '+list.length+' accepted, '+pending+' pending':'pending ('+list.length+')';
+  else label='all accepted ('+list.length+')';
+  return {label:label,declined:declined,pending:pending,accepted:accepted,total:list.length,songs:list.filter(function(r){return r.isSongLead&&r.song}).map(function(r){return r.song})};
+}
+async function tbcLoadStatusRequests(){
+  if(!tbcIsAnyLeader()){tbcStatusLoaded=false;return}
+  try{
+    // Rules (94681ab): admins may list all requests; leaders only requests whose ministry is in their leaderOf.
+    var snaps=[];
+    if(currentProfile.role==='admin'){ snaps.push(await db.collection('scheduleRequests').get()); }
+    else {
+      var leads=(currentProfile.leaderOf||[]).filter(function(m,i,a){return m&&a.indexOf(m)===i;});
+      for(var li=0;li<leads.length;li++){
+        try{ snaps.push(await db.collection('scheduleRequests').where('ministry','==',leads[li]).get()); }
+        catch(e){ console.warn('assignment status roll-up unavailable for',leads[li],e&&e.code); }
+      }
+    }
+    var map={};
+    snaps.forEach(function(snap){ snap.forEach(function(doc){var d=doc.data()||{}; if(!d.eventId)return; (map[d.eventId]=map[d.eventId]||[]).push(d);}); });
+    tbcStatusReqs=map;tbcStatusLoaded=true;
+  }catch(e){console.warn('assignment status roll-up unavailable',e&&e.code);tbcStatusLoaded=false}
+}
+async function tbcSetEventStatus(eventId,value){
+  var ev=(typeof allEvents!=='undefined'?allEvents:[]).find(function(e){return e.id===eventId||e.seriesId===eventId});
+  if(!ev||!tbcCanSetEventStatus(ev)){alert('Only leaders of this ministry or admins can change the assignment status.');return}
+  try{
+    await db.collection('events').doc(ev.seriesId||ev.id).update({assignmentStatus:value,updatedAt:firebase.firestore.FieldValue.serverTimestamp(),updatedByUid:auth.currentUser.uid});
+    if(typeof closeDayModal==='function')closeDayModal();
+    await loadEvents();
+  }catch(e){alert('Could not update status: '+(e.message||e))}
+}
+function tbcDecorateStatus(){
+  if(typeof showDayEvents!=='function'||showDayEvents._tbcStatus)return;
+  var orig=window.showDayEvents;
+  window.showDayEvents=function(dateStr,events){
+    orig.apply(this,arguments);
+    try{
+      var box=document.getElementById('day-modal-events'); if(!box)return;
+      var kids=[].slice.call(box.children).filter(function(k){return k.classList.contains('day-event')});
+      (events||[]).forEach(function(ev,i){
+        var card=kids[i]; if(!card||card.querySelector('.tbc-status'))return;
+        var hasAssignment=!!(ev.assignmentStatus||ev.assignedToUid||(ev.assignedPeople&&ev.assignedPeople.length));
+        if(!hasAssignment)return;
+        var roll=tbcStatusLoaded?tbcRollupStatus(ev):null;
+        var wrap=document.createElement('div');
+        wrap.className='tbc-status';
+        wrap.style.cssText='margin-top:6px;font-size:.85rem';
+        var text=roll?roll.label:(ev.assignmentStatus||'pending');
+        wrap.textContent='Status: '+text+(roll?' (from replies)':'');
+        // replace the plain stored-status line rendered by the base day modal, if present
+        [].slice.call(card.querySelectorAll('div')).forEach(function(d){ if(d!==wrap&&/^Status: /.test(d.textContent||'')&&d.children.length===0)d.style.display='none'; });
+        if(tbcCanSetEventStatus(ev)){
+          var sel=document.createElement('select');
+          sel.className='tbc-status-select';
+          sel.setAttribute('aria-label','Set assignment status');
+          sel.style.cssText='margin-left:8px;padding:3px 6px;border-radius:8px';
+          [['','Set status…'],['pending','Pending'],['available','Available'],['unavailable','Not available']].forEach(function(o){
+            var op=document.createElement('option');op.value=o[0];op.textContent=o[1];sel.appendChild(op);
+          });
+          sel.addEventListener('change',function(){ if(sel.value)tbcSetEventStatus(ev.seriesId||ev.id,sel.value); });
+          wrap.appendChild(sel);
+        }
+        var tag=card.querySelector('.ministry-tag');
+        if(tag)card.insertBefore(wrap,tag); else card.appendChild(wrap);
+      });
+    }catch(e){console.warn(e)}
+  };
+  var flags=orig; window.showDayEvents._tbcStatus=true;
+  for(var k in orig){ if(/Patched$|Decorated$/.test(k)) window.showDayEvents[k]=orig[k]; }
+}
+(function tbcInstallStatus(){
+  function hookLoad(){
+    if(typeof loadEvents!=='function'||loadEvents._tbcStatus)return;
+    var origLoad=window.loadEvents;
+    window.loadEvents=async function(){
+      var r=await origLoad.apply(this,arguments);
+      await tbcLoadStatusRequests();
+      return r;
+    };
+    window.loadEvents._tbcStatus=true;
+    for(var k in origLoad){ if(/Patched$/.test(k)) window.loadEvents[k]=origLoad[k]; }
+  }
+  function install(){ hookLoad(); tbcDecorateStatus(); }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install); else install();
+  // role modules and recurrence-ui wrap these on timers; re-check so our wrapper stays outermost
+  var n=0,iv=setInterval(function(){ install(); if(++n>20)clearInterval(iv); },250);
+})();

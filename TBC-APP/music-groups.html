@@ -115,12 +115,9 @@ directory=[];
 snap.forEach(doc=>{const d=doc.data();directory.push({uid:doc.id,name:d.name||d.email||'Member',email:d.email||''})});
 directory.sort((a,b)=>a.name.localeCompare(b.name));
 }catch(e){
-try{
-const snap=await db.collection('users').get();
+// Rules: listing all users is admin-only, so no list-all fallback; degrade to an empty picker.
+console.error('Could not load approved members',e);
 directory=[];
-snap.forEach(doc=>{const d=doc.data();if(d.approved===false)return;directory.push({uid:doc.id,name:d.name||d.email||'Member',email:d.email||''})});
-directory.sort((a,b)=>a.name.localeCompare(b.name));
-}catch(e2){console.error(e2)}
 }
 }
 
@@ -307,7 +304,8 @@ currentProfile=profile;
 const isAdmin=profile.role==='admin';
 const leaderOf=profile.leaderOf||[];
 const mins=profile.ministries||[];
-canManage=isAdmin||profile.role==='leader'&&(leaderOf.includes('Music Ministry')||mins.includes('Music Ministry'));
+// Per-group leadership: only admins and users who lead Music Ministry (leaderOf), not Music members.
+canManage=isAdmin||leaderOf.includes('Music Ministry');
 if(canManage){
 document.getElementById('manage-section').classList.remove('hidden');
 }else{

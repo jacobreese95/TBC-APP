@@ -157,11 +157,8 @@ requireApprovedUser().then(async function(profile){
   }
   try{
     var snap;
-    try{
-      snap = await db.collection('users').where('approved','==',true).get();
-    }catch(e){
-      snap = await db.collection('users').get();
-    }
+    // Rules: approved members may only query approved == true (listing all users is admin-only).
+    snap = await db.collection('users').where('approved','==',true).get();
     allMembers = [];
     snap.forEach(function(doc){
       var d = doc.data();

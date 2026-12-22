@@ -145,9 +145,11 @@
     var uid = user.uid;
     var ministries = (profile && profile.ministries) || [];
     var isAdmin = profile && profile.role === 'admin';
-    var isLeader = profile && (profile.role === 'leader' || profile.role === 'admin');
+    // Per-group leadership: leader notifications only for groups this user leads (leaderOf), all for admins.
+    var leadsAny = !!(profile && Array.isArray(profile.leaderOf) && profile.leaderOf.length);
+    var isLeader = !!(isAdmin || leadsAny);
     var rooms = ALL_ROOMS.filter(function (r) {
-      return r === 'Whole Church' || isAdmin || ministries.indexOf(r) !== -1;
+      return r === 'Whole Church' || isAdmin || ministries.indexOf(r) !== -1 || ((profile && profile.leaderOf) || []).indexOf(r) !== -1;
     });
 
     try {
@@ -201,6 +203,7 @@
         respSnap.forEach(function (doc) {
           var d = doc.data() || {};
           if (d.status !== 'available' && d.status !== 'unavailable') return;
+          if (!isAdmin && ((profile && profile.leaderOf) || []).indexOf(d.ministry) === -1) return; // per-group leadership
           var id = 'sched-resp-' + doc.id + '-' + d.status;
           if (isSeen(id)) return;
           var yes = d.status === 'available';
@@ -252,6 +255,7 @@
         swResp.forEach(function (doc) {
           var d = doc.data() || {};
           if (d.status !== 'accepted' && d.status !== 'declined') return;
+          if (!isAdmin && ((profile && profile.leaderOf) || []).indexOf('Soul Winning') === -1) return;
           var id = 'sw-resp-' + doc.id + '-' + d.status;
           if (isSeen(id)) return;
           var yes = d.status === 'accepted';

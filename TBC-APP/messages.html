@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Messages - TBC Church App</title>
+    <script src="theme.js"></script>
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="comms.css">
+</head>
+<body class="dm-page">
+    <header>
+        <h1 id="dm-header-title">Messages</h1>
+        <button class="hamburger" onclick="toggleDrawer()" aria-label="Open menu">
+            <span></span><span></span><span></span>
+        </button>
+    </header>
+
+    <div class="container dm-container">
+        <!-- Conversation list -->
+        <section id="dm-list-view" class="dm-view">
+            <div class="dm-toolbar">
+                <button type="button" class="menu-btn dm-new-btn" id="dm-new-btn">＋ New message</button>
+            </div>
+            <p class="dm-mode-note" id="dm-mode-note" hidden></p>
+            <div id="dm-conv-list" class="dm-conv-list"><p class="dm-empty">Loading…</p></div>
+        </section>
+
+        <!-- New message picker -->
+        <section id="dm-picker-view" class="dm-view" hidden>
+            <button type="button" class="back-btn" id="dm-picker-back">← Back to Messages</button>
+            <h3 class="dm-subhead">Choose a member</h3>
+            <input type="search" id="dm-picker-search" class="search-bar" placeholder="Search directory…" autocomplete="off">
+            <div id="dm-picker-list" class="dm-conv-list"><p class="dm-empty">Loading…</p></div>
+        </section>
+
+        <!-- Thread -->
+        <section id="dm-thread-view" class="dm-view dm-thread" hidden>
+            <div class="dm-thread-bar">
+                <button type="button" class="back-btn" id="dm-thread-back">← Messages</button>
+                <strong id="dm-thread-name"></strong>
+            </div>
+            <div class="chat-messages dm-messages" id="dm-messages"></div>
+            <div class="composer dm-composer" id="dm-composer">
+                <textarea id="dm-input" placeholder="Type a message..." rows="1" maxlength="4000"></textarea>
+                <div class="composer-actions">
+                    <button type="button" id="dm-send-btn" title="Send">Send</button>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <div class="nav-overlay" id="overlay" onclick="toggleDrawer()"></div>
+    <div class="nav-drawer" id="drawer">
+        <h3 style="margin-top:0; color:var(--text);">Menu</h3>
+        <a href="index.html">Home</a>
+        <a href="about.html">About Us</a>
+        <a href="calendar.html">Calendar</a>
+        <a href="directory.html">Church Directory</a>
+        <a href="chat.html">Ministry Chats</a>
+        <a href="bible/index.html">Bible</a>
+        <a href="sermons.html">Sermons</a>
+        <a href="give.html">Give</a>
+        <a href="profile.html">Profile</a>
+        <a href="#" onclick="logoutUser(); return false;" style="color:var(--purple); font-weight:bold; margin-top:20px;">Logout</a>
+    </div>
+
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+    <script src="auth.js"></script>
+    <script src="home-logo.js"></script>
+    <script src="comms.js"></script>
+    <script src="messages-app.js"></script>
+</body>
+</html>
