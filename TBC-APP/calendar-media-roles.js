@@ -112,7 +112,7 @@
           })
           .slice(0, 10);
         if (!matches.length) {
-          results.innerHTML = '<div style="color:#7a8fac;padding:12px">No matches</div>';
+          results.innerHTML = '<div style="color:var(--muted);padding:12px">No matches</div>';
           results.classList.add('open');
           return;
         }

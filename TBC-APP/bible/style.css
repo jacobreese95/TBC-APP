@@ -30,6 +30,12 @@
   --blue-strong-a45: rgba(79, 115, 148, 0.45);
   --shadow-drawer: -4px 0 20px rgba(0,0,0,0.15);
   --shadow-hover: 0 6px 20px rgba(64, 64, 64, 0.18);
+  /* ux/dark-mode-tokens: legacy Genesis study pages */
+  --panel-bg: #f8f8f8;
+  --hover-bg: #f5f5f5;
+  --placeholder: #757575;
+  --bible-heading: #1a3a5c;
+  --bible-btn: #003087;
 }
 
 [data-theme="dark"] {
@@ -54,6 +60,12 @@
   --radius: 14px;
   --shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
   --shadow-hover: 0 6px 20px rgba(0, 0, 0, 0.45);
+  /* ux/dark-mode-tokens */
+  --panel-bg: #161a22;
+  --hover-bg: #2a303c;
+  --placeholder: #9aa8bc;
+  --bible-heading: #8cc0ec;
+  --bible-btn: #003087;
 }
 
 * { box-sizing: border-box; }
@@ -465,3 +477,9 @@ a.back-link:hover, button.back-link:hover { text-decoration: underline; backgrou
 a.back-link:focus-visible, button.back-link:focus-visible { outline: 3px solid var(--sky); outline-offset: 2px; }
 [data-theme="dark"] a.back-link,
 [data-theme="dark"] button.back-link { color: var(--btn-secondary-fg); }
+
+/* Placeholders: browser default gray fails on dark input backgrounds */
+::placeholder { color: var(--placeholder); opacity: 1; }
+
+/* ux/dark-mode-tokens: verse references in dark mode (dark --purple #a56bc4 is 4.17:1 on the surface) */
+[data-theme="dark"] .verse strong { color: #c9a3ea; }

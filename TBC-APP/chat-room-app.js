@@ -47,7 +47,7 @@ function showDayPreview(date) {
   eventsEl.innerHTML = '';
   const events = getEventsForDate(dateStr);
   if (events.length === 0) {
-    eventsEl.innerHTML = '<p style="color:#666;">No events scheduled for this day.</p>';
+    eventsEl.innerHTML = '<p style="color:var(--muted);">No events scheduled for this day.</p>';
   } else {
     events.forEach(ev => {
       const div = document.createElement('div');
@@ -219,7 +219,7 @@ async function loadMessages() {
   } catch (e) {
     console.warn(e);
     if (container && window.TBCListState) TBCListState.error(container, 'Could not load messages right now. Check your connection and try again.', loadMessages);
-    else if (container) container.innerHTML = '<p style="color:#666;text-align:center;">Could not load messages right now.</p>';
+    else if (container) container.innerHTML = '<p style="color:var(--muted);text-align:center;">Could not load messages right now.</p>';
   }
 }
 

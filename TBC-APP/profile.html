@@ -46,7 +46,7 @@
             align-items: center;
             justify-content: center;
             font-size: 3rem;
-            color: #7a8fac;
+            color: var(--muted);
         }
         .pic-actions {
             display: flex;
@@ -65,12 +65,12 @@
             display: none;
             text-align: center;
             font-size: 0.85rem;
-            color: #7a8fac;
+            color: var(--muted);
             margin: -8px 0 14px;
         }
         .pic-progress .bar-bg {
             height: 8px;
-            background: #e8eef2;
+            background: var(--tab-bg);
             border-radius: 6px;
             overflow: hidden;
             margin: 6px 0;
@@ -127,14 +127,14 @@
                 <button type="button" class="menu-btn btn-secondary" onclick="document.getElementById('picLibrary').click()">📱 From Photos</button>
                 <button type="button" class="menu-btn" onclick="document.getElementById('picCamera').click()">📸 Take Photo</button>
             </div>
-            <p id="picLockedNote" style="display:none;text-align:center;color:#7a8fac;font-size:.85rem;margin:6px 0">Photo upload unlocks after an admin approves your account.</p>
+            <p id="picLockedNote" style="display:none;text-align:center;color:var(--muted);font-size:.85rem;margin:6px 0">Photo upload unlocks after an admin approves your account.</p>
             <input type="file" id="picLibrary" accept="image/*" style="display:none">
             <input type="file" id="picCamera" accept="image/*" capture="user" style="display:none">
             <div class="pic-progress" id="picProgress">
                 <div class="bar-bg"><div class="bar" id="picBar"></div></div>
                 <span id="picProgressText">Uploading…</span>
             </div>
-            <p id="picMsg" style="text-align:center;color:#45627c;display:none;margin:0 0 12px;font-size:0.9rem;"></p>
+            <p id="picMsg" style="text-align:center;color:var(--accent);display:none;margin:0 0 12px;font-size:0.9rem;"></p>
 
             <label for="name">Name <span class="tbc-req" aria-hidden="true">*</span></label>
             <input type="text" id="name" placeholder="Full name" required aria-required="true" autocomplete="name">
@@ -233,7 +233,7 @@
         function showPicMsg(text, isError) {
             var el = document.getElementById('picMsg');
             el.textContent = text;
-            el.style.color = isError ? '#c62828' : '#45627c';
+            el.style.color = isError ? '#c62828' : 'var(--accent)';
             el.style.display = 'block';
             setTimeout(function () { el.style.display = 'none'; }, 4000);
         }

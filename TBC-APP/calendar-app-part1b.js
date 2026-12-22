@@ -92,11 +92,11 @@ if(!q){results.classList.remove('open');results.innerHTML='';return}
 const peopleMatches=(directory||[]).filter(p=>(p.name&&p.name.toLowerCase().indexOf(q)!==-1||(p.email&&p.email.toLowerCase().indexOf(q)!==-1))&&!(selectedPeople||[]).some(s=>s.uid===p.uid)).slice(0,10);
 const groupMatches=(savedGroups||[]).filter(g=>(g.name||'').toLowerCase().indexOf(q)!==-1).slice(0,8);
 let html='';
-if(groupMatches.length){html+='<div style="padding:8px 14px;font-size:.75rem;font-weight:700;color:#8845a5;background:#f5eef8">Groups</div>';html+=groupMatches.map(g=>'<div class="person-result-item" data-gid="'+escapeHtml(g.id)+'"><strong>'+escapeHtml(g.name)+'</strong> <span style="color:#7a8fac;font-size:.85rem">('+(g.members||g.memberUids||[]).length+' people)</span></div>').join('');}
-if(peopleMatches.length){html+='<div style="padding:8px 14px;font-size:.75rem;font-weight:700;color:#45627c;background:var(--chip-bg)">People</div>';html+=peopleMatches.map(p=>'<div class="person-result-item" data-uid="'+escapeHtml(p.uid)+'">'+escapeHtml(p.name)+'</div>').join('');}
+if(groupMatches.length){html+='<div style="padding:8px 14px;font-size:.75rem;font-weight:700;color:var(--purple-text);background:var(--group-label-bg)">Groups</div>';html+=groupMatches.map(g=>'<div class="person-result-item" data-gid="'+escapeHtml(g.id)+'"><strong>'+escapeHtml(g.name)+'</strong> <span style="color:var(--muted);font-size:.85rem">('+(g.members||g.memberUids||[]).length+' people)</span></div>').join('');}
+if(peopleMatches.length){html+='<div style="padding:8px 14px;font-size:.75rem;font-weight:700;color:var(--accent);background:var(--chip-bg)">People</div>';html+=peopleMatches.map(p=>'<div class="person-result-item" data-uid="'+escapeHtml(p.uid)+'">'+escapeHtml(p.name)+'</div>').join('');}
 if(!html){
   var hint=(savedGroups&&savedGroups.length)?'No matches for "'+escapeHtml(q)+'"':'No saved groups yet — assign 2+ people and enter a group name, then Add Event';
-  results.innerHTML='<div style="color:#7a8fac;padding:12px">'+hint+'</div>';
+  results.innerHTML='<div style="color:var(--muted);padding:12px">'+hint+'</div>';
   results.classList.add('open');
   return;
 }

@@ -153,8 +153,8 @@ const q=input.value.trim().toLowerCase();
 selectedGroupId=null;
 if(!q){results.classList.remove('open');results.innerHTML='';return}
 const matches=savedGroups.filter(g=>(g.name||'').toLowerCase().indexOf(q)!==-1).slice(0,12);
-if(!matches.length){results.innerHTML='<div style="color:#7a8fac">No saved group — keep typing to create a new one</div>';results.classList.add('open');return}
-results.innerHTML=matches.map(g=>'<div class="person-result-item" data-gid="'+escapeHtml(g.id)+'"><strong>'+escapeHtml(g.name)+'</strong> <span style="color:#7a8fac;font-size:.85rem">('+(g.members||g.memberUids||[]).length+' people)</span></div>').join('');
+if(!matches.length){results.innerHTML='<div style="color:var(--muted)">No saved group — keep typing to create a new one</div>';results.classList.add('open');return}
+results.innerHTML=matches.map(g=>'<div class="person-result-item" data-gid="'+escapeHtml(g.id)+'"><strong>'+escapeHtml(g.name)+'</strong> <span style="color:var(--muted);font-size:.85rem">('+(g.members||g.memberUids||[]).length+' people)</span></div>').join('');
 results.querySelectorAll('.person-result-item').forEach(function(el){
 el.addEventListener('touchstart',function(e){e.preventDefault();selectSavedGroup(el.getAttribute('data-gid'));},{passive:false});
 el.addEventListener('mousedown',function(e){e.preventDefault();selectSavedGroup(el.getAttribute('data-gid'));});
