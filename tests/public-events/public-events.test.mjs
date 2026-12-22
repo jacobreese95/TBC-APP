@@ -65,9 +65,15 @@ function installFetch(log) {
     const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
     if (url.startsWith('https://oauth2.googleapis.com/token')) return J({ access_token: 'fake', expires_in: 3600 });
     if (url.includes('/documents/events?')) return J({ documents: EVENTS.map(e => { const { id, ...d } = e; return doc('events', id, d); }) });
-    if (url.includes('/documents/users?')) if (USERS) return J({ documents: USERS.map(u => { const { id, ...d } = u; return doc('users', id, d); }) });
-    return J({ documents: [doc('users', 'u1', { approved: true, reminderPrefs: { enabled: true, allPublic: true, offsets: [1440] } })] });
-    if (url.includes('/fcmTokens')) return J({ documents: [doc('users/u1/fcmTokens', 't1', { token: 'tok1' })] });
+    // T1: braces so the default users list is returned only for the users list request;
+    // without them the next line returned for every later URL and the mocks below never ran.
+    if (url.includes('/documents/users?')) {
+      if (USERS) return J({ documents: USERS.map(u => { const { id, ...d } = u; return doc('users', id, d); }) });
+      return J({ documents: [doc('users', 'u1', { approved: true, reminderPrefs: { enabled: true, allPublic: true, offsets: [1440] } })] });
+    }
+    // One device token per user (tokens are stored under users/{uid}/fcmTokens).
+    const fcm = url.match(/\/documents\/users\/([^/?]+)\/fcmTokens/);
+    if (fcm) return J({ documents: [doc('users/' + fcm[1] + '/fcmTokens', 't1', { token: 'tok-' + fcm[1] })] });
     if (url.includes('pushReminderLog') && method === 'POST') return J({});
     if (url.includes('fcm.googleapis.com')) return J({ name: 'ok' });
     return J({ error: 'unexpected ' + url }, 500);
@@ -155,14 +161,18 @@ test('reminder cron: allPublic reminders follow the series doc flag only', async
     // run via the manual trigger is secret-protected; call scheduled() instead
     let p; const ctx = { waitUntil(x) { p = x; } };
     await worker.scheduled({ scheduledTime: Date.now() }, { FCM_SERVICE_ACCOUNT: SA }, ctx);
-    await p;
+    const summary = await p;
+    // T1: the FCM path must really run (token lookup + send), not just the log claims.
+    assert.equal(summary.sent, 3);
+    assert.equal(log.filter(l => l.url.includes('fcm.googleapis.com')).length, 3);
+    assert.ok(log.some(l => l.url.includes('/fcmTokens')), 'token subcollection was read');
     const claims = log.filter(l => l.url.includes('pushReminderLog') && l.method === 'POST').map(l => decodeURIComponent(new URL(l.url).searchParams.get('documentId')));
     const series = claims.map(c => c.split('_')[0]).sort();
     assert.deepEqual(series, ['pubMusic', 'pubSeriesOccPrivate', 'pubWC']);
   } finally { restore(); }
 });
 
-test('L1: reminder cron skips profiles with no approved field, unless they are admins', async () => {
+test('L1/L1b: reminder cron only includes profiles with approved === true (admins included)', async () => {
   const log = []; const restore = installFetch(log);
   try {
     const start = new Date(Date.now() + 1440 * 60000 - 5 * 60000);
@@ -175,6 +185,8 @@ test('L1: reminder cron skips profiles with no approved field, unless they are a
       { id: 'noApprovedField', role: 'member', reminderPrefs: prefs },
       { id: 'pendingFalse', approved: false, role: 'member', reminderPrefs: prefs },
       { id: 'adminNoField', role: 'admin', reminderPrefs: prefs },
+      { id: 'adminSuspended', approved: false, role: 'admin', reminderPrefs: prefs },
+      { id: 'adminApproved', approved: true, role: 'admin', reminderPrefs: prefs },
     ];
     let p; const ctx = { waitUntil(x) { p = x; } };
     await worker.scheduled({ scheduledTime: Date.now() }, { FCM_SERVICE_ACCOUNT: SA }, ctx);
@@ -182,6 +194,12 @@ test('L1: reminder cron skips profiles with no approved field, unless they are a
     assert.equal(summary.subscribers, 2);
     const claims = log.filter(l => l.url.includes('pushReminderLog') && l.method === 'POST').map(l => decodeURIComponent(new URL(l.url).searchParams.get('documentId')));
     const uids = [...new Set(claims.map(c => c.split('_').pop()))].sort();
-    assert.deepEqual(uids, ['adminNoField', 'okApproved']);
+    assert.deepEqual(uids, ['adminApproved', 'okApproved']);
+    // T1: each approved subscriber gets the 3 public reminders actually sent through FCM.
+    assert.equal(summary.sent, 6);
+    const sends = log.filter(l => l.url.includes('fcm.googleapis.com'));
+    assert.equal(sends.length, 6);
+    const tokenReads = [...new Set(log.filter(l => l.url.includes('/fcmTokens')).map(l => l.url.match(/users\/([^/]+)\/fcmTokens/)[1]))].sort();
+    assert.deepEqual(tokenReads, ['adminApproved', 'okApproved']);
   } finally { USERS = null; restore(); }
 });

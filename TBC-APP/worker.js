@@ -361,9 +361,11 @@ async function fsDelete(path, tok) {
   await fetch(FS_BASE + '/' + path, { method: 'DELETE', headers: { Authorization: 'Bearer ' + tok } }).catch(() => {});
 }
 
-// L1 (Security review, Dec 22): only an explicit approved === true (or an admin) counts;
-// a profile with no approved field is NOT approved, matching firestore.rules isApproved().
-function isApproved(u) { return !!u && (u.approved === true || roleOf(u) === 'admin'); }
+// L1/L1b (Security review, Dec 22): only an explicit approved === true counts, for admins too;
+// a profile with no approved field, or approved: false, is NOT approved. This matches
+// firestore.rules isAdmin()/isApproved(), which require approved == true for profile-based admins,
+// so a suspended admin (approved: false, role still 'admin') cannot send or receive pushes.
+function isApproved(u) { return !!u && u.approved === true; }
 function roleOf(u) { return String((u && u.role) || '').toLowerCase(); }
 
 // Push tokens are stored in users/{uid}/fcmTokens/{hash}. Tokens saved earlier in the legacy
