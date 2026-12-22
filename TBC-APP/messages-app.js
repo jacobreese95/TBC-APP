@@ -57,6 +57,7 @@
     var convs = C.summarizeConversations(allMsgs, myUid, readMap);
     box.textContent = '';
     if (!convs.length) {
+      if (window.TBCListState) { TBCListState.empty(box, 'No messages yet. Tap "New message" to start a conversation.'); return; }
       var p = document.createElement('p'); p.className = 'dm-empty';
       p.textContent = 'No messages yet. Tap "New message" to start a conversation.';
       box.appendChild(p); return;
@@ -164,8 +165,10 @@
       var last = msgs[msgs.length - 1];
       if (last && last.senderId !== myUid) markIfVisible();
     }, function (err) {
+      console.warn('dm thread', err);
       var box = $('dm-messages'); box.textContent = '';
-      var e = document.createElement('p'); e.className = 'dm-empty'; e.textContent = 'Could not load messages (' + (err.code || 'error') + ').';
+      if (window.TBCListState) { TBCListState.error(box, 'Could not load this conversation right now. Check your connection and try again.', function () { openThread(otherUid); }); return; }
+      var e = document.createElement('p'); e.className = 'dm-empty'; e.textContent = 'Could not load this conversation right now.';
       box.appendChild(e);
     });
     readsUnsub = C.listenDMReads(currentCid, [myUid, otherUid], function (r) { threadReads = r; renderThread(); });
@@ -223,9 +226,18 @@
         n.textContent = 'Direct messages are running in compatibility mode until the new security rules are deployed.';
       }
     });
-    C.listenMyDMs(function (m) { allMsgs = m; renderList(); }, function (e) {
-      var box = $('dm-conv-list'); box.textContent = '';
-      var el = document.createElement('p'); el.className = 'dm-empty'; el.textContent = 'Could not load messages (' + (e.code || 'error') + ').';
+    listenConversations();
+  });
+  var dmListUnsub = null;
+  function listenConversations() {
+    if (dmListUnsub) { try { dmListUnsub(); } catch (e) {} dmListUnsub = null; }
+    if (window.TBCListState) TBCListState.loading('dm-conv-list', 'Loading messages…', { skeleton: true });
+    dmListUnsub = C.listenMyDMs(function (m) { allMsgs = m; renderList(); }, function (e) {
+      console.warn('dm list', e);
+      var box = $('dm-conv-list');
+      if (window.TBCListState) { TBCListState.error(box, 'Could not load your messages right now. Check your connection and try again.', listenConversations); return; }
+      box.textContent = '';
+      var el = document.createElement('p'); el.className = 'dm-empty'; el.textContent = 'Could not load messages right now.';
       box.appendChild(el);
     });
     C.listenMyDMReadMap(function (r) { readMap = r; renderList(); });
@@ -243,5 +255,5 @@
 
     var to = new URLSearchParams(location.search).get('to');
     if (to) openThread(to); else show('dm-list-view');
-  });
+  }
 })();

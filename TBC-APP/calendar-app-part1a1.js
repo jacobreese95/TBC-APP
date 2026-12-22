@@ -182,6 +182,12 @@ eventsEl.appendChild(div);
 modal.classList.add('open');
 }
 async function loadEvents(){
-try{const snapshot=await db.collection('events').get();allEvents=[];snapshot.forEach(doc=>allEvents.push({id:doc.id,...doc.data()}));renderCalendar()}
-catch(err){console.error(err);renderCalendar()}
+var statusEl=document.getElementById('calendar-status');
+if(statusEl&&window.TBCListState)TBCListState.loading(statusEl,'Loading events…');
+try{const snapshot=await db.collection('events').get();allEvents=[];snapshot.forEach(doc=>allEvents.push({id:doc.id,...doc.data()}));
+if(statusEl&&window.TBCListState){if(!allEvents.length)TBCListState.empty(statusEl,'No events yet.');else TBCListState.clear(statusEl);}
+renderCalendar()}
+catch(err){console.error(err);
+if(statusEl&&window.TBCListState)TBCListState.error(statusEl,'Could not load events right now. Check your connection and try again.',loadEvents);
+renderCalendar()}
 }

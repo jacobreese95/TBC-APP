@@ -25,6 +25,8 @@
 .pub-links{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:22px 0}
 .pub-links a{color:#45627c;font-weight:700;text-decoration:none}
 </style>
+<link rel="stylesheet" href="list-state.css">
+<script src="list-state.js"></script>
 </head>
 <body>
 <header><h1>Upcoming Events</h1></header>
@@ -33,7 +35,7 @@
 <p class="pub-head" style="font-weight:700">Temple Baptist Church</p>
 <p class="pub-sub">Public events for the next 90 days · no login needed</p>
 <div class="pub-filters" id="pub-filters" role="group" aria-label="Filter by ministry"></div>
-<div id="pub-list"><p class="pub-empty">Loading events…</p></div>
+<div id="pub-list"></div>
 <div class="pub-links">
 <a href="https://tbcwichita.com" rel="noopener">Church website</a>
 <a href="index.html">Member app</a>
@@ -94,8 +96,9 @@
     list.textContent = '';
     var shown = instances.filter(function (e) { return selected.has(e.ministry || 'Whole Church'); });
     if (!shown.length) {
-      var p = document.createElement('p'); p.className = 'pub-empty'; p.textContent = 'No upcoming public events.';
-      list.appendChild(p); return;
+      if (window.TBCListState) TBCListState.empty(list, 'No upcoming public events.');
+      else { var p = document.createElement('p'); p.className = 'pub-empty'; p.textContent = 'No upcoming public events.'; list.appendChild(p); }
+      return;
     }
     var day = '';
     shown.forEach(function (e) {
@@ -128,6 +131,8 @@
     return { source: 'worker', configured: j.configured !== false, events: Array.isArray(j.events) ? j.events : [] };
   }
 
+  function loadPublicEvents() {
+  if (window.TBCListState) TBCListState.loading('pub-list', 'Loading events…', { skeleton: true });
   loadRaw().then(function (r) {
     var today = new Date(); today.setHours(0, 0, 0, 0);
     var end = new Date(today); end.setDate(end.getDate() + 90);
@@ -139,15 +144,17 @@
     renderFilters(); renderList();
     if (!instances.length && r.source === 'worker' && r.configured === false) {
       var list = document.getElementById('pub-list');
-      var p = document.createElement('p'); p.className = 'pub-empty';
-      p.textContent = 'The public events list is not available yet.';
-      list.appendChild(p);
+      if (window.TBCListState) TBCListState.empty(list, 'The public events list is not available yet.');
+      else { var p = document.createElement('p'); p.className = 'pub-empty'; p.textContent = 'The public events list is not available yet.'; list.appendChild(p); }
     }
-  }).catch(function () {
-    var list = document.getElementById('pub-list'); list.textContent = '';
-    var p = document.createElement('p'); p.className = 'pub-empty'; p.textContent = 'Could not load events right now.';
-    list.appendChild(p);
+  }).catch(function (err) {
+    console.error(err);
+    var list = document.getElementById('pub-list');
+    if (window.TBCListState) TBCListState.error(list, 'Could not load events right now. Check your connection and try again.', loadPublicEvents);
+    else { list.textContent = ''; var p = document.createElement('p'); p.className = 'pub-empty'; p.textContent = 'Could not load events right now.'; list.appendChild(p); }
   });
+  }
+  loadPublicEvents();
 })();
 </script>
 <script src="nav-back.js"></script>

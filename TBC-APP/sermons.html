@@ -32,6 +32,8 @@
         .api-setup input { margin-top: 10px; margin-bottom: 8px; }
         .api-setup button { margin: 0; width: auto; display: inline-block; padding: 10px 16px; font-size: 0.9rem; }
     </style>
+<link rel="stylesheet" href="list-state.css">
+<script src="list-state.js"></script>
 </head>
 <body>
     <button class="hamburger" onclick="toggleMenu()" aria-label="Open menu"><span></span><span></span><span></span></button>
@@ -56,7 +58,7 @@
             <button type="button" id="saveApiKeyBtn">Save key</button>
         </div>
         <div id="streamError" class="stream-error" style="display:none"></div>
-        <div id="featured" class="stream-status">Loading streams…</div>
+        <div id="featured" class="stream-status"></div>
         <div class="section-label" id="recentLabel" style="display:none">Recent livestreams</div>
         <div id="recentList" class="stream-list"></div>
         <a class="yt-link" href="https://www.youtube.com/@TBCWichita1/streams" target="_blank" rel="noopener">Open on YouTube →</a>
@@ -197,11 +199,13 @@
         var key = getApiKey();
         if (!key) {
           document.getElementById('apiSetup').style.display = 'block';
-          document.getElementById('featured').innerHTML = '<div class="stream-status">Add a YouTube API key above to load services.</div>';
+          if (window.TBCListState) TBCListState.empty('featured', 'Add a YouTube API key above to load services.');
+          else document.getElementById('featured').innerHTML = '<div class="stream-status">Add a YouTube API key above to load services.</div>';
           return;
         }
         document.getElementById('apiSetup').style.display = 'none';
-        document.getElementById('featured').innerHTML = '<div class="stream-status">Loading streams…</div>';
+        if (window.TBCListState) TBCListState.loading('featured', 'Loading streams…', { skeleton: true, rows: 2 });
+        else document.getElementById('featured').innerHTML = '<div class="stream-status">Loading streams…</div>';
         try {
           var liveVideo = await fetchLiveNow();
           var streams = await fetchCompletedLivestreams();
@@ -210,7 +214,8 @@
           if (liveVideo) { featured = liveVideo; isLive = true; }
           else if (streams.length) { featured = streams[0]; }
           if (!featured) {
-            document.getElementById('featured').innerHTML = '<div class="stream-status">No livestreams found yet. Check back on Sunday.</div>';
+            if (window.TBCListState) TBCListState.empty('featured', 'No livestreams yet. Check back on Sunday.');
+            else document.getElementById('featured').innerHTML = '<div class="stream-status">No livestreams found yet. Check back on Sunday.</div>';
             return;
           }
           renderFeatured(featured, isLive);
@@ -220,10 +225,12 @@
           var msg = e.message || 'Could not load YouTube streams.';
           if (/API key|keyInvalid|keyExpired|permission|forbidden|403|400/i.test(msg)) {
             document.getElementById('apiSetup').style.display = 'block';
-            msg = 'YouTube API key missing or invalid. Paste a valid key above. (' + msg + ')';
+            msg = 'YouTube API key missing or invalid. Paste a valid key above.';
           }
-          showError(msg);
-          document.getElementById('featured').innerHTML = '<div class="stream-status">Unable to load streams right now.</div>';
+          if (document.getElementById('apiSetup').style.display === 'block') showError(msg);
+          else hideError();
+          if (window.TBCListState) TBCListState.error('featured', 'Unable to load streams right now. Please try again.', loadStreams);
+          else document.getElementById('featured').innerHTML = '<div class="stream-status">Unable to load streams right now.</div>';
         }
       }
       document.getElementById('saveApiKeyBtn').addEventListener('click', function () {

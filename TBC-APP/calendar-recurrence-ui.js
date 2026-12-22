@@ -165,11 +165,20 @@
 
   /* ---------- load + expand ---------- */
   window.loadEvents = async function () {
+    var statusEl = document.getElementById('calendar-status');
+    var S = window.TBCListState;
+    if (statusEl && S) S.loading(statusEl, 'Loading events…');
+    var failed = false;
     try {
       var snapshot = await db.collection('events').get();
       rawEvents = [];
       snapshot.forEach(function (doc) { rawEvents.push(Object.assign({ id: doc.id }, doc.data())); });
-    } catch (err) { console.error(err); }
+    } catch (err) { console.error(err); failed = true; }
+    if (statusEl && S) {
+      if (failed) S.error(statusEl, 'Could not load events right now. Check your connection and try again.', function () { window.loadEvents(); });
+      else if (!rawEvents.length) S.empty(statusEl, 'No events yet.');
+      else S.clear(statusEl);
+    }
     expandVisible();
     renderCalendar();
   };

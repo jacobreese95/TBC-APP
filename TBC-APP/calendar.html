@@ -139,6 +139,8 @@ input.form-input,textarea.form-input,select.form-input{width:100%;padding:12px;m
   .event{font-size:.5rem;padding:1px 2px}
 }
 </style>
+<link rel="stylesheet" href="list-state.css">
+<script src="list-state.js"></script>
 </head>
 <body>
 <button class="hamburger" onclick="toggleDrawer()" aria-label="Open menu"><span></span><span></span><span></span></button>
@@ -170,6 +172,7 @@ input.form-input,textarea.form-input,select.form-input{width:100%;padding:12px;m
 <span id="cal-year"></span>
 </div>
 </div>
+<div id="calendar-status" aria-live="polite"></div>
 <div id="calendar-grid" class="calendar-grid"></div>
 <div id="my-requests-section" style="display:none;margin-top:20px">
 <h3>Your schedule requests</h3>

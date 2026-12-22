@@ -211,12 +211,15 @@ function scheduleMarkChatRead() {
 
 async function loadMessages() {
   const container = document.getElementById('chat-messages');
+  if (container && !container.dataset.rendered && window.TBCListState) TBCListState.loading(container, 'Loading messages…');
   try {
     const snapshot = await db.collection('chats').doc(room).collection('messages').orderBy('createdAt').get();
     await renderMessages(snapshot.docs);
+    if (container && !snapshot.docs.length && window.TBCListState) TBCListState.empty(container, 'No messages yet. Say hello!');
   } catch (e) {
-    if (container) container.innerHTML = '<p style="color:#666;text-align:center;">Could not load messages.</p>';
     console.warn(e);
+    if (container && window.TBCListState) TBCListState.error(container, 'Could not load messages right now. Check your connection and try again.', loadMessages);
+    else if (container) container.innerHTML = '<p style="color:#666;text-align:center;">Could not load messages right now.</p>';
   }
 }
 
@@ -305,10 +308,15 @@ async function init() {
   db.collection('chats').doc(room).collection('messages')
     .orderBy('createdAt')
     .onSnapshot(function (snap) {
-      renderMessages(snap.docs);
+      renderMessages(snap.docs).then(function () {
+        var c = document.getElementById('chat-messages');
+        if (c && !snap.docs.length && window.TBCListState) TBCListState.empty(c, 'No messages yet. Say hello!');
+      });
       scheduleMarkChatRead();
     }, function (err) {
       console.warn(err);
+      var c = document.getElementById('chat-messages');
+      if (c && window.TBCListState && !c.dataset.rendered) TBCListState.error(c, 'Could not load messages right now. Check your connection and try again.', function () { window.location.reload(); });
     });
 }
 
