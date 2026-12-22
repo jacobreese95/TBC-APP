@@ -13,6 +13,16 @@ const pages = listPages();
 test.describe("every page loads cleanly", () => {
   for (const p of pages) {
     test(`/${p}`, async ({ page, baseURL }, testInfo) => {
+      if (p === "sermons.html") {
+        // sermons.html calls the YouTube Data API v3 with the key embedded in the page.
+        // That API is not enabled in the Google Cloud project that owns the key, so YouTube
+        // answers 403 "Permission denied on the service." and the page logs a console error.
+        // Expected to fail until Jacob enables "YouTube Data API v3" (Google Cloud Console ->
+        // APIs & Services -> Library) for that key's project and allows it on the key.
+        // test.fail() keeps this green while it fails and turns it red once it starts passing,
+        // so this marker gets noticed and removed. Only this page's test is affected.
+        test.fail(true, "sermons.html: YouTube Data API v3 not enabled for the API key's Google Cloud project");
+      }
       const src = fs.readFileSync(path.join(siteRoot, p), "utf8");
       const w = watchPage(page, baseURL);
       const resp = await page.goto("/" + p, { waitUntil: "load" });
