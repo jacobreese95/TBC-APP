@@ -42,12 +42,6 @@
 .photos-tile-empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:#fff;background:linear-gradient(135deg,#4cb8b9 0%,#7bafdd 100%);z-index:0}
 .photos-tile-empty .tile-icon{background:rgba(255,255,255,.2);color:#fff}
 
-.home-welcome{max-width:420px;margin:0 auto 14px;padding:0 16px}
-.home-welcome-frame{display:none;position:relative;border-radius:16px;overflow:hidden;background:#1c2a32;aspect-ratio:16/9;box-shadow:var(--shadow)}
-.home-welcome-frame.show{display:block}
-.home-welcome-frame.no-video .home-welcome-unmute{display:none}
-.home-welcome-frame video{width:100%;height:100%;object-fit:cover;display:block}
-.home-welcome-unmute{position:absolute;right:10px;bottom:10px;z-index:2;border:0;border-radius:999px;padding:8px 12px;font-weight:700;font-size:.78rem;background:rgba(0,0,0,.55);color:#fff}
 @media (max-width:360px){.home-grid{gap:8px}.home-tile{min-height:96px;padding:12px 6px 10px}.home-tile .tile-label{font-size:.72rem}.home-tile.photos-tile{min-height:148px;height:148px}}
 </style>
 </head>
@@ -70,14 +64,6 @@
 </div>
 <div class="home-logo-wrap"><img src="tbc-logo-clear.png" alt="Temple Baptist Church Logo" width="1889" height="508"></div>
 <h1 class="home-title">Temple <span>Baptist</span> Church</h1>
-<div class="home-welcome">
-  <div class="home-welcome-frame show" id="homeWelcomeFrame">
-    <video id="homeWelcomeVideo" playsinline muted loop preload="metadata" poster="welcome-poster.jpg" title="Welcome video from Temple Baptist Church">
-      <source src="welcome.mp4" type="video/mp4">
-    </video>
-    <button type="button" class="home-welcome-unmute" id="homeWelcomeUnmute">Tap for sound</button>
-  </div>
-</div>
 <section id="bottomAuth" class="signed-out-prompt" aria-labelledby="signedOutTitle" style="display:none">
 <h2 id="signedOutTitle" class="signed-out-title">Welcome to Temple Baptist Church</h2>
 <p class="signed-out-text">Log in to see church events, ministry chats and your profile.</p>
@@ -131,7 +117,6 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script src="auth.js"></script>
 <script src="home-layout.js"></script>
-<script src="welcome-home.js"></script>
 <script>
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', function () {
