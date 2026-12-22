@@ -31,6 +31,25 @@ input.fi,select.fi{width:100%;padding:12px;margin:4px 0 8px;border:1px solid #dd
 .btn-row button{flex:1}
 .hint{font-size:.8rem;color:#7a8fac;margin:0 0 8px}
 .hidden{display:none}
+
+/* ===== Admin readability (ux/admin-readability): music groups =====
+   Hint text and dark-mode text use theme tokens so they meet WCAG AA; 16px body text
+   on phones and 44px touch targets. Ministry chip colors are unchanged. */
+.hint{font-size:1rem;color:var(--muted,#516077);line-height:1.5}
+.meta{font-size:1rem;color:var(--muted,#516077)}
+.chip,.member-list span{font-size:1rem}
+label.fl{font-size:1rem}
+input.fi,select.fi{font-size:1rem;min-height:44px}
+.member-list button{min-width:44px;min-height:44px;font-size:1.2rem}
+.btn-row button{min-height:44px}
+[data-theme="dark"] .group-card,[data-theme="dark"] .form-box{background:var(--surface);color:var(--text)}
+[data-theme="dark"] .group-card h3,[data-theme="dark"] h3,[data-theme="dark"] h3[style]{color:var(--text) !important}
+[data-theme="dark"] label.fl{color:var(--text)}
+[data-theme="dark"] input.fi,[data-theme="dark"] select.fi{background:var(--input-bg);color:var(--text)}
+[data-theme="dark"] .person-results{background:var(--surface);color:var(--text)}
+[data-theme="dark"] input.fi::placeholder{color:var(--muted);opacity:1}
+[data-theme="dark"] .chip.lead{background:#3b2a47}
+[data-theme="dark"] .chip.song{background:var(--input-bg)}
 </style>
 <link rel="stylesheet" href="list-state.css">
 <script src="list-state.js"></script>
@@ -58,7 +77,7 @@ input.fi,select.fi{width:100%;padding:12px;margin:4px 0 8px;border:1px solid #dd
 </div>
 <div class="member-list" id="memberChips"></div>
 
-<label class="fl">Song lead (picks the song)</label>
+<label class="fl" for="songLeadSelect">Song lead (picks the song)</label>
 <select class="fi" id="songLeadSelect"><option value="">— Select after adding members —</option></select>
 <p class="hint">This is only for who will put the song for this group — not a calendar/app leader role.</p>
 
