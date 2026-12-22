@@ -6,7 +6,6 @@ const ASSETS = [
   '/theme.js',
   '/auth.js',
   '/home-layout.js',
-  '/welcome-home.js',
   '/tbc-logo-clear.png',
   '/tbc-logo-clear-mark.png',
   '/app-icon.png',
