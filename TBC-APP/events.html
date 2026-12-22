@@ -5,9 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Upcoming Events - Temple Baptist Church</title>
 <script src="theme.js"></script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+<link rel="preload" href="fonts/outfit-latin.woff" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="fonts/outfit.css">
+<link rel="stylesheet" href="home-logo.css">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="comms.css">
 <style>
@@ -27,7 +28,6 @@
 </style>
 <link rel="stylesheet" href="list-state.css">
 <link rel="stylesheet" href="mobile-polish.css">
-<script src="list-state.js"></script>
 </head>
 <body>
 <header><h1>Upcoming Events</h1></header>
@@ -42,6 +42,7 @@
 <a href="index.html">Member app</a>
 </div>
 </div>
+<script src="list-state.js"></script>
 <script src="calendar-recurrence.js"></script>
 <script>
 (function () {
@@ -158,6 +159,6 @@
   loadPublicEvents();
 })();
 </script>
-<script src="nav-back.js"></script>
+<script src="nav-back.js" defer></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tbc-app-v29';
+const CACHE_NAME = 'tbc-app-v30';
 const ASSETS = [
   '/',
   '/index.html',
@@ -10,7 +10,25 @@ const ASSETS = [
   '/tbc-logo-clear-mark.png',
   '/app-icon.png',
   '/app-icon-519.png',
-  '/manifest.json'
+  '/manifest.json',
+  // Critical shared files for offline repeat loads (perf/first-load)
+  '/home-logo.css',
+  '/home-logo.js',
+  '/img-fallback.css',
+  '/img-fallback.js',
+  '/comms.css',
+  '/comms.js',
+  '/list-state.css',
+  '/list-state.js',
+  '/form-feedback.css',
+  '/form-feedback.js',
+  '/mobile-polish.css',
+  '/nav-back.js',
+  '/ministry-bar.js',
+  '/fonts/outfit.css',
+  '/fonts/outfit-latin.woff',
+  '/calendar.html',
+  '/events.html'
 ];
 
 const SKIP_CACHE = [
