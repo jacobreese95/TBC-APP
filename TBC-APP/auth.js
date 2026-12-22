@@ -94,6 +94,29 @@ function requireApprovedUser() {
   });
 }
 
+/* Pending-approval guard: signed-in users whose profile is not approved are sent to
+   pending.html from every page that loads auth.js, except the public pages below.
+   Signed-out visitors are left alone (each protected page sends them to login.html). */
+(function redirectPendingUsers() {
+  var PUBLIC_PAGES = ['login.html', 'signup.html', 'pending.html', 'sermons.html', 'give.html', 'events.html', 'about.html'];
+  var path = (window.location.pathname || '').toLowerCase();
+  if (path.indexOf('/bible/') !== -1) return;
+  var file = path.split('/').pop() || '';
+  if (file === '' || file.indexOf('.') === -1) file = file === '' ? 'index.html' : file + '.html';
+  if (PUBLIC_PAGES.indexOf(file) !== -1) return;
+  auth.onAuthStateChanged(async function (user) {
+    if (!user) return;
+    try {
+      var profile = await getUserProfile(user.uid);
+      if (!profile || profile.approved === false) {
+        window.location.replace(getAssetPrefixForPage() + 'pending.html');
+      }
+    } catch (e) {
+      console.warn('pending check', e);
+    }
+  });
+})();
+
 async function isCurrentUserAdmin() {
   const user = auth.currentUser;
   if (!user) return false;

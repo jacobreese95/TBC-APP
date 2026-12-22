@@ -12,6 +12,8 @@ const ministries = ["Nursery", "Music - Singing", "Music - Piano", "Sentry", "Me
 
 function render() {
   const root = document.getElementById('root');
+  // Dedicated ministry calendar/chat pages load app.js but render their own markup (no #root).
+  if (!root) return;
   
   if (!currentUser) {
     root.innerHTML = `
