@@ -44,8 +44,22 @@
   var instances = [];
 
   function key(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
-  // The Worker already returns only public events (public == true).
-  function isPublic(ev) { return ev.public !== false; }
+  // Only events explicitly flagged public: true are shown (Jacob, Dec 22). The Worker
+  // already filters this way and marks each returned event public: true; this is a
+  // second, strict check so an event without the flag (e.g. an older Whole Church
+  // event, or a stale cached response) never appears.
+  function isPublic(ev) { return !!ev && ev.public === true; }
+  // Keep only display overrides from exceptions; ignore any per-occurrence public flag.
+  function safeExceptions(x) {
+    if (!x || typeof x !== 'object') return null;
+    var out = {};
+    Object.keys(x).forEach(function (k) {
+      var e = x[k] || {}, o = { cancelled: !!e.cancelled };
+      ['date', 'time', 'title', 'description'].forEach(function (f) { if (typeof e[f] === 'string' || e[f] === null) o[f] = e[f]; });
+      out[k] = o;
+    });
+    return out;
+  }
   function fmtTime(t) {
     if (!t) return '';
     var p = String(t).split(':'), h = parseInt(p[0], 10);
@@ -115,7 +129,7 @@
     var end = new Date(today); end.setDate(end.getDate() + 90);
     var raw = (r.events || []).filter(isPublic).map(function (e) {
       // keep only public-safe fields client-side too
-      return { id: e.id, title: e.title || e.groupName || 'Church event', date: e.date, time: e.time || null, ministry: e.ministry || 'Whole Church', description: e.description || '', recurrence: e.recurrence || null, exceptions: e.exceptions || null, public: e.public };
+      return { id: e.id, title: e.title || e.groupName || 'Church event', date: e.date, time: e.time || null, ministry: e.ministry || 'Whole Church', description: e.description || '', recurrence: e.recurrence || null, exceptions: safeExceptions(e.exceptions), public: e.public };
     });
     instances = window.TBCRecurrence.expandAll(raw, key(today), key(end));
     renderFilters(); renderList();

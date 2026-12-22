@@ -2,7 +2,7 @@
 const fs = require('fs');
 const { initializeTestEnvironment, assertSucceeds, assertFails } =
   require('@firebase/rules-unit-testing');
-const { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where, addDoc } =
+const { doc, getDoc, setDoc, updateDoc, deleteDoc, deleteField, collection, getDocs, query, where, addDoc } =
   require('firebase/firestore');
 const { ref, uploadBytes, getBytes, deleteObject, listAll } = require('firebase/storage');
 
@@ -393,6 +393,40 @@ async function main() {
   await t('uploader deletes own church photo', () => allow(deleteObject(ref(stOf('music'), 'church-photos/music/1.jpg'))));
   await t('upload to unknown path denied', () => deny(uploadBytes(ref(stOf('admin'), 'other/x.jpg'), bytes(10), jpg)));
   await t('anon cannot list profile-pics', () => deny(listAll(ref(stOf(null), 'profile-pics'))));
+
+
+  // ---- L3 (Security review, Dec 22): event field whitelist + recurrence/exceptions types ----
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'events', 'legacyExtra'), { title: 'Old', ministry: 'Music Ministry', date: '2027-01-03', createdByUid: 'leader', legacyField: 'kept' });
+    await setDoc(doc(db, 'events', 'series1'), { title: 'Weekly', ministry: 'Music Ministry', date: '2027-01-03', createdByUid: 'leader', public: false,
+      recurrence: { freq: 'weekly', interval: 1, byWeekday: [0], until: null, count: null }, exceptions: {}, recurEnd: null });
+  });
+  const base = { title: 'Practice', ministry: 'Music Ministry', date: '2027-01-03', createdByUid: 'leader' };
+  const wk = { freq: 'weekly', interval: 1, byWeekday: [0, 3], until: null, count: null };
+  await t('[L3] leader creates full app-shaped event (schedule + music + recurrence fields)', () => allow(addDoc(collection(leader, 'events'), { ...base,
+    description: 'd', time: '19:00', createdByName: 'L', assignedToUid: 'music', assignedToName: 'm', assignedPeople: [{ uid: 'music', name: 'm' }],
+    assignedUids: ['music'], assignmentStatus: 'pending', songLeadUid: 'music', songLeadName: 'm', song: 'S', groupName: 'G', musicGroupId: 'g1',
+    public: true, recurrence: wk, exceptions: {}, recurEnd: null })));
+  await t('[L3] leader creates monthly nthWeekday series', () => allow(addDoc(collection(leader, 'events'), { ...base,
+    recurrence: { freq: 'monthly', interval: 2, monthlyMode: 'nthWeekday', nth: -1, weekday: 2, until: '2027-12-31', count: null }, exceptions: {}, recurEnd: '2027-12-31' })));
+  await t('[L3] admin creates Nursery/Media/Sentry role events', () => allow(addDoc(collection(admin, 'events'), { title: 'Nursery', ministry: 'Nursery', date: '2027-01-03', createdByUid: 'admin',
+    assignedToUid: 'nursery', assignedToName: 'x', assignedPeople: [{ uid: 'nursery', name: 'n', role: 'R' }], nurseryRoles: { R: { uid: 'nursery', name: 'n' } },
+    mediaRoles: {}, sentryRoles: {}, assignmentStatus: 'pending', assignedUids: ['nursery'] })));
+  await t('[L3] leader cannot create event with an unknown field', () => deny(addDoc(collection(leader, 'events'), { ...base, notes: 'x' })));
+  await t('[L3] leader cannot add an unknown field on update', () => deny(updateDoc(doc(leader, 'events/series1'), { notes: 'x' })));
+  await t('[L3] leader can still edit a legacy event that already has an unknown field', () => allow(updateDoc(doc(leader, 'events/legacyExtra'), { title: 'Old edited', legacyField: 'kept' })));
+  await t('[L3] leader can save a single-occurrence exception (date/time/title/description)', () => allow(updateDoc(doc(leader, 'events/series1'), { 'exceptions.2027-01-10': { date: '2027-01-11', time: '18:00', title: 'Moved', description: 'x' } })));
+  await t('[L3] leader can cancel a single occurrence', () => allow(updateDoc(doc(leader, 'events/series1'), { 'exceptions.2027-01-17': { cancelled: true } })));
+  await t('[L3] leader can turn recurrence off (delete recurrence/recurEnd)', () => allow(updateDoc(doc(leader, 'events/series1'), { recurrence: deleteField(), recurEnd: deleteField(), public: true })));
+  await t('[L3] recurrence must be a map', () => deny(addDoc(collection(leader, 'events'), { ...base, recurrence: 'weekly' })));
+  await t('[L3] recurrence cannot contain unknown keys', () => deny(addDoc(collection(leader, 'events'), { ...base, recurrence: { ...wk, secret: 'x' } })));
+  await t('[L3] recurrence freq must be daily/weekly/monthly', () => deny(addDoc(collection(leader, 'events'), { ...base, recurrence: { ...wk, freq: 'yearly' } })));
+  await t('[L3] recurrence interval must be an int', () => deny(addDoc(collection(leader, 'events'), { ...base, recurrence: { ...wk, interval: 'two' } })));
+  await t('[L3] recurrence byWeekday must be a list', () => deny(addDoc(collection(leader, 'events'), { ...base, recurrence: { ...wk, byWeekday: 'Sunday' } })));
+  await t('[L3] recurrence until must be a string or null', () => deny(addDoc(collection(leader, 'events'), { ...base, recurrence: { ...wk, until: 20271231 } })));
+  await t('[L3] exceptions must be a map', () => deny(addDoc(collection(leader, 'events'), { ...base, exceptions: ['x'] })));
+  await t('[L3] recurEnd must be a string or null', () => deny(addDoc(collection(leader, 'events'), { ...base, recurEnd: 5 })));
 
   const pass = results.filter(r => r.ok).length, fail = results.length - pass;
   console.log('\nTOTAL', results.length, 'PASS', pass, 'FAIL', fail);
