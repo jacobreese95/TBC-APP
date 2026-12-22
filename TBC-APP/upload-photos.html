@@ -368,8 +368,22 @@ async function deleteCurrentPhoto() {
   const p = photos.find(x => x.id === currentLightboxId);
   if (!p) return;
   try {
-    if (p.storagePath) { try { await storage.ref(p.storagePath).delete(); } catch (e) { console.warn(e); } }
-    await db.collection('photos').doc(p.id).delete();
+    // Delete the stored file first. If that fails (unless the file is already
+    // gone), keep the record and report the failure (img-fallback.js).
+    const ops = {
+      storagePath: p.storagePath,
+      deleteFile: function (path) { return storage.ref(path).delete(); },
+      deleteRecord: function () { return db.collection('photos').doc(p.id).delete(); }
+    };
+    if (window.TBCImgFallback && window.TBCImgFallback.deleteGalleryPhoto) {
+      await window.TBCImgFallback.deleteGalleryPhoto(ops);
+    } else {
+      if (ops.storagePath) {
+        try { await ops.deleteFile(ops.storagePath); }
+        catch (e) { if (!(e && e.code === 'storage/object-not-found')) throw e; }
+      }
+      await ops.deleteRecord();
+    }
     closeLightbox();
     showToast('Photo deleted');
   } catch (err) {
