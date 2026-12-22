@@ -106,7 +106,7 @@ function setupDraw() {
         shapeOptions: { color: '#8845a5', weight: 2, fillOpacity: 0.25 }
       },
       rectangle: {
-        shapeOptions: { color: '#4cb8b9', weight: 2, fillOpacity: 0.25 }
+        shapeOptions: { color: '#4f7394', weight: 2, fillOpacity: 0.25 }
       }
     },
     edit: false
@@ -298,7 +298,7 @@ function renderTerritoriesOnMap() {
     var latlngs = t.points.map(function (p) { return [p.lat, p.lng]; });
     var mine = isAssignedToMe(t);
     var poly = L.polygon(latlngs, {
-      color: mine ? '#8845a5' : '#4cb8b9',
+      color: mine ? '#8845a5' : '#4f7394',
       weight: 2,
       fillOpacity: mine ? 0.35 : 0.2
     });
