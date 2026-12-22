@@ -4,9 +4,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Login - TBC Church App</title>
+    <script src="theme.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="auth-page">
     <button class="hamburger" onclick="toggleMenu()" aria-label="Open menu">
         <span></span><span></span><span></span>
     </button>
@@ -25,13 +29,14 @@
         <a href="#" onclick="signOutUser().then(() => window.location.href='index.html')">Logout</a>
     </div>
 
-    <div class="container" style="max-width:360px; margin-top:80px;">
-        <h2 style="text-align:center;">Login</h2>
+    <div class="container auth-card">
+        <a class="auth-logo" href="index.html" aria-label="Temple Baptist Church home"><img src="tbc-logo-clear.png" alt="Temple Baptist Church" width="1889" height="508"></a>
+        <h2 class="auth-title">Login</h2>
         <input type="email" id="email" placeholder="Email">
         <input type="password" id="password" placeholder="Password" autocomplete="current-password">
         <button class="menu-btn" onclick="login()">Login</button>
-        <p style="text-align:center; margin-top:12px;"><a href="signup.html">Create an account</a></p>
-        <p id="error" style="color:#c0392b; text-align:center; display:none;"></p>
+        <p class="auth-alt">New here? <a href="signup.html">Create an account</a></p>
+        <p id="error" class="auth-error" role="alert" style="display:none;"></p>
     </div>
 
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tbc-app-v5';
+const CACHE_NAME = 'tbc-app-v6';
 const ASSETS = [
   '/',
   '/index.html',
@@ -8,6 +8,7 @@ const ASSETS = [
   '/home-layout.js',
   '/welcome-home.js',
   '/tbclogo.jpeg',
+  '/tbc-logo-clear.png',
   '/app-icon.png',
   '/app-icon-519.png',
   '/manifest.json'
