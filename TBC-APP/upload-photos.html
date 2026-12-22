@@ -47,6 +47,8 @@ select{width:100%;height:48px;padding:12px 14px;margin:0 0 10px;border:2px solid
 #lightbox .lb-counter{color:rgba(255,255,255,.85);font-size:.85rem;margin-top:8px}
 .filter-row{margin-bottom:12px}.filter-row select{margin:0}
 </style>
+<link rel="stylesheet" href="list-state.css">
+<script src="list-state.js"></script>
 </head>
 <body>
 <header><h1>Church Photos</h1></header>
@@ -107,7 +109,7 @@ select{width:100%;height:48px;padding:12px 14px;margin:0 0 10px;border:2px solid
 </select>
 </div>
 <div id="galleryGrid" class="gallery-grid">
-<div class="empty-state" style="grid-column:1/-1">Loading photos…</div>
+
 </div>
 </div>
 </div>
@@ -297,15 +299,20 @@ function uploadOne(file, caption, eventTag, onProgress) {
     );
   });
 }
+var photosUnsub = null;
 function loadPhotos() {
-  db.collection('photos').orderBy('createdAt', 'desc').limit(100).onSnapshot(function (snap) {
+  if (window.TBCListState && !photos.length) TBCListState.loading('galleryGrid', 'Loading photos…');
+  if (photosUnsub) { try { photosUnsub(); } catch (e) {} }
+  photosUnsub = db.collection('photos').orderBy('createdAt', 'desc').limit(100).onSnapshot(function (snap) {
     photos = [];
     snap.forEach(function (doc) { photos.push({ id: doc.id, ...doc.data() }); });
     document.getElementById('photoCount').textContent = photos.length ? '(' + photos.length + ')' : '';
     renderGallery();
   }, function (err) {
     console.error(err);
-    document.getElementById('galleryGrid').innerHTML = '<div class="empty-state" style="grid-column:1/-1">Error loading photos: ' + escapeHtml(err.message || String(err)) + '</div>';
+    var g = document.getElementById('galleryGrid');
+    if (window.TBCListState) TBCListState.error(g, 'Could not load photos right now. Check your connection and try again.', function () { TBCListState.loading(g, 'Loading photos…'); loadPhotos(); });
+    else g.innerHTML = '<div class="empty-state" style="grid-column:1/-1">Could not load photos right now.</div>';
   });
 }
 function renderGallery() {
@@ -313,7 +320,8 @@ function renderGallery() {
   const grid = document.getElementById('galleryGrid');
   const list = filter === 'all' ? photos : photos.filter(p => p.event === filter);
   if (!list.length) {
-    grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1">No photos yet. Be the first to upload!</div>';
+    if (window.TBCListState) TBCListState.empty(grid, filter === 'all' ? 'No photos yet. Be the first to upload!' : 'No photos for this event yet.');
+    else grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1">No photos yet. Be the first to upload!</div>';
     return;
   }
   grid.innerHTML = list.map(function (p) {

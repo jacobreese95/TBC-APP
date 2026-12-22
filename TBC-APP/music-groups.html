@@ -32,6 +32,8 @@ input.fi,select.fi{width:100%;padding:12px;margin:4px 0 8px;border:1px solid #dd
 .hint{font-size:.8rem;color:#7a8fac;margin:0 0 8px}
 .hidden{display:none}
 </style>
+<link rel="stylesheet" href="list-state.css">
+<script src="list-state.js"></script>
 </head>
 <body>
 <header>
@@ -77,7 +79,7 @@ input.fi,select.fi{width:100%;padding:12px;margin:4px 0 8px;border:1px solid #dd
 </div>
 
 <h3 style="color:#404040">Groups</h3>
-<div id="groupsList"><p class="hint">Loading…</p></div>
+<div id="groupsList"></div>
 </div>
 
 <div class="nav-overlay" id="overlay" onclick="toggleDrawer()"></div>
@@ -275,9 +277,10 @@ loadGroups();
 
 async function loadGroups(){
 const list=document.getElementById('groupsList');
+if(window.TBCListState)TBCListState.loading(list,'Loading music groups…',{skeleton:true});
 try{
 const snap=await db.collection('musicGroups').get();
-if(snap.empty){list.innerHTML='<p class="hint">No music groups yet.</p>';return}
+if(snap.empty){if(window.TBCListState)TBCListState.empty(list,'No music groups yet.');else list.innerHTML='<p class="hint">No music groups yet.</p>';return}
 const groups=[];
 snap.forEach(doc=>groups.push({id:doc.id,...doc.data()}));
 groups.sort((a,b)=>(a.name||'').localeCompare(b.name||''));
@@ -296,7 +299,7 @@ return '<div class="group-card">'+
 actions+'</div>';
 }).join('');
 }catch(err){
-list.innerHTML='<p class="hint">Could not load groups. Check Firestore rules for musicGroups.</p>';
+if(window.TBCListState)TBCListState.error(list,'Could not load music groups right now. Check your connection and try again.',loadGroups);else list.innerHTML='<p class="hint">Could not load music groups right now.</p>';
 console.error(err);
 }
 }

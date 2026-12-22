@@ -12,6 +12,8 @@
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="comms.css">
+<link rel="stylesheet" href="list-state.css">
+<script src="list-state.js"></script>
 </head>
 <body class="dm-page">
     <header>
@@ -28,7 +30,7 @@
                 <button type="button" class="menu-btn dm-new-btn" id="dm-new-btn">＋ New message</button>
             </div>
             <p class="dm-mode-note" id="dm-mode-note" hidden></p>
-            <div id="dm-conv-list" class="dm-conv-list"><p class="dm-empty">Loading…</p></div>
+            <div id="dm-conv-list" class="dm-conv-list"></div>
         </section>
 
         <!-- New message picker -->

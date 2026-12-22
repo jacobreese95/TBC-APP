@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tbc-app-v9';
+const CACHE_NAME = 'tbc-app-v12';
 const ASSETS = [
   '/',
   '/index.html',

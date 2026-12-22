@@ -9,6 +9,8 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="list-state.css">
+<script src="list-state.js"></script>
 </head>
 <body>
     <header>
@@ -65,9 +67,15 @@
         async function renderChatList() {
             const container = document.getElementById('chat-list');
             container.innerHTML = '';
+            if (window.TBCListState) TBCListState.loading(container, 'Loading chats…');
 
-            const profile = await requireApprovedUser();
-            if (!profile) return;
+            let profile = null;
+            try { profile = await requireApprovedUser(); } catch (e) { console.error(e); }
+            if (!profile) {
+                if (window.TBCListState) TBCListState.error(container, 'Could not load chats right now. Check your connection and try again.', renderChatList);
+                return;
+            }
+            container.innerHTML = '';
 
             const userMinistries = profile.ministries || [];
             const isAdmin = profile.role === 'admin';
