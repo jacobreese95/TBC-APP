@@ -247,12 +247,12 @@ function sendMessage(isPrayer) {
     uid: currentUser.uid,
     isPrayer: !!isPrayer,
     createdAt: firebase.firestore.FieldValue.serverTimestamp()
-  }).then(function () {
+  }).then(function (docRef) {
     isSending = false;
     if (F) { F.setBusy(sendBtn, false); if (prayerBtn) prayerBtn.disabled = false; }
     if (F && isPrayer) F.status('composer-status', 'Prayer request sent.', 'success');
     input.focus();
-    if (window.TBCComms) window.TBCComms.notifyPush({ kind: 'chat', room: room, prayer: !!isPrayer });
+    if (window.TBCComms) window.TBCComms.notifyPush({ kind: 'chat', room: room, prayer: !!isPrayer, messageId: docRef && docRef.id });
   }).catch(function (e) {
     isSending = false;
     if (F) { F.setBusy(sendBtn, false); if (prayerBtn) prayerBtn.disabled = false; }
