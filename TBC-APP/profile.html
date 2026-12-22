@@ -4,6 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Profile - TBC Church App</title>
+    <link rel="stylesheet" href="img-fallback.css">
+    <script src="img-fallback.js"></script>
     <script src="theme.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -116,7 +118,7 @@
         <div class="profile-form">
             <div class="profile-pic-wrap" id="picWrap">
                 <div class="profile-pic-placeholder" id="picPlaceholder">👤</div>
-                <img id="picImg" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" alt="Profile" style="display:none">
+                <img id="picImg" data-fallback="avatar" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" alt="Profile" style="display:none">
             </div>
             <div class="pic-actions" id="picActions" style="display:none">
                 <button type="button" class="menu-btn" style="background:#7a8fac" onclick="document.getElementById('picLibrary').click()">📱 From Photos</button>
@@ -386,10 +388,14 @@
                 showPic(url + '?t=' + Date.now());
                 showPicMsg('Profile picture updated!');
             } catch (err) {
-                console.error(err);
-                var msg = (err && err.message) || 'Upload failed.';
-                if (String(msg).toLowerCase().indexOf('permission') !== -1 || (err && err.code === 'storage/unauthorized')) {
+                // Storage/network failures get one friendly message; the real error goes to the console.
+                // A rules refusal (storage/unauthorized) keeps its specific explanation.
+                var msg;
+                if (String((err && err.message) || '').toLowerCase().indexOf('permission') !== -1 || (err && err.code === 'storage/unauthorized')) {
+                    console.error(err);
                     msg = 'Upload not allowed. Profile pictures must be an image under 5 MB, and you can only change your own picture.';
+                } else {
+                    msg = (window.TBCImgFallback ? window.TBCImgFallback.friendlyUploadError(err, 'Profile picture upload failed') : (console.error(err), 'Photo uploads are temporarily unavailable. Please try again later.'));
                 }
                 showPicMsg(msg, true);
             } finally {

@@ -144,7 +144,7 @@ function safeUrl(url) {
 
 function avatarHtml(photoURL, name) {
   if (photoURL) {
-    return '<img class="msg-avatar" src="' + escapeHtml(safeUrl(photoURL)) + '" alt="">';
+    return '<img class="msg-avatar" data-fallback="avatar" data-fallback-name="' + escapeHtml(name || '') + '" src="' + escapeHtml(safeUrl(photoURL)) + '" alt="">';
   }
   const initial = (name || '?').charAt(0).toUpperCase();
   return '<div class="msg-avatar-ph">' + escapeHtml(initial) + '</div>';

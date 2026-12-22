@@ -626,3 +626,60 @@ button.option-tile.active,
 a[data-admin-only="1"]:not(.is-admin-visible) {
   display: none !important;
 }
+
+/* ===== Signed-out home: one sign-in prompt, public tiles only ===== */
+.signed-out-prompt {
+  max-width: 420px;
+  margin: 4px auto 16px;
+  padding: 18px 18px 14px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  text-align: center;
+}
+.signed-out-title { margin: 0 0 6px; font-size: 1.1rem; font-weight: 700; color: var(--text); }
+.signed-out-text { margin: 0 0 12px; font-size: .92rem; color: var(--muted); }
+.signed-out-prompt .signed-out-login { display: block; width: 100%; margin: 0; }
+.signed-out-signup { margin: 12px 0 0; font-size: .92rem; color: var(--muted); }
+.signed-out-signup a,
+.auth-alt a { color: var(--teal); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+/* .home-tile sets display:flex !important, so hiding member-only tiles needs !important too. */
+body.signed-out #homeGrid #btn-upcoming-events,
+body.signed-out #homeGrid #btn-upload,
+body.signed-out #homeGrid #btn-calendar,
+body.signed-out #homeGrid #btn-chats,
+body.signed-out #homeGrid #btn-messages,
+body.signed-out #homeGrid #btn-directory,
+body.signed-out #homeGrid #btn-soulwinning,
+body.signed-out #homeGrid #btn-profile,
+body.signed-out #homeGrid #btn-admin { display: none !important; }
+/* Remaining public tiles: Bible, Sermons, Give, About -> even 2x2 grid, no orphan tile. */
+body.signed-out #homeGrid { grid-template-columns: repeat(2, 1fr); }
+/* Public events tile: only for signed-out visitors; links to the public no-login calendar (events.html). */
+#homeGrid #btn-public-events { display: none !important; }
+body.signed-out #homeGrid #btn-public-events { display: flex !important; }
+.home-tile.public-events-tile { grid-column: 1 / -1; min-height: 96px; flex-direction: row; justify-content: flex-start; gap: 14px; padding: 14px 16px; text-align: left; }
+.home-tile.public-events-tile .tile-icon { flex-shrink: 0; }
+.home-tile.public-events-tile .events-tile-title { white-space: normal; }
+
+/* ===== Login / signup cards ===== */
+.auth-card {
+  max-width: 380px;
+  margin: 72px auto 32px;
+  padding: 24px 20px 20px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+}
+.auth-logo { display: block; width: min(210px, 70%); margin: 0 auto 14px; }
+.auth-logo img { display: block; width: 100%; height: auto; filter: brightness(0); opacity: .82; }
+[data-theme="dark"] .auth-logo img { filter: none; opacity: 1; }
+.auth-title { text-align: center; margin: 0 0 14px; }
+.auth-note { text-align: center; font-size: .9rem; color: var(--muted); margin: 0 0 12px; }
+.auth-label { display: block; font-size: .85rem; color: var(--muted); margin: 8px 0 4px; }
+.auth-alt { text-align: center; margin: 12px 0 0; color: var(--muted); }
+.auth-error { color: #c0392b; text-align: center; }
+[data-theme="dark"] .auth-error { color: #ff8a80; }
