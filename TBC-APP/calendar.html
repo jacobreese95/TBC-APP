@@ -57,6 +57,14 @@ input.form-input,textarea.form-input,select.form-input{width:100%;padding:12px;m
 .day.empty{
   background:var(--panel-bg);
   color:var(--faint-text);
+}
+/* ux/light-contrast: other-month numbers stay de-emphasized by lighter weight, not by low contrast */
+.day-cell.other-month .day-number,
+.day.empty .day-number{
+  font-weight:500;
+}
+.day-cell.other-month,
+.day.empty{
   border:1px solid var(--border);
 }
 .day-cell.today{

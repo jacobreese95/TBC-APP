@@ -14,7 +14,10 @@
     .nav-row { display: flex; gap: 8px; margin: 12px 0 18px; }
     .nav-row.nav-row-bottom { margin: 18px 0 8px; }
     .nav-row button { flex: 1; margin: 0; height: 44px; font-size: 0.95rem; }
-    .nav-row button:disabled { opacity: 0.45; cursor: default; }
+    /* ux/light-contrast: disabled Prev/Next keeps readable text (was opacity 0.45, 2.28:1).
+       Shown as an outlined button so it still reads as unavailable. */
+    .nav-row button:disabled { opacity: 1; cursor: default; background: var(--surface); background-image: none; color: var(--muted); border-color: var(--border); }
+    .nav-row button:disabled:hover { background: var(--surface); }
     .verse-list { margin: 0; padding: 0; list-style: none; }
     .verse-item { display: flex; flex-wrap: wrap; gap: 10px; padding: 10px 8px; border-radius: 10px; cursor: pointer; -webkit-tap-highlight-color: transparent; scroll-margin-top: 80px; }
     .verse-item:hover, .verse-item:active { background: rgba(79, 115, 148, 0.12); }
