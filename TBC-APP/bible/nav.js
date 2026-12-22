@@ -37,7 +37,7 @@
     '<a href="#" onclick="signOutUser().then(() => window.location.href=\'../../../../index.html\')">Logout</a>' +
     '</div>' +
     '<a id="home-logo-btn" class="home-logo-btn" href="../../../../index.html" title="Home" aria-label="Go to home">' +
-    '<img src="../../../../tbclogo.jpeg" alt="TBC Home">' +
+    '<img src="../../../../tbc-logo-clear-mark.png" alt="TBC Home" width="176" height="176">' +
     '</a>';
 
   function injectNavChrome() {
@@ -46,7 +46,7 @@
     } else if (!document.getElementById('home-logo-btn')) {
       var logo =
         '<a id="home-logo-btn" class="home-logo-btn" href="../../../../index.html" title="Home" aria-label="Go to home">' +
-        '<img src="../../../../tbclogo.jpeg" alt="TBC Home"></a>';
+        '<img src="../../../../tbc-logo-clear-mark.png" alt="TBC Home" width="176" height="176"></a>';
       document.body.insertAdjacentHTML('afterbegin', logo);
     }
   }
