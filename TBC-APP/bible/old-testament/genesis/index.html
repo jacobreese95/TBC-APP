@@ -28,7 +28,7 @@
 </div>
 <header><h1>Genesis</h1></header>
 <div class="container">
-<a class="back-link" href="../index.html">← Back to Old Testament</a>
+<a class="back-link" data-nav-back href="../index.html">← Back to Old Testament</a>
 <input type="text" id="genesis-search" class="search-bar" placeholder="Search Genesis..." oninput="searchGenesis()">
 <div id="search-results"></div>
 <div class="chapter-list" id="chapter-list"></div>
@@ -72,5 +72,6 @@ matches.forEach(v=>{html+=`<div class="search-result" onclick="window.location.h
 resultsDiv.innerHTML=html}
 renderChapters();
 </script>
+<script src="../../../nav-back.js"></script>
 </body>
 </html>
