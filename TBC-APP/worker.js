@@ -1,4 +1,4 @@
-import { eventAudience, canAnnounceEvent, dedupeTokens, isDeadTokenResult, buildServiceAccountJwt, createRateLimiter } from './push-core.js';
+import { eventAudience, canAnnounceEvent, dedupeTokens, isDeadTokenResult, buildServiceAccountJwt, createRateLimiter, canUseRoom, constantTimeEqual, timestampMs } from './push-core.js';
 
 /**
  * Cloudflare Worker: static assets + YouTube API proxy + Webster 1828 proxy
@@ -31,9 +31,12 @@ export default {
     if (url.pathname === '/api/push/run-reminders') {
       if (request.method !== 'POST') return json({ error: 'POST only' }, 405);
       const given = request.headers.get('X-Reminder-Secret') || '';
-      if (!env.REMINDER_TRIGGER_SECRET || given !== env.REMINDER_TRIGGER_SECRET) return json({ error: 'Forbidden' }, 403);
+      // P-7: constant-time comparison. Still fails closed when the secret is not configured.
+      const secretOk = !!env.REMINDER_TRIGGER_SECRET && given !== '' && await constantTimeEqual(given, env.REMINDER_TRIGGER_SECRET);
+      if (!secretOk) return json({ error: 'Forbidden' }, 403);
       try { return json(await runEventReminders(env, Date.now()), 200); }
-      catch (err) { return json({ ok: false, error: err.message }, 502); }
+      // P-8: log only the message; return a generic body.
+      catch (err) { console.error('run reminders failed', err && err.message); return json({ ok: false, error: 'reminders failed' }, 502); }
     }
 
     if (url.pathname === '/api/public-events') {
@@ -338,10 +341,10 @@ async function fsListAll(path, tok) {
   } while (pageToken);
   return out;
 }
-async function fsRunQuery(structuredQuery, tok) {
+async function fsRunQuery(structuredQuery, tok, parentPath) {
   const headers = { 'Content-Type': 'application/json' };
   if (tok) headers.Authorization = 'Bearer ' + tok;
-  const res = await fetch(FS_BASE + ':runQuery', {
+  const res = await fetch(FS_BASE + (parentPath ? '/' + parentPath : '') + ':runQuery', {
     method: 'POST',
     headers,
     body: JSON.stringify({ structuredQuery })
@@ -368,10 +371,12 @@ function roleOf(u) { return String((u && u.role) || '').toLowerCase(); }
 // Push tokens are stored in users/{uid}/fcmTokens/{hash}. Tokens saved earlier in the legacy
 // users/{uid}.fcmTokens map are still read (deduplicated) so existing devices keep receiving pushes.
 async function tokensForUser(uid, tok, compat, userDoc) {
-  const docs = await fsListAll('users/' + uid + '/fcmTokens', tok);
-  const out = docs.map(d => ({ token: d.token, path: 'users/' + uid + '/fcmTokens/' + d.id, uid })).filter(t => t.token);
+  // P-4: encode the uid so it cannot change the Firestore path.
+  const uidPath = 'users/' + encodeURIComponent(String(uid));
+  const docs = await fsListAll(uidPath + '/fcmTokens', tok);
+  const out = docs.map(d => ({ token: d.token, path: uidPath + '/fcmTokens/' + encodeURIComponent(String(d.id)), uid })).filter(t => t.token);
   const seen = new Set(out.map(t => t.token));
-  const u = userDoc || await fsGet('users/' + uid, tok).catch(() => null);
+  const u = userDoc || await fsGet(uidPath, tok).catch(() => null);
   const map = (u && u.fcmTokens) || {};
   Object.keys(map).forEach(id => {
     const t = map[id] && map[id].token;
@@ -406,8 +411,40 @@ async function pruneToken(t, tok, compat) {
 
 // At most 10 event announcements per leader/admin per 10 minutes, and one per event per action per minute
 // (stops double-sends from a retried save).
+//
+// P-3 (Security review, Dec 22): these limits, and the chat/DM limits below, are kept in Worker
+// memory and are therefore per isolate. Cloudflare runs many isolates across locations and
+// recycles them, so the limits are best effort, not a hard global cap. Also, when a limiter's map
+// passes 5000 keys it clears every counter (see createRateLimiter in push-core.js). Behavior is
+// left as is for now; a durable counter (Durable Object, KV, or a Firestore doc) would make it exact.
 const eventSendLimit = createRateLimiter(10, 10 * 60000);
 const eventDupLimit = createRateLimiter(1, 60000);
+// P-2: per-sender limits for chat and DM pushes, and one push per chat/DM message.
+const chatSendLimit = createRateLimiter(20, 10 * 60000);
+const dmSendLimit = createRateLimiter(20, 10 * 60000);
+const messageDupLimit = createRateLimiter(1, 10 * 60000);
+// P-1: a chat push must follow a message this sender posted in the room within this window.
+const CHAT_MESSAGE_MAX_AGE_MS = 5 * 60000;
+
+// Finds the sender's most recent message in chats/{room}/messages and returns it only if it is
+// recent. Equality filter only, so no composite index is needed.
+async function recentChatMessageFrom(room, senderUid, tok, nowMs) {
+  const rows = await fsRunQuery({
+    from: [{ collectionId: 'messages' }],
+    where: { fieldFilter: { field: { fieldPath: 'uid' }, op: 'EQUAL', value: { stringValue: String(senderUid) } } },
+    limit: 50
+  }, tok, 'chats/' + encodeURIComponent(room));
+  let best = null, bestMs = -Infinity;
+  rows.forEach(m => {
+    if (m.uid !== senderUid) return;
+    const ms = timestampMs(m.createdAt);
+    if (!Number.isFinite(ms)) return;
+    if (ms > bestMs) { bestMs = ms; best = m; }
+  });
+  if (!best) return null;
+  if (bestMs > nowMs + 60000 || nowMs - bestMs > CHAT_MESSAGE_MAX_AGE_MS) return null;
+  return best;
+}
 
 async function handlePushSend(request, env) {
   if (request.method === 'OPTIONS') {
@@ -459,13 +496,30 @@ async function handlePushSend(request, env) {
         exists = !!m && m.kind === 'dm' && m.senderId === senderUid && m.cid === cid;
       }
       if (!exists) return json({ ok: false, error: 'Message not found' }, 404);
-      recipients = [toUid];
+      // P-2: one push per DM message, and a per-sender limit.
+      if (!messageDupLimit('dm:' + cid + ':' + String(body.messageId || ''))) {
+        return json({ ok: true, configured: true, duplicate: true, sent: 0 }, 200);
+      }
+      if (!dmSendLimit(senderUid)) return json({ ok: false, error: 'Too many message notifications; try again later' }, 429);
+      // P-4: only approved recipients get DM pushes.
+      const recipient = await fsGet('users/' + encodeURIComponent(toUid), tok);
+      recipients = isApproved(recipient) ? [toUid] : [];
       title = senderName;
       text = 'Sent you a message';
       link = '/messages.html?to=' + encodeURIComponent(senderUid);
     } else if (kind === 'chat') {
       const room = String(body.room || '');
       if (!PUSH_ROOMS.includes(room)) return json({ ok: false, error: 'Unknown room' }, 400);
+      // P-1: the sender must be allowed in the room, the same way firestore.rules canUseRoom decides.
+      if (!canUseRoom(sender, room)) return json({ ok: false, error: 'Not a member of this room' }, 403);
+      // P-1: and must have posted a message there recently (the client calls this right after saving one).
+      const chatMsg = await recentChatMessageFrom(room, senderUid, tok, Date.now());
+      if (!chatMsg) return json({ ok: false, error: 'No recent message from this sender in this room' }, 404);
+      // P-2: one push per chat message (replays and retries are ignored), plus a per-sender limit.
+      if (!messageDupLimit('chat:' + room + ':' + chatMsg.id)) {
+        return json({ ok: true, configured: true, duplicate: true, sent: 0 }, 200);
+      }
+      if (!chatSendLimit(senderUid)) return json({ ok: false, error: 'Too many message notifications; try again later' }, 429);
       const users = await fsRunQuery({ from: [{ collectionId: 'users' }], where: { fieldFilter: { field: { fieldPath: 'approved' }, op: 'EQUAL', value: { booleanValue: true } } } }, tok);
       recipients = users.filter(u => {
         if (u.id === senderUid) return false;
@@ -520,7 +574,9 @@ async function handlePushSend(request, env) {
     }
     return json({ ok: true, configured: true, recipients: recipients.length, targets: targets.length, sent, failed, pruned }, 200);
   } catch (err) {
-    return json({ ok: false, configured: true, error: err.message || 'push failed' }, 502);
+    // P-8: don't expose upstream error details (paths, status codes) to the caller.
+    console.error('push send failed', err && err.message);
+    return json({ ok: false, configured: true, error: 'push failed' }, 502);
   }
 }
 
