@@ -4,7 +4,8 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "firebase emulators:exec --project demo-tbc --only firestore,storage \"node rules.test.cjs\""
+    "test": "firebase emulators:exec --project demo-tbc --only firestore,storage \"node rules.test.cjs\"",
+    "test:rules": "firebase emulators:exec --project demo-tbc --only firestore,storage \"node rules.test.cjs && node content.test.cjs\""
   },
   "keywords": [],
   "author": "",

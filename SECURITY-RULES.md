@@ -17,7 +17,7 @@ Setting claims needs the Admin SDK (a service account) in a trusted local script
   - Get: your own doc, an admin, or an approved member reading an approved profile.
   - List: admins can list all. Approved members can only run queries limited to `approved == true`.
   - Create: a user can create only their own doc, with `approved == false`, `role` absent or `'member'`, and empty `leaderOf`/`ministries`. Admins can create any profile.
-  - Update by the owner: cannot touch `approved`, `role`, `leaderOf`, `ministries`, `admin`, or `isAdmin`. Only these fields are allowed: name, email, phone, address, birthday, churchJoinedYear/Date, photoURL/photoPath/photoUpdatedAt, theme, songs, websiteHome, chatReads, dmReads, fcmTokens, reminderPrefs. Field types and lengths are checked.
+  - Update by the owner: cannot touch `approved`, `role`, `leaderOf`, `ministries`, `admin`, or `isAdmin`. Only these fields are allowed: name, email, phone, address, birthday, churchJoinedYear/Date, photoURL/photoPath/photoUpdatedAt, theme, songs, chatReads, dmReads, fcmTokens, reminderPrefs. Field types and lengths are checked.
   - Avatars (decision d): an unapproved owner cannot change `photoURL`, `photoPath`, or `photoUpdatedAt`, and a new signup cannot create a profile that includes them. Approved owners and admins still can.
   - Update by others (decision c): only the Music Ministry leader (approved, `Music Ministry` in `leaderOf`) and admins may update `songs`, `musicGroupIds`, and `musicGroupNames` on another member's profile. The song lists are `users/{uid}.songs` and `musicGroups/{id}.songs`; `musicGroupIds`/`musicGroupNames` record group membership. Each member may edit only their own `songs`. Leaders of other ministries get no song rights, and neither does a user with `role == 'leader'` who is only a Music Ministry member without leading it.
   - Update of privilege fields, and delete: admin only.
@@ -48,7 +48,7 @@ Setting claims needs the Admin SDK (a service account) in a trusted local script
 - **soulWinningTerritories:** approved members read. Soul Winning leaders/admins manage. An assigned member may update only `assignedPeople`, which holds their `responseStatus`.
 - **soulWinningAssignments:** the assignee, the creator, or a manager can read. Managers create and delete. The assignee may update only `status` and `respondedAt`.
 - **settings/*:** approved members read. Admins write.
-- **website/home:** public read. Admin-only write.
+- **website/home:** public get of `website/home` only. Admin-only list. Admin-only create/update of `website/home`. No delete. (Locked down for F-SC2.)
 
 ## storage.rules
 - **profile-pics/{uid}/avatar.jpg**
@@ -93,7 +93,7 @@ The original draft checks cover:
 8. **Per-occurrence `exceptions.<date>.public`:** rules can only check the series-level `public` flag.
 9. **Compat-mode comms:** the conversations query succeeds (empty is fine), so comms switches to `conversations` mode. Compat reads of other users' top-level `messages` are denied to non-participants, which is intended. Compat push tokens and read receipts stored on the user doc (`fcmTokens`, `dmReads`, `chatReads`) are still readable by approved members who can read that profile.
 10. **Cross-user `songs` update** (`calendar-app-part2.js:67`, which adds a song to the assigned song lead's profile): allowed only for the Music Ministry leader (`leaderOf`) and admins. Leaders of other ministries who schedule music would be denied, and the code already catches that error.
-11. **Main website editor** (`site-content.js`): a non-admin's write to `website/home` is denied. Their own `users/{uid}.websiteHome` copy still saves, and the editor reports success if either write succeeds.
+11. **Main website editor** (`site-content.js`): a non-admin's write to `website/home` is denied. Their own `users/{uid}.websiteHome` copy still saves, and the editor reports success if either write succeeds. Update (F-SC2): owners can no longer write `websiteHome`.
 12. **Storage profile pictures:** the client allows up to 15 MB before resizing. Uploads are resized client-side, but anything still over 5 MB will be refused.
 13. **Chat rooms:** a leader whose `leaderOf` names a room can use it even if it isn't in `ministries`. Unknown room ids are denied to non-admins.
 
@@ -116,3 +116,12 @@ Console alternative:
 **Cross-service rules:** `storage.rules` reads Firestore to check `approved`. When these Storage rules are published, the console asks to grant the Firebase Storage service agent read access to Cloud Firestore. Accept that grant. Otherwise the approval check fails and approved members' avatar uploads are denied. If the prompt doesn't appear, check in IAM whether the Storage service agent has the "Firebase Rules Firestore Service Agent" role.
 
 After deploying, smoke-test these: sign up, admin approval, directory, calendar, a volunteer reply, a ministry chat, a DM, a photo upload, and the public events page.
+
+## Visual editor content (`content`, `contentDrafts`, `contentHistory`), branch `feature/sitecontent-rules`, not deployed
+See `RULES.md`, which has the findings-to-fix table for the Security review of 82d11c6.
+- `content/{site}_{page}` (homepage `main_home`): public get, admin-only list, admin write, no delete. No `updatedBy`.
+- `contentDrafts/{site}_{page}`: admin read/write. `updatedBy` required.
+- `contentHistory/{site}_{page}/versions/{v}`: admin read, admin create, append-only. The snapshot must match the published doc after the write.
+- Writes need `schemaVersion == 1`, `updatedAt == request.time`, an allowed `site`, and a `version` that starts at 1 and increases by exactly 1.
+- Legacy: `website/home` is public get only, admin-only list, admin create/update, no delete. `users/{uid}.websiteHome` can no longer be written by its owner.
+- Admin means the existing `isAdmin()`.
