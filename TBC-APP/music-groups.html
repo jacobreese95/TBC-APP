@@ -9,27 +9,27 @@
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 <style>
-.group-card{background:#fff;border:1px solid rgba(122,143,172,.35);border-radius:var(--radius);padding:16px;margin:12px 0;box-shadow:0 2px 8px rgba(64,64,64,.06)}
-.group-card h3{margin:0 0 8px;color:#404040}
-.meta{font-size:.85rem;color:#7a8fac;margin:4px 0}
+.group-card{background:var(--surface);border:1px solid rgba(122,143,172,.35);border-radius:var(--radius);padding:16px;margin:12px 0;box-shadow:0 2px 8px rgba(64,64,64,.06)}
+.group-card h3{margin:0 0 8px;color:var(--text)}
+.meta{font-size:.85rem;color:var(--muted);margin:4px 0}
 .chip-row{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 .chip{background:var(--chip-bg);border:1px solid var(--blue-strong);border-radius:var(--btn-radius);padding:4px 10px;font-size:.85rem;color:#404040}
 .chip.lead{background:#f3e8ff;border-color:#8845a5}
-.chip.song{background:#f7fafb;border-color:#7a8fac}
-.form-box{background:#fff;padding:16px;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.08);margin:12px 0 20px}
-label.fl{display:block;font-weight:600;margin:10px 0 4px;color:#404040}
-input.fi,select.fi{width:100%;padding:12px;margin:4px 0 8px;border:1px solid #ddd;border-radius:8px;box-sizing:border-box}
+.chip.song{background:var(--drop-bg);border-color:var(--slate)}
+.form-box{background:var(--surface);padding:16px;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.08);margin:12px 0 20px}
+label.fl{display:block;font-weight:600;margin:10px 0 4px;color:var(--text)}
+input.fi,select.fi{width:100%;padding:12px;margin:4px 0 8px;border:1px solid var(--border);border-radius:8px;box-sizing:border-box}
 .person-wrap{position:relative}
-.person-results{position:absolute;left:0;right:0;top:100%;background:#fff;border:2px solid #7a8fac;border-top:none;border-radius:0 0 12px 12px;max-height:180px;overflow-y:auto;z-index:40;display:none}
+.person-results{position:absolute;left:0;right:0;top:100%;background:var(--surface);border:2px solid var(--slate);border-top:none;border-radius:0 0 12px 12px;max-height:180px;overflow-y:auto;z-index:40;display:none}
 .person-results.open{display:block}
-.person-results div{padding:10px 12px;cursor:pointer;border-bottom:1px solid #eee}
+.person-results div{padding:10px 12px;cursor:pointer;border-bottom:1px solid var(--border)}
 .person-results div:hover{background:var(--chip-bg)}
 .member-list{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
 .member-list span{display:inline-flex;align-items:center;gap:6px;background:var(--chip-bg);border:1px solid var(--blue-strong);border-radius:var(--btn-radius);padding:4px 10px;font-size:.85rem}
 .member-list button{border:none;background:transparent;color:#c62828;font-weight:700;cursor:pointer}
 .btn-row{display:flex;gap:8px;margin-top:10px}
 .btn-row button{flex:1}
-.hint{font-size:.8rem;color:#7a8fac;margin:0 0 8px}
+.hint{font-size:.8rem;color:var(--muted);margin:0 0 8px}
 .hidden{display:none}
 
 /* ===== Admin readability (ux/admin-readability): music groups =====
@@ -50,6 +50,8 @@ input.fi,select.fi{font-size:1rem;min-height:44px}
 [data-theme="dark"] input.fi::placeholder{color:var(--muted);opacity:1}
 [data-theme="dark"] .chip.lead{background:#3b2a47}
 [data-theme="dark"] .chip.song{background:var(--input-bg)}
+[data-theme="dark"] .chip{color:var(--text)}
+[data-theme="dark"] .chip:not(.song):not(.lead),[data-theme="dark"] .member-list span{color:#404040}
 </style>
 <link rel="stylesheet" href="list-state.css">
 <script src="list-state.js"></script>
@@ -66,7 +68,7 @@ input.fi,select.fi{font-size:1rem;min-height:44px}
 
 <div id="manage-section" class="hidden">
 <div class="form-box">
-<h3 style="margin-top:0;color:#404040" id="form-heading">New Group</h3>
+<h3 style="margin-top:0;color:var(--text)" id="form-heading">New Group</h3>
 <label class="fl" for="groupName">Group name *</label>
 <input class="fi" id="groupName" placeholder="e.g. Sunday Trio">
 
@@ -98,13 +100,13 @@ input.fi,select.fi{font-size:1rem;min-height:44px}
 <p class="hint">You can see groups you belong to below. Only Music leaders/admins can create or edit groups.</p>
 </div>
 
-<h3 style="color:#404040">Groups</h3>
+<h3 style="color:var(--text)">Groups</h3>
 <div id="groupsList"></div>
 </div>
 
 <div class="nav-overlay" id="overlay" onclick="toggleDrawer()"></div>
 <div class="nav-drawer" id="drawer">
-<h3 style="margin-top:0;color:#404040">Menu</h3>
+<h3 style="margin-top:0;color:var(--text)">Menu</h3>
 <a href="index.html">Home</a>
 <a href="calendar.html">Calendar</a>
 <a href="music-groups.html">Music Groups</a>
@@ -153,7 +155,7 @@ input.addEventListener('input',function(){
 const q=input.value.trim().toLowerCase();
 if(!q){results.classList.remove('open');results.innerHTML='';return}
 const matches=directory.filter(p=>p.name.toLowerCase().includes(q)||(p.email&&p.email.toLowerCase().includes(q))).filter(p=>!selectedMembers.some(m=>m.uid===p.uid)).slice(0,12);
-results.innerHTML=matches.length?matches.map(p=>'<div onclick="addMember(\''+escapeJsSq(p.uid)+'\')">'+escapeHtml(p.name)+'</div>').join(''):'<div style="color:#7a8fac">No matches</div>';
+results.innerHTML=matches.length?matches.map(p=>'<div onclick="addMember(\''+escapeJsSq(p.uid)+'\')">'+escapeHtml(p.name)+'</div>').join(''):'<div style="color:var(--muted)">No matches</div>';
 results.classList.add('open');
 });
 document.addEventListener('click',e=>{if(!e.target.closest('.person-wrap'))results.classList.remove('open')});

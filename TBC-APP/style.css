@@ -32,6 +32,23 @@
   --drawer-bg: #ffffff;
   --msg-received-bg: #ffffff;
   --chat-bg: #f9f9f9;
+  /* ux/dark-mode-tokens: leftovers that used fixed light/dark colors */
+  --toast-bg: #404040; /* toast background, white text */
+  --toast-fg: #ffffff;
+  --tab-bg: #e8eef2; /* inactive tab / progress track */
+  --panel-bg: #f8f8f8; /* other-month day cells, word-study blocks */
+  --hover-bg: #f5f5f5; /* list hover */
+  --drop-bg: #f7fafb; /* drop zone, song chip */
+  --today-bg: #e8f7f7;
+  --today-fg: #1a8a8b;
+  --today-soft-bg: #f0f7fc; /* chat week strip today */
+  --prayer-bg: #f3e8ff;
+  --purple-text: #8845a5;
+  --group-label-bg: #f5eef8;
+  --placeholder: #757575; /* browser default placeholder gray */
+  --faint-text: #aaaaaa; /* other-month day numbers */
+  --bible-heading: #1a3a5c; /* legacy Genesis study pages */
+  --bible-btn: #003087;
 }
 
 [data-theme="dark"] {
@@ -58,6 +75,23 @@
   --drawer-bg: #1a1e27;
   --msg-received-bg: #2a303c;
   --chat-bg: #161a22;
+  /* ux/dark-mode-tokens */
+  --toast-bg: #e8eaed;
+  --toast-fg: #12141a;
+  --tab-bg: #2a303c;
+  --panel-bg: #161a22;
+  --hover-bg: #2a303c;
+  --drop-bg: #1a1e27;
+  --today-bg: #1c3334;
+  --today-fg: #8fe0e1;
+  --today-soft-bg: #243044;
+  --prayer-bg: #3b2a47;
+  --purple-text: #c9a3ea;
+  --group-label-bg: #3b2a47;
+  --placeholder: #9aa8bc;
+  --faint-text: #9aa8bc;
+  --bible-heading: #8cc0ec;
+  --bible-btn: #003087;
 }
 
 * { box-sizing: border-box; }
@@ -577,12 +611,15 @@ button.option-tile.active,
   margin-top: 2px;
 }
 
+/* Placeholders: browser default gray fails on dark input backgrounds */
+::placeholder { color: var(--placeholder); opacity: 1; }
+
 /* Song suggestion chips on calendar (override global white button text) */
 .song-chips button {
   border: 1px solid var(--slate, #7a8fac) !important;
   background: var(--chip-bg) !important;
   background-image: none !important;
-  color: #404040 !important;
+  color: var(--text) !important;
   width: auto !important;
   margin: 0 !important;
   box-shadow: none !important;

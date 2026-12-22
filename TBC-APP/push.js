@@ -110,7 +110,7 @@
     var s1 = document.createElement('strong'); s1.textContent = title;
     var s2 = document.createElement('span'); s2.textContent = body;
     t.appendChild(s1); t.appendChild(s2);
-    t.style.cssText = 'position:fixed;left:12px;right:12px;bottom:16px;z-index:9999;background:#404040;color:var(--on-color);padding:12px 14px;border-radius:12px;display:flex;flex-direction:column;gap:2px;box-shadow:0 4px 16px rgba(0,0,0,.3);cursor:pointer';
+    t.style.cssText = 'position:fixed;left:12px;right:12px;bottom:16px;z-index:9999;background:var(--toast-bg);color:var(--toast-fg);padding:12px 14px;border-radius:12px;display:flex;flex-direction:column;gap:2px;box-shadow:0 4px 16px rgba(0,0,0,.3);cursor:pointer';
     t.addEventListener('click', function () { if (link) location.href = link; else t.remove(); });
     document.body.appendChild(t);
     setTimeout(function () { t.remove(); }, 6000);

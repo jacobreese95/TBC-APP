@@ -153,7 +153,7 @@ const parts=dateStr.split('-');
 const d=new Date(parseInt(parts[0]),parseInt(parts[1])-1,parseInt(parts[2]));
 titleEl.textContent=d.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'});
 eventsEl.innerHTML='';
-if(!events||!events.length){eventsEl.innerHTML='<p style="color:#666">No events on this day.</p>'}
+if(!events||!events.length){eventsEl.innerHTML='<p style="color:var(--muted)">No events on this day.</p>'}
 else{events.forEach(ev=>{
 const div=document.createElement('div');
 div.className='day-event';
@@ -169,7 +169,7 @@ if(ev.assignmentStatus)extra+='<div style="margin-top:6px;font-size:.85rem">Stat
 div.innerHTML='<strong style="display:block">'+nm+'</strong>'+(sg?'<div style="margin-top:4px">'+sg+'</div>':'')+extra+'<div class="ministry-tag" style="background:'+color+'">'+(ev.ministry||'')+'</div>';
 }else{
 if(ev.assignedToName)extra+='<div style="margin-top:6px;font-size:.85rem">Assigned: '+escapeHtml(ev.assignedToName)+'</div>';
-div.innerHTML='<strong>'+escapeHtml(ev.title||'')+'</strong>'+(ev.time?'<div style="margin-top:4px;color:#7a8fac;font-size:.9rem">'+escapeHtml(formatEventTime(ev.time))+'</div>':'')+(ev.description?'<div style="margin-top:6px;color:#555">'+escapeHtml(ev.description)+'</div>':'')+extra+'<div class="ministry-tag" style="background:'+color+'">'+(ev.ministry||'')+'</div>';
+div.innerHTML='<strong>'+escapeHtml(ev.title||'')+'</strong>'+(ev.time?'<div style="margin-top:4px;color:var(--muted);font-size:.9rem">'+escapeHtml(formatEventTime(ev.time))+'</div>':'')+(ev.description?'<div style="margin-top:6px;color:var(--muted)">'+escapeHtml(ev.description)+'</div>':'')+extra+'<div class="ministry-tag" style="background:'+color+'">'+(ev.ministry||'')+'</div>';
 }
 if(canEditEvent(ev)){
   var actions=document.createElement('div');

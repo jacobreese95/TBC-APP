@@ -51,7 +51,7 @@
       '<select id="recur-end" class="form-input"><option value="never">Never (no end date)</option><option value="until">On date</option><option value="count">After a number of times</option></select>' +
       '<input type="date" id="recur-until" class="form-input" style="display:none">' +
       '<input type="number" id="recur-count" class="form-input" min="1" max="500" placeholder="Number of occurrences" style="display:none">' +
-      '<p id="recur-summary" style="font-size:.8rem;color:#7a8fac;margin:6px 0 0"></p>' +
+      '<p id="recur-summary" style="font-size:.8rem;color:var(--muted);margin:6px 0 0"></p>' +
       '</div>' +
       '<label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-weight:600"><input type="checkbox" id="event-public"> Show on the public events page (no login)</label>' +
       '<p id="recur-scope-note" class="recur-badge" style="display:none"></p>';
@@ -515,7 +515,7 @@
             var rb = document.createElement('button');
             rb.type = 'button';
             rb.className = 'remind-btn';
-            rb.style.cssText = 'margin-top:6px;padding:6px 10px;border-radius:10px;border:1px solid #45627c;background:transparent;color:#45627c;font-weight:700;cursor:pointer';
+            rb.style.cssText = 'margin-top:6px;padding:6px 10px;border-radius:10px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-weight:700;cursor:pointer';
             var prefs = currentProfile.reminderPrefs || {};
             var on = Array.isArray(prefs.eventIds) && prefs.eventIds.indexOf(sid) !== -1;
             rb.textContent = on ? '🔔 Reminder on' : '🔕 Remind me';
@@ -535,7 +535,7 @@
           }
           if (isPublic(ev.seriesId ? (seriesDoc(ev.seriesId) || ev) : ev) && currentProfile && (currentProfile.role === 'admin' || (currentProfile.leaderOf || []).indexOf(ev.ministry) !== -1)) {
             var p = document.createElement('div');
-            p.style.cssText = 'font-size:.72rem;color:#7a8fac;margin-top:2px';
+            p.style.cssText = 'font-size:.72rem;color:var(--muted);margin-top:2px';
             p.textContent = '🌐 Public';
             kids[i].appendChild(p);
           }
