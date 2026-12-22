@@ -167,3 +167,19 @@ Jacob's decision (Dec 22): older Whole Church events with no public flag must NO
 - Unchanged: new events still default the checkbox to checked for Whole Church (and no ministry) and unchecked for other ministries. The saved value is always an explicit boolean, so this is a form default, not an inference at read time.
 - `firestore.rules` already allows anonymous reads only when `'public' in d && d.public == true`. No rules change is needed.
 - Tests: `node --test tests/public-events/public-events.test.mjs` runs the real Worker with a mocked fetch (no live Firebase).
+
+## Event push notifications (branch `feat/event-push`, Dec 22, 2026)
+
+- `push-config.js` now holds the public Web Push (VAPID) key, so the profile's "Enable push notifications" button works.
+- Permission is requested only inside `enable()`, which runs from the Enable button click. Nothing asks on page load.
+- iPhone/iPad in Safari (not installed to the Home Screen) shows an "Add to Home Screen" explanation instead of Enable.
+- Pending users: `enable()` refuses unless `users/{uid}.approved === true`, and the profile hides Enable. Rules still let pending owners write their own token docs; see `/workspace/tbc-orchestrator/reports/push-rules-proposal.md` (rules not edited).
+- Token docs `users/{uid}/fcmTokens/{hash(token)}`: `token`, `platform`, `userAgent`, `createdAt` (first write only), `lastSeen` (refreshed at most daily), `updatedAt`.
+- "Turn off on this device" deletes the token doc and calls `deleteToken()`.
+- Worker `POST /api/push/send` `{kind:'event', eventId, action?: 'created'|'updated'}`: verifies the Firebase ID token; sender must be approved and an admin or a leader of the event's ministry (`leaderOf`). The old "creator may announce" allowance is removed.
+- Audience: approved members whose `ministries` include the event's ministry; every approved member for Whole Church (or missing ministry). The sender is skipped.
+- Rate limits (per isolate memory): 10 event announcements per sender per 10 minutes; one per event+action per minute. Over the limit returns 429.
+- Tokens are deduplicated across users. Tokens FCM reports as gone (404 / NOT_FOUND / UNREGISTERED) are pruned after event, DM, chat and reminder sends.
+- Client: new events are announced as before (`tbcOnEventCreated`); edits in `calendar-app-part2.js` now send `action:'updated'`.
+- Shared logic is in `TBC-APP/push-core.js` (imported by `worker.js`).
+- Tests: `tests/unit/event-push.test.mjs`, `tests/push-permission.spec.js`.

@@ -113,6 +113,8 @@ if(isSelf||tbcCanMirrorSongs()){try{await db.collection('users').doc(person.uid)
 }
 }
 if(!editingEventId&&typeof window.tbcOnEventCreated==='function'){try{await window.tbcOnEventCreated(eventRef.id);}catch(e){console.warn(e)}}
+// Event edits: tell members of the ministry (Worker checks the sender is a leader/admin; best effort).
+if(editingEventId&&window.TBCComms&&typeof window.TBCComms.notifyPush==='function'){try{window.TBCComms.notifyPush({kind:'event',eventId:editingEventId,action:'updated'});}catch(e){console.warn(e)}}
 var wasEdit=!!editingEventId;
 var doneMsg=wasEdit?'Event updated.':(isMusic&&groupName?'Saved group "'+groupName+'" with '+selectedPeople.length+' people.':'Event added!')+(songMirrorFailed?' (The song could not be added to the song lead\'s profile.)':'');
 if(F)F.status('eventFormStatus',doneMsg,'success');else alert(doneMsg);
