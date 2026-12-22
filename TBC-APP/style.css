@@ -40,13 +40,13 @@
   --hover-bg: #f5f5f5; /* list hover */
   --drop-bg: #f7fafb; /* drop zone, song chip */
   --today-bg: #e8f7f7;
-  --today-fg: #1a8a8b;
+  --today-fg: #156e6f; /* 5.46:1 on --today-bg (was #1a8a8b, 3.78:1) */
   --today-soft-bg: #f0f7fc; /* chat week strip today */
   --prayer-bg: #f3e8ff;
   --purple-text: #8845a5;
   --group-label-bg: #f5eef8;
   --placeholder: #757575; /* browser default placeholder gray */
-  --faint-text: #aaaaaa; /* other-month day numbers */
+  --faint-text: #6b7280; /* other-month day numbers: 4.55:1 on --panel-bg (was #aaa, 2.19:1) */
   --bible-heading: #1a3a5c; /* legacy Genesis study pages */
   --bible-btn: #003087;
 }
