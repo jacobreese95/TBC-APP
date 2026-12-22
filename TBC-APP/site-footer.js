@@ -3,6 +3,8 @@
   // Copied from the main church site footer (TBC-Website index.html).
   // The bottom ministry bar (Church / Generation One / Academy links) was removed on Dec 22, 2026
   // (Jacob: the app will eventually be a native app). This file was ministry-bar.js.
+  // The footer's Service Times column was removed on Dec 22, 2026 (Jacob: not needed at the bottom).
+  // Service times stay on the About page and in the signed-out events empty state.
   if (document.querySelector('.site-footer')) return;
   var style = document.createElement('style');
   style.textContent =
@@ -19,7 +21,6 @@
   footer.innerHTML =
     '<div class="footer-grid">' +
     '<div><h3>Temple Baptist Church</h3><p>11801 E Lincoln St<br>Wichita, KS 67207</p><p><a href="tel:+13163480260">(316) 348-0260</a><br><a href="mailto:tbcwichita@gmail.com">tbcwichita@gmail.com</a></p></div>' +
-    '<div><h3>Service Times</h3><p>Sunday School &mdash; 9:45 AM<br>Sunday Morning &mdash; 11:00 AM<br>Sunday Evening &mdash; 5:00 PM<br>Wednesday &mdash; 7:00 PM</p></div>' +
     '<div><h3>Quick Links</h3><p><a href="https://tbc-website.jacobreese95.workers.dev/">Church Website</a><br><a href="give.html">Give</a><br><a href="about.html">About</a><br><a href="sermons.html">Sermons &amp; Live</a></p></div>' +
     '</div>' +
     '<div class="footer-bottom"><p>&copy; ' + new Date().getFullYear() + ' Temple Baptist Church &middot; Wichita, Kansas</p></div>';
