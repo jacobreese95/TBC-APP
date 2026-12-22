@@ -116,3 +116,6 @@ Console alternative:
 **Cross-service rules:** `storage.rules` reads Firestore to check `approved`. When these Storage rules are published, the console asks to grant the Firebase Storage service agent read access to Cloud Firestore. Accept that grant. Otherwise the approval check fails and approved members' avatar uploads are denied. If the prompt doesn't appear, check in IAM whether the Storage service agent has the "Firebase Rules Firestore Service Agent" role.
 
 After deploying, smoke-test these: sign up, admin approval, directory, calendar, a volunteer reply, a ministry chat, a DM, a photo upload, and the public events page.
+
+## Visual editor content (`content`, `contentDrafts`, `contentHistory`), branch `feature/sitecontent-rules`, not deployed
+See `RULES.md`. `content/{site}_{page}`: public read, admin write. `contentDrafts/{site}_{page}`: admin read/write. `contentHistory/{site}_{page}/versions/{v}`: admin read, admin create, append-only. Writes need `schemaVersion == 1`, `updatedBy == request.auth.uid`, `updatedAt == request.time`, and a `version` that starts at 1 and increases by exactly 1. Admin means the existing `isAdmin()`. The legacy `website/home` rules are unchanged.

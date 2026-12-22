@@ -38,8 +38,10 @@ if (path.resolve(root, base.firestore.rules) !== found) {
 const port = base.emulators?.firestore?.port || 8080;
 const firebaseBin = path.join(root, "node_modules", ".bin", "firebase");
 const inner = "node --test --test-reporter=spec tests/rules/firestore.rules.suite.mjs";
+// Also run the visual editor content rules tests (tests/rules/content.test.cjs) against the same emulator.
+const innerAll = inner + " && node tests/rules/content.test.cjs";
 const r = spawnSync(firebaseBin, [
-  "emulators:exec", "--only", "firestore", "--project", "demo-tbc-qa", "--config", configPath, inner,
+  "emulators:exec", "--only", "firestore", "--project", "demo-tbc-qa", "--config", configPath, innerAll,
 ], {
   cwd: root,
   stdio: "inherit",

@@ -340,6 +340,92 @@ service cloud.firestore {
       allow write: if isAdmin() && docId == 'home';
     }
 
+    // ---------------- visual editor content (main site + app), shared schema v1 ----------------
+    // Paths (doc id is "{site}_{page}", e.g. main_home, app_home):
+    //   content/{id}                          published. Public read. Admin write.
+    //   contentDrafts/{id}                    working draft. Admin read/write.
+    //   contentHistory/{id}/versions/{v}      published snapshots. Admin read, admin create,
+    //                                         append-only (no update/delete).
+    // Admin = the existing isAdmin() helper (custom claim admin==true, or
+    // users/{uid}.role == 'admin' && approved == true). No separate editor role.
+    //
+    // Version rule (content and contentDrafts): create must have version == 1;
+    // update must have version == previous version + 1 (no skips, repeats, or decrements).
+    // History: the version doc id must be the snapshot's version as a decimal string,
+    // and the snapshot must match the published doc written in the same batch
+    // (getAfter), so history can't record versions that were never published.
+    function validContentId(id) {
+      return id.matches('^[a-z0-9]+_[a-z0-9][a-z0-9_-]{0,63}$');
+    }
+    function contentKeys() {
+      return ['schemaVersion', 'site', 'page', 'version', 'updatedAt', 'updatedBy',
+              'fields', 'images', 'lists', 'layout'];
+    }
+    function optMap(d, k, max) {
+      return !(k in d) || (d[k] is map && d[k].size() <= max);
+    }
+    // Shape shared by published, draft and history snapshots.
+    // updatedAt must be the server time (client sends serverTimestamp()).
+    // Size: rules cannot measure bytes; Firestore's 1 MiB document limit is the hard
+    // ceiling. Key-count caps below bound the structure instead.
+    function validContentShape(d, id) {
+      return d.get('schemaVersion', 0) == 1 &&
+             d.get('version', null) is int &&
+             d.get('updatedBy', '') == request.auth.uid &&
+             d.get('updatedAt', null) == request.time &&
+             d.get('site', '') is string && d.get('page', '') is string &&
+             d.get('site', '') + '_' + d.get('page', '') == id &&
+             optMap(d, 'fields', 300) && optMap(d, 'images', 100) &&
+             optMap(d, 'lists', 100) && optMap(d, 'layout', 100);
+    }
+    function validContentCreate(id, extraKeys) {
+      let d = request.resource.data;
+      return validContentId(id) && validContentShape(d, id) &&
+             d.keys().hasOnly(contentKeys().concat(extraKeys)) &&
+             d.version == 1;
+    }
+    function validContentUpdate(id, extraKeys) {
+      let d = request.resource.data;
+      return validContentId(id) && validContentShape(d, id) &&
+             d.keys().hasOnly(contentKeys().concat(extraKeys)) &&
+             resource.data.get('version', null) is int &&
+             d.version == resource.data.version + 1;
+    }
+
+    match /content/{id} {
+      allow read: if true;
+      allow create: if isAdmin() && validContentCreate(id, []);
+      allow update: if isAdmin() && validContentUpdate(id, []);
+      allow delete: if false;
+    }
+
+    match /contentDrafts/{id} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && validContentCreate(id, ['baseVersion']) &&
+                       request.resource.data.get('baseVersion', 0) is int;
+      allow update: if isAdmin() && validContentUpdate(id, ['baseVersion']) &&
+                       request.resource.data.get('baseVersion', 0) is int;
+      allow delete: if isAdmin();
+    }
+
+    match /contentHistory/{id} {
+      allow read: if isAdmin();
+      allow write: if false;
+
+      match /versions/{v} {
+        allow read: if isAdmin();
+        allow create: if isAdmin() && validContentId(id) &&
+                         request.resource.data.keys().hasOnly(contentKeys().concat(['publishedAt', 'publishedBy', 'note'])) &&
+                         validContentShape(request.resource.data, id) &&
+                         v == string(request.resource.data.version) &&
+                         request.resource.data.get('publishedBy', request.auth.uid) == request.auth.uid &&
+                         optStr(request.resource.data, 'note', 500) &&
+                         existsAfter(/databases/$(database)/documents/content/$(id)) &&
+                         getAfter(/databases/$(database)/documents/content/$(id)).data.get('version', null) == request.resource.data.version;
+        allow update, delete: if false;
+      }
+    }
+
     // ---------------- deny everything else ----------------
     match /{document=**} {
       allow read, write: if false;
