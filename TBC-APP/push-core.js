@@ -104,3 +104,37 @@ export function createRateLimiter(limit, windowMs) {
     return true;
   };
 }
+
+// Security P-1: same rule as firestore.rules canUseRoom(room): admin, or approved and
+// (Whole Church, or the room is in ministries, or the room is in leaderOf).
+export function canUseRoom(u, room) {
+  if (!approvedUser(u)) return false;
+  if (roleOfUser(u) === 'admin') return true;
+  if (room === WHOLE_CHURCH) return true;
+  const mins = Array.isArray(u.ministries) ? u.ministries : [];
+  const leads = Array.isArray(u.leaderOf) ? u.leaderOf : [];
+  return mins.includes(room) || leads.includes(room);
+}
+
+// Security P-7: compares two secrets without leaking how much matched through timing.
+// Both are hashed first so the compared values always have the same length.
+export async function constantTimeEqual(a, b) {
+  const enc = new TextEncoder();
+  const [ha, hb] = await Promise.all([
+    crypto.subtle.digest('SHA-256', enc.encode(String(a == null ? '' : a))),
+    crypto.subtle.digest('SHA-256', enc.encode(String(b == null ? '' : b)))
+  ]);
+  const x = new Uint8Array(ha), y = new Uint8Array(hb);
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
+  return diff === 0;
+}
+
+// Milliseconds for a Firestore timestamp (decoded as an ISO string), or NaN.
+export function timestampMs(v) {
+  if (v == null) return NaN;
+  if (typeof v === 'number') return v;
+  if (typeof v === 'string') return Date.parse(v);
+  if (typeof v === 'object' && typeof v.toMillis === 'function') return v.toMillis();
+  return NaN;
+}
