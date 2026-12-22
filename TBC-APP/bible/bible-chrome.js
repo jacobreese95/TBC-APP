@@ -50,8 +50,10 @@
     a.title = 'Home';
     a.setAttribute('aria-label', 'Go to home');
     var img = document.createElement('img');
-    img.src = prefix + 'tbclogo.jpeg';
+    img.src = prefix + 'tbc-logo-clear-mark.png';
     img.alt = 'TBC Home';
+    img.width = 176;
+    img.height = 176;
     img.onerror = function () {
       a.textContent = 'Home';
       a.style.cssText =
