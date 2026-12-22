@@ -5,7 +5,9 @@
   --cream: #dedcd0;
   --charcoal: #404040;
   --lime: #b0dc77;
-  --teal: #4cb8b9;
+  --teal: #4cb8b9; /* brand accent teal, kept as a swatch */
+  --blue-strong: #4f7394; /* church site button fill, white text 5.0:1 */
+  --accent: #45627c; /* church site link blue: accent text/links, 4.6:1 on cream */
   --purple: #8845a5;
   --lilac: #ac8ce6;
   --white: #ffffff;
@@ -22,7 +24,7 @@ body {
 }
 
 header {
-  background: linear-gradient(135deg, var(--teal) 0%, var(--sky) 55%, var(--lilac) 100%);
+  background: linear-gradient(135deg, var(--blue-strong) 0%, var(--sky) 55%, var(--lilac) 100%);
   color: white;
   padding: 18px 16px;
   text-align: center;
@@ -33,7 +35,7 @@ header {
 button, .back-btn, .menu-btn, .chapter-btn {
   display: block;
   width: 100%;
-  background: linear-gradient(135deg, var(--teal) 0%, var(--sky) 100%);
+  background: linear-gradient(135deg, var(--blue-strong) 0%, var(--sky) 100%);
   color: white;
   border: none;
   padding: 16px 20px;
