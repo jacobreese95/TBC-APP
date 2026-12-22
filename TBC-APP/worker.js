@@ -361,7 +361,9 @@ async function fsDelete(path, tok) {
   await fetch(FS_BASE + '/' + path, { method: 'DELETE', headers: { Authorization: 'Bearer ' + tok } }).catch(() => {});
 }
 
-function isApproved(u) { return !!u && u.approved !== false; }
+// L1 (Security review, Dec 22): only an explicit approved === true (or an admin) counts;
+// a profile with no approved field is NOT approved, matching firestore.rules isApproved().
+function isApproved(u) { return !!u && (u.approved === true || roleOf(u) === 'admin'); }
 function roleOf(u) { return String((u && u.role) || '').toLowerCase(); }
 
 // Push tokens are stored in users/{uid}/fcmTokens/{hash}. Tokens saved earlier in the legacy
@@ -740,16 +742,25 @@ function publicSafeEvent(ev) {
   if (typeof ev.end === 'string' && ev.end) out.end = ev.end;
   if (typeof ev.endTime === 'string' && ev.endTime) out.endTime = ev.endTime;
   if (typeof ev.recurEnd === 'string' && ev.recurEnd) out.recurEnd = ev.recurEnd;
-  if (ev.recurrence) out.recurrence = ev.recurrence;
-  if (ev.exceptions) {
+  if (ev.recurrence && typeof ev.recurrence === 'object') {
+    // Whitelist the recurrence rule fields only.
+    const rec = {};
+    ['freq', 'interval', 'byWeekday', 'monthlyMode', 'nth', 'weekday', 'until', 'count'].forEach(f => { if (ev.recurrence[f] !== undefined) rec[f] = ev.recurrence[f]; });
+    out.recurrence = rec;
+  }
+  if (ev.exceptions && typeof ev.exceptions === 'object') {
     const ex = {};
     Object.keys(ev.exceptions).forEach(k => {
       const e = ev.exceptions[k] || {};
       ex[k] = { cancelled: !!e.cancelled };
-      ['date', 'time', 'title', 'description'].forEach(f => { if (e[f] !== undefined) ex[k][f] = e[f]; });
+      // Only public-safe display overrides. A per-occurrence `public` (legacy) is dropped:
+      // occurrences always follow the series doc's explicit public flag.
+      ['date', 'time', 'title', 'description'].forEach(f => { if (typeof e[f] === 'string' || e[f] === null) { if (e[f] !== undefined) ex[k][f] = e[f]; } });
     });
     out.exceptions = ex;
   }
+  // Every event returned here passed isPublicEvent (public === true).
+  out.public = true;
   return out;
 }
 // Matches firestore.rules isPublicEvent(): only an explicit public == true is public.
@@ -830,7 +841,9 @@ async function runEventReminders(env, scheduledTime) {
   let instances = [];
   events.forEach(ev => {
     if (!ev.date) return;
-    if (R && ev.recurrence) instances = instances.concat(R.expandEvent(ev, todayKey, horizonKey).map(i => Object.assign({}, i, { seriesId: ev.id })));
+    // Occurrences take the public flag from the series doc only; a per-occurrence
+    // exceptions[date].public (legacy) must not change it.
+    if (R && ev.recurrence) instances = instances.concat(R.expandEvent(ev, todayKey, horizonKey).map(i => Object.assign({}, i, { seriesId: ev.id, public: ev.public })));
     else if (ev.date >= todayKey && ev.date <= horizonKey) instances.push(Object.assign({}, ev, { seriesId: ev.id, occurrenceDate: ev.date }));
   });
 
