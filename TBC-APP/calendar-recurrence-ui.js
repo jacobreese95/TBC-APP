@@ -515,7 +515,7 @@
             var rb = document.createElement('button');
             rb.type = 'button';
             rb.className = 'remind-btn';
-            rb.style.cssText = 'margin-top:6px;padding:6px 10px;border-radius:10px;border:1px solid #4cb8b9;background:transparent;color:#4cb8b9;font-weight:700;cursor:pointer';
+            rb.style.cssText = 'margin-top:6px;padding:6px 10px;border-radius:10px;border:1px solid #45627c;background:transparent;color:#45627c;font-weight:700;cursor:pointer';
             var prefs = currentProfile.reminderPrefs || {};
             var on = Array.isArray(prefs.eventIds) && prefs.eventIds.indexOf(sid) !== -1;
             rb.textContent = on ? '🔔 Reminder on' : '🔕 Remind me';

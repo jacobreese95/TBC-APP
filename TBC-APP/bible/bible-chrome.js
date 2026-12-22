@@ -48,7 +48,7 @@
     img.onerror = function () {
       a.textContent = 'Home';
       a.style.cssText =
-        'position:fixed;top:12px;left:12px;z-index:3000;background:#4cb8b9;color:#fff;' +
+        'position:fixed;top:12px;left:12px;z-index:3000;background:#4f7394;color:#fff;' +
         'padding:10px 12px;border-radius:20px;font-weight:700;text-decoration:none;font-size:0.85rem;';
     };
     a.appendChild(img);
@@ -72,7 +72,7 @@
       '.chapter-bottom-nav{display:flex;gap:12px;margin:28px 0 20px;width:100%;}' +
       '.chapter-nav-btn{flex:1;padding:14px 12px;border:none;border-radius:999px;min-height:44px;' +
       'font-size:1rem;font-weight:600;cursor:pointer;color:#fff;' +
-      'background:var(--btn-primary-bg,#267071);' +
+      'background:var(--btn-primary-bg, #4f7394);' +
       'box-shadow:0 4px 14px rgba(64,64,64,0.12);}' +
       '.chapter-nav-btn:disabled{opacity:0.4;cursor:not-allowed;filter:grayscale(0.3);}' +
       '.chapter-nav-btn:not(:disabled):active{transform:translateY(1px);}';
