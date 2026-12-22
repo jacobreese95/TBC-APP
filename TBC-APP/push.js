@@ -127,7 +127,7 @@
     box.className = 'push-settings';
     var p = document.createElement('p'); p.id = 'push-status';
     var on = document.createElement('button'); on.type = 'button'; on.className = 'menu-btn'; on.id = 'push-enable'; on.textContent = 'Enable push notifications';
-    var off = document.createElement('button'); off.type = 'button'; off.className = 'menu-btn'; off.id = 'push-disable'; off.textContent = 'Turn off on this device'; off.style.background = '#7a8fac';
+    var off = document.createElement('button'); off.type = 'button'; off.className = 'menu-btn'; off.id = 'push-disable'; off.textContent = 'Turn off on this device'; off.classList.add('btn-secondary');
     box.appendChild(p); box.appendChild(on); box.appendChild(off);
     var saveBtn = form.querySelector('button[onclick="saveProfile()"]');
     form.insertBefore(label, saveBtn);

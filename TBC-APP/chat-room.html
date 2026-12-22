@@ -247,7 +247,7 @@
 </head>
 <body>
     <header>
-        <button onclick="history.back()" class="back-btn">← Back</button>
+        <button onclick="history.back()" class="back-link">← Back</button>
         <h1 id="room-title">Chat</h1>
         <button class="hamburger" onclick="toggleDrawer()" aria-label="Open menu">
             <span></span><span></span><span></span>
@@ -284,7 +284,7 @@
         <div class="day-modal-content">
             <h3 id="day-modal-title">&nbsp;</h3>
             <div id="day-modal-events"></div>
-            <button onclick="closeDayModal()" style="width:100%; margin-top:10px; background:#7a8fac; color:white; border:none; padding:12px; border-radius:12px; font-weight:bold;">Close</button>
+            <button class="btn-secondary" onclick="closeDayModal()" style="width:100%; margin-top:10px;">Close</button>
         </div>
     </div>
 

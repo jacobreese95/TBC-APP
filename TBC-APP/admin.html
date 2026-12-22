@@ -94,11 +94,12 @@
             background: var(--surface, #fff);
         }
         .save-btn {
-            background: linear-gradient(135deg, #4cb8b9, #7bafdd);
+            background: var(--btn-primary-bg, #267071);
             color: white;
             border: none;
             padding: 10px 20px;
-            border-radius: 8px;
+            border-radius: var(--btn-radius, 999px);
+            min-height: 44px;
             font-weight: bold;
             cursor: pointer;
             width: 100%;
@@ -204,7 +205,7 @@
     </div>
 
     <div class="container">
-        <button class="back-btn" onclick="window.location.href='index.html'">← Back to Home</button>
+        <a class="back-link" href="index.html">← Back to Home</a>
 
         <h2>Manage Users</h2>
         <p class="hint">Set role to <strong>Leader</strong>, then check which ministries they lead. Leaders can create calendar events only for those ministries. Edit profile info, photo, songs, and music groups below.</p>

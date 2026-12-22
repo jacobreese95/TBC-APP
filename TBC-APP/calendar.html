@@ -125,7 +125,7 @@ input.form-input,textarea.form-input,select.form-input{width:100%;padding:12px;m
 .option-grid.compact.filter-bar .option-tile .tile-label{font-size:0.68rem !important;line-height:1.15 !important}
 .cal-nav{margin:12px 0 16px;text-align:center}
 .cal-nav-btns{display:flex;gap:10px;width:100%;margin-bottom:10px}
-.cal-nav-btn{flex:1;padding:10px 8px;border-radius:12px;border:2px solid #4cb8b9;background:#fff;color:#4cb8b9;font-weight:700;cursor:pointer;font-size:0.9rem}
+.cal-nav-btn{flex:1;padding:10px 8px;border-radius:12px;border:2px solid var(--btn-secondary-border,#267071);background:var(--surface,#fff);color:var(--btn-secondary-fg,#1f5d5e);font-weight:700;cursor:pointer;font-size:0.9rem}
 .cal-nav-label{text-align:center}
 .cal-nav-label #cal-month{display:block;font-size:1.25rem;font-weight:700;color:var(--text,#404040)}
 .cal-nav-label #cal-year{display:block;font-size:0.95rem;font-weight:600;color:#7a8fac}
@@ -156,7 +156,7 @@ input.form-input,textarea.form-input,select.form-input{width:100%;padding:12px;m
 </div>
 <header><h1>Calendar</h1></header>
 <div class="container">
-<button class="back-btn" onclick="location.href='index.html'">← Back to Home</button>
+<a class="back-link" href="index.html">← Back to Home</a>
 <div class="option-grid compact filter-bar" id="filter-bar"></div>
 <div class="cal-nav">
 <div class="cal-nav-btns">
@@ -210,14 +210,14 @@ input.form-input,textarea.form-input,select.form-input{width:100%;padding:12px;m
 <div id="nurseryRolesWrap" style="display:none"></div>
 <div id="sentryRolesWrap" style="display:none"></div>
 <button id="saveEventBtn" onclick="addEvent()" class="menu-btn" style="margin-top:10px">Add Event</button>
-<button id="cancelEditBtn" type="button" onclick="cancelEditEvent()" class="menu-btn" style="margin-top:8px;display:none;background:#7a8fac">Cancel Edit</button>
+<button id="cancelEditBtn" type="button" onclick="cancelEditEvent()" class="menu-btn btn-secondary" style="margin-top:8px;display:none">Cancel Edit</button>
 </div>
 </div>
 <div class="day-modal" id="day-modal" onclick="if(event.target.id==='day-modal')closeDayModal()">
 <div class="day-modal-content">
 <h3 id="day-modal-title">&nbsp;</h3>
 <div id="day-modal-events"></div>
-<button onclick="closeDayModal()" style="width:100%;margin-top:10px;background:#7a8fac;color:#fff;border:none;padding:12px;border-radius:12px;font-weight:bold">Close</button>
+<button class="btn-secondary" onclick="closeDayModal()" style="width:100%;margin-top:10px;">Close</button>
 </div>
 </div>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>

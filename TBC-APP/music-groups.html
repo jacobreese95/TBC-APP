@@ -66,7 +66,7 @@ input.fi,select.fi{width:100%;padding:12px;margin:4px 0 8px;border:1px solid #dd
 
 <div class="btn-row">
 <button type="button" class="menu-btn" onclick="saveGroup()">Save Group</button>
-<button type="button" class="menu-btn" style="background:#7a8fac" onclick="resetForm()">Clear</button>
+<button type="button" class="menu-btn btn-secondary" onclick="resetForm()">Clear</button>
 </div>
 <input type="hidden" id="editingId" value="">
 </div>
@@ -287,7 +287,7 @@ const members=(g.members||[]).map(m=>m.name).join(', ')||'—';
 const songs=(g.songs||[]).map(s=>'<span class="chip song">'+escapeHtml(s)+'</span>').join('')||'<span class="meta">No songs yet</span>';
 const lead=g.songLeadName?'<span class="chip lead">Song lead: '+escapeHtml(g.songLeadName)+'</span>':'';
 const mine=uid&&(g.memberUids||[]).includes(uid);
-const actions=canManage?'<div class="btn-row" style="margin-top:12px"><button type="button" class="menu-btn" onclick="editGroup(\''+escapeJsSq(g.id)+'\')">Edit</button><button type="button" class="menu-btn" style="background:#7a8fac" onclick="deleteGroup(\''+escapeJsSq(g.id)+'\',\''+escapeJsSq(g.name||'')+'\')">Delete</button></div>':'';
+const actions=canManage?'<div class="btn-row" style="margin-top:12px"><button type="button" class="menu-btn" onclick="editGroup(\''+escapeJsSq(g.id)+'\')">Edit</button><button type="button" class="menu-btn btn-secondary" onclick="deleteGroup(\''+escapeJsSq(g.id)+'\',\''+escapeJsSq(g.name||'')+'\')">Delete</button></div>':'';
 return '<div class="group-card">'+
 '<h3>'+escapeHtml(g.name||'Group')+(mine?' <span class="meta">(you)</span>':'')+'</h3>'+
 '<div class="meta">Members: '+escapeHtml(members)+'</div>'+
