@@ -73,6 +73,11 @@ async function seed() {
     await setDoc(doc(db, 'soulWinningAssignments', 'sa1'), { territoryId: 'terr1', assignedToUid: 'nursery', createdByUid: 'swlead', status: 'pending' });
     await setDoc(doc(db, 'settings', 'homeLayout'), { tileOrder: [] });
     await setDoc(doc(db, 'website', 'home'), { feature1Title: 'Welcome' });
+    // public event that carries assignee data (exposure fixture)
+    await setDoc(doc(db, 'events', 'pubAssigned'), { title: 'Nursery - Sunday', ministry: 'Nursery', public: true, date: '2026-12-27',
+      assignedToUid: 'nursery', assignedToName: 'Nursery A: nursery', assignedUids: ['nursery'],
+      assignedPeople: [{ uid: 'nursery', name: 'nursery', role: 'Nursery A' }], assignmentStatus: 'pending',
+      createdByUid: 'nurlead', createdByName: 'nurlead@example.com' });
     await setDoc(doc(db, 'musicGroups', 'g1'), { name: 'Group', memberUids: ['music'] });
   });
 }
@@ -99,13 +104,13 @@ async function main() {
   console.log('\n== Unauthenticated reads');
   await t('anon cannot list users', () => deny(getDocs(collection(anon, 'users'))));
   await t('anon cannot read a user doc', () => deny(getDoc(doc(anon, 'users/music'))));
-  await t('anon can read public event', () => allow(getDoc(doc(anon, 'events/pub'))));
+  await t('anon cannot read public event directly (events are approved-only; public page uses Worker)', () => deny(getDoc(doc(anon, 'events/pub'))));
   await t('anon cannot read private event', () => deny(getDoc(doc(anon, 'events/priv'))));
   await t('anon cannot read legacy Whole Church event without explicit public flag', () => deny(getDoc(doc(anon, 'events/legacyWC'))));
   await t('approved member can read legacy Whole Church event', () => allow(getDoc(doc(music, 'events/legacyWC'))));
   await t('anon cannot query events where ministry==Whole Church', () => deny(getDocs(query(collection(anon, 'events'), where('ministry', '==', 'Whole Church')))));
   await t('anon cannot read legacy Nursery event', () => deny(getDoc(doc(anon, 'events/legacyNur'))));
-  await t('anon can query events where public==true', () => allow(getDocs(query(collection(anon, 'events'), where('public', '==', true)))));
+  await t('anon cannot query events where public==true (events are approved-only; public page uses Worker)', () => deny(getDocs(query(collection(anon, 'events'), where('public', '==', true)))));
   await t('anon cannot list all events', () => deny(getDocs(collection(anon, 'events'))));
   await t('anon can read website/home', () => allow(getDoc(doc(anon, 'website/home'))));
   await t('anon cannot read chats', () => deny(getDocs(collection(anon, 'chats/Nursery/messages'))));
@@ -435,6 +440,24 @@ async function main() {
   await t('[L3] recurrence until must be a string or null', () => deny(addDoc(collection(leader, 'events'), { ...base, recurrence: { ...wk, until: 20271231 } })));
   await t('[L3] exceptions must be a map', () => deny(addDoc(collection(leader, 'events'), { ...base, exceptions: ['x'] })));
   await t('[L3] recurEnd must be a string or null', () => deny(addDoc(collection(leader, 'events'), { ...base, recurEnd: 5 })));
+
+  console.log('\n== Public events assignee exposure fix (events approved-only; Worker serves public page)');
+  // pend2 is signed in but not approved (the 'pending' fixture gets approved earlier in this suite).
+  await t('anon cannot read public event that carries assignees', () => deny(getDoc(doc(anon, 'events/pubAssigned'))));
+  await t('anon cannot query public events that carry assignees (public==true)', () => deny(getDocs(query(collection(anon, 'events'), where('public', '==', true)))));
+  await t('pending user cannot read public event that carries assignees', () => deny(getDoc(doc(pend2, 'events/pubAssigned'))));
+  await t('pending user cannot read public Whole Church event', () => deny(getDoc(doc(pend2, 'events/pub'))));
+  await t('pending user cannot query events where public==true', () => deny(getDocs(query(collection(pend2, 'events'), where('public', '==', true)))));
+  await t('pending user cannot list events', () => deny(getDocs(collection(pend2, 'events'))));
+  await t('approved member can read public event with assignees', () => allow(getDoc(doc(music, 'events/pubAssigned'))));
+  await t('approved member can query events where public==true', () => allow(getDocs(query(collection(music, 'events'), where('public', '==', true)))));
+  await t('approved member can list events', () => allow(getDocs(collection(music, 'events'))));
+  await t('admin can read public event with assignees', () => allow(getDoc(doc(admin, 'events/pubAssigned'))));
+  await t('anon cannot read any publicEvents collection (none exists; deny by default)', () => deny(getDocs(collection(anon, 'publicEvents'))));
+  await t('anon cannot write events', () => deny(setDoc(doc(anon, 'events/pub'), { title: 'x', public: true })));
+  await t('status rules unchanged: assignedUids member still cannot change assignmentStatus', () => deny(updateDoc(doc(music2, 'events/grp'), { assignmentStatus: 'available' })));
+  await t('status rules unchanged: Music leader can change assignmentStatus on Music event', () => allow(updateDoc(doc(leader, 'events/grp'), { assignmentStatus: 'available' })));
+  await t('status rules unchanged: Nursery leader cannot change assignmentStatus on Music event', () => deny(updateDoc(doc(nurlead, 'events/grp'), { assignmentStatus: 'available' })));
 
   const pass = results.filter(r => r.ok).length, fail = results.length - pass;
   console.log('\nTOTAL', results.length, 'PASS', pass, 'FAIL', fail);

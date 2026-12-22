@@ -209,7 +209,13 @@ service cloud.firestore {
     }
 
     match /events/{eventId} {
-      allow get, list: if isApproved() || isPublicEvent(resource.data);
+      // Worker-only public events (Dec 22): events are readable only by approved members.
+      // Firestore reads return whole documents, so the old anonymous read of events with
+      // public == true exposed assignee fields (assignedUids, assignedPeople, assignedToUid/Name,
+      // assignmentStatus, songLeadUid/Name, role maps, createdByUid/Name). Signed-out visitors
+      // get public events only from the Worker's /api/public-events, which reads with the
+      // service account (bypasses rules) and returns a public-safe field allowlist.
+      allow get, list: if isApproved();
       allow create: if canManageEvent(request.resource.data) &&
                        request.resource.data.get('createdByUid', '') == uid() &&
                        validEvent(request.resource.data) &&
