@@ -17,6 +17,7 @@ if (!globalThis.crypto) globalThis.crypto = webcrypto;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const migration = path.resolve(here, '../../migrations/0001_soul_research.sql');
 const migrationAppend = path.resolve(here, '../../migrations/0002_soul_research_append_only.sql');
+const migrationRetention = path.resolve(here, '../../migrations/0003_soul_research_retention.sql');
 
 let DatabaseSync = null;
 let sqliteSkip = '';
@@ -649,9 +650,12 @@ test('schema rejects a minor flag and a disallowed source kind', { skip: sqliteS
   const db = new DatabaseSync(':memory:');
   db.exec(fs.readFileSync(migration, 'utf8'));
   db.exec(fs.readFileSync(migrationAppend, 'utf8'));
+  db.exec(fs.readFileSync(migrationRetention, 'utf8'));
   assert.throws(() => db.exec("INSERT INTO research_notes (id, house_id, status, contains_minor, created_at, created_by) VALUES ('LOADTEST-note', 'LOADTEST-house', 'draft', 1, '2026-12-23', 'LOADTEST');"));
   db.exec("INSERT INTO research_notes (id, house_id, status, contains_minor, created_at, created_by) VALUES ('LOADTEST-note', 'LOADTEST-house', 'draft', 0, '2026-12-23', 'LOADTEST');");
   assert.throws(() => db.exec("INSERT INTO research_sources (id, note_id, kind, url, retrieved_at) VALUES ('LOADTEST-src', 'LOADTEST-note', 'people_search', 'https://example.invalid', '2026-12-23');"));
+  assert.throws(() => db.exec("INSERT INTO research_keep_requests (id, note_id, house_id, requested_by, requested_at, status) VALUES ('LOADTEST-keep', 'LOADTEST-note', 'LOADTEST-house', 'LOADTEST-member', '2026-12-23', 'kept');"));
+  db.exec("INSERT INTO research_keep_requests (id, note_id, house_id, requested_by, requested_at, status) VALUES ('LOADTEST-keep', 'LOADTEST-note', 'LOADTEST-house', 'LOADTEST-member', '2026-12-23', 'pending');");
 });
 
 test('SM-22 audit and access logs reject update and delete', { skip: sqliteSkip || false }, () => {
@@ -662,6 +666,7 @@ test('SM-22 audit and access logs reject update and delete', { skip: sqliteSkip 
   const db = new DatabaseSync(':memory:');
   db.exec(fs.readFileSync(migration, 'utf8'));
   db.exec(fs.readFileSync(migrationAppend, 'utf8'));
+  db.exec(fs.readFileSync(migrationRetention, 'utf8'));
   db.exec("INSERT INTO research_audit (id, action, actor, note_id, house_id, at, detail) VALUES ('LOADTEST-audit', 'create', 'bot', 'LOADTEST-note', 'LOADTEST-house', '2026-12-23', 'LOADTEST');");
   db.exec("INSERT INTO research_note_access (id, note_id, uid, accessed_at) VALUES ('LOADTEST-access', 'LOADTEST-note', 'LOADTEST-leader', '2026-12-23');");
   assert.throws(() => db.exec("UPDATE research_audit SET detail = 'changed' WHERE id = 'LOADTEST-audit';"));
