@@ -42,9 +42,9 @@ Setting claims needs the Admin SDK (a service account) in a trusted local script
   - `participants` cannot change.
   - D-6 (branch `security/dm-conversation-update-fields`): an update may only change `updatedAt`, `lastMessage`, `lastSenderId`, `lastMessageAt` and `participantNames`. Extra fields, changes to other fields such as `createdAt`, and deleting any of these fields are denied. `lastMessage` must be a string of at most 200 characters. `lastSenderId` must be a string that is `''` or one of the two participants. `lastMessageAt` must be `null` or a timestamp no later than `request.time`. `updatedAt`, if changed, must equal `request.time`. `participantNames` must be a map of at most 2 entries whose keys are participants. See the D-6 section below.
   - Create (D-6 follow-up): a new conversation may contain only `participants`, `updatedAt`, `lastMessage`, `lastSenderId`, `lastMessageAt` and optionally `participantNames`. `lastSenderId` must be the creator, `lastMessage` must be a string of at most 200 characters, and `updatedAt` and `lastMessageAt` must equal `request.time`. `participantNames` follows the same map constraints as on update.
-- **conversations/{cid}/messages:** participants only. `senderId` must be the caller. The recipient (the other participant) must be approved, so messages to a participant who is pending or was later suspended are denied. Messages cannot be edited.
+- **conversations/{cid}/messages:** participants only. `senderId` must be the caller. The recipient (the other participant) must be approved, so messages to a participant who is pending or was later suspended are denied. Messages cannot be edited. D-7: a new message may contain only `senderId`, `senderName`, `text`, `clientId` and `createdAt`; `text` is a string of 1–4000 characters, `senderName` an optional string of at most 200, `clientId` an optional string of at most 128, and `createdAt` must equal `request.time`.
 - **conversations/{cid}/reads/{uid}:** participants can read. Only the owner writes.
-- **messages/{id}** (compat-mode DMs): only participants can read. Create requires `kind == 'dm'`, `senderId == caller`, the caller among the 2 participants, `recipientId` equal to the other participant, and that recipient's `users/{uid}.approved == true`.
+- **messages/{id}** (compat-mode DMs): only participants can read. Create requires `kind == 'dm'`, `senderId == caller`, the caller among the 2 participants, `recipientId` equal to the other participant, and that recipient's `users/{uid}.approved == true`. D-7: only `kind`, `cid`, `participants`, `senderId`, `recipientId`, `senderName`, `text`, `clientId`, `createdAt` and `loadtest` are allowed, with the same `text` limits and optional string limits on `cid` (300), `senderName` (200), `clientId` (128) and `loadtest` (64). Messages cannot be edited.
 - **photos:** approved members read. Create requires `uploadedByUid == caller`. Update and delete: the uploader or an admin.
 - **musicGroups:** approved members read. Only the Music Ministry leader (`leaderOf`) and admins write, including the group's `songs`.
 - **soulWinningLeads:** approved members read and create their own. Update and delete: the creator or a Soul Winning leader/admin.
@@ -298,3 +298,41 @@ The new create checks add no document reads.
 Against the rules on `main` 3a8a556, 38 of the new denial checks fail (19 `[dm-conv-fields]` +
 19 `[dm-conv-create]`), which confirms both gaps. Content rules tests: 136/136. DM unsend rules
 checks: 12/12.
+
+## D-7: DM message create fields (branch `security/dm-message-fields`)
+
+Built on `main` 0e88476 (includes #64 D-6 and #65). Local only; not pushed, merged or deployed.
+
+`conversations/{cid}/messages` create had no field allowlist, so a participant could store
+arbitrary extra fields (including large payloads) on a DM message, and `senderName`/`clientId`
+had no type or size limits. The legacy top-level `messages/{id}` create had the same gap.
+
+Client writes to `conversations/{cid}/messages`:
+- `sendDM` in `comms.js` creates `conversations/{cid}/messages/{clientId}` with
+  `{ senderId, senderName, text, clientId, createdAt: serverTimestamp() }`. `senderName` is
+  `opts.senderName || ''`. `text` is trimmed and the composer (`messages.html` `#dm-input`) has
+  `maxlength="4000"`, matching the existing 4000-character rule limit.
+- `deleteDM` (#59 unsend) only deletes the message (`msgRef.delete()`); it never updates it. It
+  then refreshes the preview on the `conversations/{cid}` doc, which D-6 covers.
+- No other client writes this path.
+
+Changes:
+- `conversations/{cid}/messages` create: `keys().hasOnly(['senderId', 'senderName', 'text',
+  'clientId', 'createdAt'])`, `senderName` optional string <= 200, `clientId` optional string
+  <= 128. Kept: `isApproved()`, participant membership, recipient approved, `senderId == caller`,
+  `text` string of 1–4000 characters, `createdAt == request.time`.
+- Legacy top-level `messages/{id}` create: `keys().hasOnly(['kind', 'cid', 'participants',
+  'senderId', 'recipientId', 'senderName', 'text', 'clientId', 'createdAt', 'loadtest'])`, with
+  optional string limits `cid` <= 300, `senderName` <= 200, `clientId` <= 128, `loadtest` <= 64.
+  All existing checks kept. Low risk: `comms.js` no longer selects compat mode, and the compat
+  doc writes only these fields.
+- Updates: both paths already have `allow update: if false`, and no client updates DM messages,
+  so this stays denied. Deletes are unchanged (sender or admin), so #59 unsend still works.
+
+Document reads (`get`/`exists`) per create, worst case (limit 10): conversation message create 4
+(caller `exists` + `get`, parent conversation, other participant), legacy create 3. The new
+checks add no document reads.
+
+**Tests.** 500 tests, 500 passed (467 on `main` + 33 `[dm-msg-fields]`). Against the rules on
+`main` 0e88476, 11 of the new denial checks fail, which confirms the gap. Content rules tests:
+136/136. DM unsend rules checks: 12/12.
