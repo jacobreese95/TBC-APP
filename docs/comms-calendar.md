@@ -197,3 +197,11 @@ The main church website's Events page reads `/api/public-events` but does not ex
 - `events.html`: expands only entries that still carry a `recurrence` rule; occurrence entries are shown as they are (filtered to the next 90 days). No double expansion.
 - Service worker cache name `tbc-app-v45` -> `tbc-app-v46`.
 - `npm test` now also runs `node --test tests/public-events/*.test.mjs` (QA approved). Playwright: `tests/public-events-occurrences.spec.js` (390px and 1280px).
+
+## Recurring events: cancelling a moved occurrence (branch `fix/recurrence-moved-cancel-requests`, Dec 22, 2026)
+
+When one occurrence of a series was moved to another date and later cancelled ("Only this occurrence"), its volunteer `scheduleRequests` were left behind: moving changed each request's `date`, but the cancel cleanup matched requests on `date === occurrenceDate` (the original date).
+
+- `calendar-recurrence-ui.js`: new `requestForOccurrence(r, occ, cur)`. Requests that carry `occurrenceDate` (series copies) match when `occurrenceDate === occ`, whatever their current `date`. Requests without it (the first occurrence's originals, legacy docs) match when `date` is the original date `occ` or the occurrence's current date `cur`. A request from another occurrence that was moved onto this date is not removed.
+- Service worker cache name `tbc-app-v45` -> `tbc-app-v47` (v46 is reserved for `feat/public-feed-occurrences`).
+- Tests: `tests/unit/recurrence-moved-cancel.test.mjs` (5 tests; all fail on main).

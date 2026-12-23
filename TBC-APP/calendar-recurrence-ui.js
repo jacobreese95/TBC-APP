@@ -195,6 +195,18 @@
     };
   }
 
+  /* Does a volunteer request belong to the occurrence whose ORIGINAL date is occ?
+   * Series copies carry occurrenceDate (the original date). Moving an occurrence changes the
+   * request's date but not occurrenceDate, so match on occurrenceDate when present.
+   * Requests without occurrenceDate (the first occurrence's originals, or legacy docs) match when
+   * their date is the original date, or the occurrence's current (possibly moved) date cur. */
+  function requestForOccurrence(r, occ, cur) {
+    r = r || {};
+    if (r.occurrenceDate) return r.occurrenceDate === occ;
+    return r.date === occ || (!!cur && cur !== occ && r.date === cur);
+  }
+  if (typeof window !== 'undefined') window.TBCRequestForOccurrence = requestForOccurrence;
+
   /* ---------- edit / delete with scope ---------- */
   function findInstance(id) {
     return allEvents.find(function (e) { return e.id === id; }) || null;
@@ -300,7 +312,7 @@
           try {
             var rs2 = await db.collection('scheduleRequests').where('eventId', '==', inst.seriesId).where('ministry', '==', inst.ministry || '').get();
             var b2 = db.batch(), n = 0;
-            rs2.forEach(function (doc) { if ((doc.data() || {}).date === inst.occurrenceDate) { b2.delete(doc.ref); n++; } });
+            rs2.forEach(function (doc) { if (requestForOccurrence(doc.data(), inst.occurrenceDate, inst.date)) { b2.delete(doc.ref); n++; } });
             if (n) await b2.commit();
           } catch (e) { console.warn(e); }
         }
