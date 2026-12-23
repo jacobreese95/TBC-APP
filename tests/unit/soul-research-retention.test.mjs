@@ -263,3 +263,25 @@ test('research retention transitions', { skip: sqliteSkip || false }, async () =
   await worker.scheduled({ scheduledTime: Date.now() }, {}, { waitUntil(promise) { waits.push(promise); } });
   await Promise.all(waits);
 });
+
+test('research stays harmless when D1 is bound, tables are missing, and the flag is off', async () => {
+  const broken = {
+    prepare() { throw new Error('no such table: research_notes'); },
+    batch() { throw new Error('no such table: research_notes'); },
+  };
+  const env = { SOUL_RESEARCH_DB: broken };
+  const paths = ['/api/research/notes?houseId=LOADTEST-house', '/api/research/keep-due', '/api/research/notes/LOADTEST-note/keep-request'];
+  for (const path of paths) {
+    const res = await worker.fetch(new Request('https://tbc-app.jacobreese95.workers.dev' + path, {
+      method: path.endsWith('keep-request') ? 'POST' : 'GET',
+    }), env, {});
+    assert.equal(res.status, 503, path);
+    assert.deepEqual(await res.json(), { error: 'research disabled' });
+  }
+  const sweep = await sweepResearchRetention(env, Date.now());
+  assert.equal(sweep.skipped, true);
+  const waits = [];
+  await worker.scheduled({ scheduledTime: Date.now() }, env, { waitUntil(promise) { waits.push(promise); } });
+  const results = await Promise.all(waits);
+  assert.equal(results[0] && results[0].configured, false);
+});

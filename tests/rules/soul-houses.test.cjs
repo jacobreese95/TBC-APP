@@ -254,6 +254,31 @@ async function main() {
   await t('existing leads rules unchanged: approved member can read leads', () => allow(getDoc(doc(assigned, 'soulWinningLeads/none'))));
   await t('existing territory rules unchanged: manager can update assignedUids', () => allow(updateDoc(doc(lead, 'soulWinningTerritories/LOADTEST-area-2'), { assignedUids: ['assigned2'] })));
 
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'soulWinningLeads/LOADTEST-old-lead'), {
+      name: 'LOADTEST Old Lead',
+      address: 'LOADTEST 9 Old St',
+      status: 'new',
+      createdByUid: 'assigned',
+      createdAt: Timestamp.fromMillis(1000),
+    });
+    await setDoc(doc(db, 'soulWinningAssignments/LOADTEST-old-assignment'), {
+      territoryId: 'LOADTEST-area-1',
+      assignedToUid: 'assigned',
+      assignedToName: 'LOADTEST Assigned',
+      createdByUid: 'swlead',
+      status: 'accepted',
+    });
+  });
+  await t('old lead shape stays readable by its leader', () => allow(getDoc(doc(lead, 'soulWinningLeads/LOADTEST-old-lead'))));
+  await t('old lead shape stays readable by a group member', () => allow(getDoc(doc(assigned, 'soulWinningLeads/LOADTEST-old-lead'))));
+  await t('old territory shape stays readable by its leader', () => allow(getDoc(doc(lead, 'soulWinningTerritories/LOADTEST-area-1'))));
+  await t('old territory shape stays readable by a group member', () => allow(getDoc(doc(assigned, 'soulWinningTerritories/LOADTEST-area-1'))));
+  await t('old assignment shape stays readable by its leader', () => allow(getDoc(doc(lead, 'soulWinningAssignments/LOADTEST-old-assignment'))));
+  await t('old assignment shape stays readable by the assigned member', () => allow(getDoc(doc(assigned, 'soulWinningAssignments/LOADTEST-old-assignment'))));
+  await t('outsider cannot read the old assignment', () => deny(getDoc(doc(outsider, 'soulWinningAssignments/LOADTEST-old-assignment'))));
+
   const failed = results.filter((x) => !x).length;
   console.log('soul-houses rules: ' + (results.length - failed) + '/' + results.length + ' passed');
   await env.cleanup();
