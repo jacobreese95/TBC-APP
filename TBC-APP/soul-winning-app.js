@@ -273,12 +273,17 @@ async function saveResnappedTerritory(pts, snap) {
     await db.collection('soulWinningTerritories').doc(id).update(payload);
     var local = territories.find(function (t) { return t.id === id; });
     if (local) local.points = pts;
-    await recomputeRecordsForTerritories();
+    try {
+      await recomputeRecordsForTerritories();
+      hideRetryResyncButton();
+    } catch (resyncErr) {
+      showResyncFailure('Area saved, but house access resync failed: ' + resyncErr.message);
+    }
     showToast('Area re-snapped to streets');
     await retagHousesInsideTerritory(id, pts);
     await saveTerritoryCorridor(id, pts);
   } catch (err) {
-    showResyncFailure('Could not update area: ' + err.message);
+    showToast('Could not update area: ' + err.message);
   }
 }
 
@@ -658,6 +663,7 @@ async function saveTerritory() {
     }
     try {
       await resyncTerritoryHouseAccess(ref.id, terrSelected.map(function (p) { return p.uid; }));
+      hideRetryResyncButton();
     } catch (e) {
       showResyncFailure('Area saved, but house access resync failed: ' + e.message);
     }
@@ -880,6 +886,11 @@ function territoriesWithAssignedUids(territoryId, assignedUids) {
   });
 }
 
+function hideRetryResyncButton() {
+  var btn = document.getElementById('retryResyncBtn');
+  if (btn) btn.hidden = true;
+}
+
 function showResyncFailure(message) {
   showToast(message);
   var btn = document.getElementById('retryResyncBtn');
@@ -889,8 +900,7 @@ function showResyncFailure(message) {
 async function retryHouseAccessResync() {
   try {
     await recomputeRecordsForTerritories();
-    var btn = document.getElementById('retryResyncBtn');
-    if (btn) btn.hidden = true;
+    hideRetryResyncButton();
     showToast('House access resync finished');
   } catch (err) {
     showResyncFailure('House access resync failed: ' + err.message);
@@ -996,11 +1006,9 @@ async function commitPeopleAssignedUidUpdates(updates) {
 }
 
 function recordAccessUpdate(doc, territoryList) {
-  var ids = doc.territoryIds || [];
-  if (doc.lat != null && doc.lng != null) {
-    ids = SoulHouses.clampTerritoryIds(SoulHouses.territoryIdsForPoint(doc.lat, doc.lng, territoryList), 4).ids;
-  }
-  var uids = SoulHouses.assignedUidsForTerritories(ids, territoryList);
+  var next = SoulHouses.unionRecordAccess(doc, territoryList, 4);
+  var ids = next.territoryIds;
+  var uids = next.assignedUids;
   if (SoulHouses.sameUidList(doc.assignedUids || [], uids) && SoulHouses.sameUidList(doc.territoryIds || [], ids)) return null;
   return { id: doc.id, territoryIds: ids, assignedUids: uids };
 }

@@ -38,6 +38,59 @@ test('territoryIds clamp at 4', () => {
   assert.equal(houses.clampTerritoryIds(['a'], 4).truncated, false);
 });
 
+test('shrinking an area keeps a house tag that now falls outside the polygon', () => {
+  const shrunk = [
+    { id: 'LOADTEST-area-1', points: [
+      { lat: 37.6860, lng: -97.3310 },
+      { lat: 37.6860, lng: -97.3300 },
+      { lat: 37.6850, lng: -97.3300 },
+      { lat: 37.6850, lng: -97.3310 }
+    ], assignedUids: ['qa-admin'] }
+  ];
+  const next = houses.unionRecordAccess({
+    lat: 37.6880,
+    lng: -97.3310,
+    territoryIds: ['LOADTEST-area-1'],
+    assignedUids: ['qa-admin', 'LOADTEST-keep']
+  }, shrunk, 4);
+  assert.deepEqual(next.territoryIds, ['LOADTEST-area-1']);
+  assert.deepEqual(next.assignedUids, ['qa-admin', 'LOADTEST-keep']);
+});
+
+test('union recalc adds a containing area and respects the 4-territory cap', () => {
+  const areas = [
+    { id: 'LOADTEST-area-1', points: [
+      { lat: 37.6905, lng: -97.3345 },
+      { lat: 37.6905, lng: -97.3265 },
+      { lat: 37.6840, lng: -97.3265 },
+      { lat: 37.6840, lng: -97.3345 }
+    ], assignedUids: ['qa-admin'] },
+    { id: 'LOADTEST-area-5', points: [
+      { lat: 37.6905, lng: -97.3345 },
+      { lat: 37.6905, lng: -97.3265 },
+      { lat: 37.6840, lng: -97.3265 },
+      { lat: 37.6840, lng: -97.3345 }
+    ], assignedUids: ['LOADTEST-member'] }
+  ];
+  const added = houses.unionRecordAccess({
+    lat: 37.6880,
+    lng: -97.3310,
+    territoryIds: ['LOADTEST-keep'],
+    assignedUids: ['LOADTEST-keep']
+  }, areas, 4);
+  assert.deepEqual(added.territoryIds, ['LOADTEST-keep', 'LOADTEST-area-1', 'LOADTEST-area-5']);
+  assert.deepEqual(added.assignedUids, ['LOADTEST-keep', 'qa-admin', 'LOADTEST-member']);
+
+  const capped = houses.unionRecordAccess({
+    lat: 37.6880,
+    lng: -97.3310,
+    territoryIds: ['a', 'b', 'c', 'd'],
+    assignedUids: ['LOADTEST-keep']
+  }, areas, 4);
+  assert.deepEqual(capped.territoryIds, ['a', 'b', 'c', 'd']);
+  assert.equal(capped.territoryIds.length, 4);
+});
+
 test('add-only assignedUids keep existing uids and add territory members', () => {
   assert.deepEqual(
     houses.addOnlyAssignedUids(['LOADTEST-keep'], ['qa-admin', 'LOADTEST-keep']),
