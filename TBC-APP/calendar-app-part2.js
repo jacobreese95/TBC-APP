@@ -96,6 +96,7 @@ eventRef={id:editingEventId};
 // fix/series-edit-assignee: keep scheduleRequests in step with a changed assignee list (no-op when unchanged).
 if(isSchedule&&!isRoleMinistry&&selectedPeople.length){try{await tbcSyncEditedRequests(editingEventId,ministry,selectedPeople.map(function(p,i){return {uid:p.uid,name:p.name,role:'',songLead:isMusic&&i===0}}),{date:date,title:title,song:song||null,groupName:groupName||null});}catch(e){console.warn('sync edited requests',e)}}
 }else{
+if(typeof window.tbcApplyRecurrenceFields==='function')window.tbcApplyRecurrenceFields(eventData);
 eventRef=await db.collection('events').add(eventData);
 }
 if(!editingEventId&&isMusic&&groupName&&selectedPeople.length>=2){

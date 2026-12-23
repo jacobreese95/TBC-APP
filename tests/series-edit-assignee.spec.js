@@ -144,6 +144,8 @@ async function openCalendar(page) {
   await page.goto("/calendar.html");
   await page.locator("#event-date").waitFor({ state: "visible", timeout: 15_000 });
   await page.locator("#recur-freq").waitFor({ state: "visible", timeout: 15_000 });
+  // Wait for async loadDirectory() so #personSearch always finds LOADTEST members deterministically.
+  await expect.poll(async () => page.evaluate(() => typeof directory !== "undefined" && directory.length)).toBeGreaterThan(0);
 }
 async function pick(page, name) {
   await page.fill("#personSearch", name);
@@ -214,7 +216,7 @@ test("series edit: assignee is pre-filled, no-change re-saves keep 1 request per
     await expect(chips(page).first()).toContainText("LOADTEST-feat-m1");
     await page.click("#saveEventBtn");
     await expect(page.locator("#cancelEditBtn")).toBeHidden();
-    await page.waitForTimeout(400);
+    await expect(page.locator("#recur-freq")).toHaveValue("none");
     const rs = await requests(page);
     expect(rs.length).toBe(4);
     expect(rs.every((r) => r.uid === "qa-m1")).toBe(true);
@@ -244,6 +246,6 @@ test("series edit: assignee is pre-filled, no-change re-saves keep 1 request per
   await expect(chips(page).first()).toContainText("LOADTEST-feat-m2");
   await page.click("#saveEventBtn");
   await expect(page.locator("#cancelEditBtn")).toBeHidden();
-  await page.waitForTimeout(400);
+  await expect(page.locator("#recur-freq")).toHaveValue("none");
   expect((await requests(page)).length).toBe(4);
 });

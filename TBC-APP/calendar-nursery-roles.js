@@ -282,6 +282,7 @@
           assignmentStatus: 'pending',
           assignedUids: nurseryList.map(function (p) { return p.uid; }).filter(function (u, i, a) { return u && a.indexOf(u) === i; })
         };
+        if (typeof window.tbcApplyRecurrenceFields === 'function') window.tbcApplyRecurrenceFields(eventData);
         var eventRef = await db.collection('events').add(eventData);
         for (var pi = 0; pi < nurseryList.length; pi++) {
           var person = nurseryList[pi];
@@ -300,10 +301,10 @@
             createdAt: firebase.firestore.FieldValue.serverTimestamp()
           });
         }
+        if (typeof window.tbcOnEventCreated === 'function') { try { await window.tbcOnEventCreated(eventRef.id); } catch (e) { console.warn(e); } }
         alert('Nursery workers assigned. Requests sent.');
         document.getElementById('event-date').value = '';
         clearNurseryAssignments();
-        if (typeof window.tbcOnEventCreated === 'function') { try { await window.tbcOnEventCreated(eventRef.id); } catch (e) { console.warn(e); } }
         if (typeof loadEvents === 'function') await loadEvents();
       } catch (err) {
         alert('Error: ' + err.message);
