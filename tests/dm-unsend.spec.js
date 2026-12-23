@@ -263,7 +263,9 @@ for (const width of [390, 1280]) {
       await expect(page.locator("#dm-seen-indicator")).toHaveCount(1);
       await shot(page, "after-delete-v2", width);
       // list preview follows the remaining messages
-      await page.locator("#dm-thread-back").click();
+      // Desktop split view (>= 900px): the list is already beside the thread, and the "Messages"
+      // back link is visually hidden there (ux/dm-split-backlink), so read the preview in place.
+      if (width < 900) await page.locator("#dm-thread-back").click();
       await expect(page.locator('.dm-conv[data-uid="approved-bob"] .dm-conv-last')).toHaveText("LOADTEST Great, see you then");
     });
 

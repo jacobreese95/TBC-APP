@@ -40,8 +40,27 @@ test('messages-app.js marks the open conversation and the idle state', () => {
   assert.match(js, /classList\.toggle\('dm-split-idle', currentView === 'dm-list-view'\)/);
 });
 
-test('sw.js cache is tbc-app-v61 (comms.css/comms.js are precached)', () => {
+test('sw.js cache is tbc-app-v61 (comms.css and comms.js are precached)', () => {
   const sw = read('sw.js');
   assert.match(sw, /CACHE_NAME = 'tbc-app-v61'/);
   assert.match(sw, /'\/comms\.css'/);
+});
+
+test('comms.css: desktop hides the thread back link visually (clip/1px), not with display:none, and shows it on keyboard focus', () => {
+  const css = read('comms.css');
+  const i = css.indexOf('@media (min-width: 900px)');
+  const block = css.slice(i);
+  const rule = block.match(/\.dm-split #dm-thread-back:not\(:focus-visible\) \{([^}]*)\}/);
+  assert.ok(rule, 'visually-hidden rule for #dm-thread-back');
+  assert.match(rule[1], /clip: rect\(0, 0, 0, 0\)/);
+  assert.match(rule[1], /width: 1px/);
+  assert.doesNotMatch(rule[1], /display:\s*none/);
+  assert.doesNotMatch(block, /#dm-thread-back[^{]*\{[^}]*display:\s*none/);
+  assert.doesNotMatch(css.slice(0, i), /#dm-thread-back/);
+  assert.match(read('messages.html'), /<button type="button" class="back-link" id="dm-thread-back">/);
+  assert.doesNotMatch(read('messages.html'), /id="dm-thread-back"[^>]*(aria-hidden|tabindex="-1")/);
+});
+
+test('sw.js cache is tbc-app-v61 after the DM new-thread race fix', () => {
+  assert.match(read('sw.js'), /CACHE_NAME = 'tbc-app-v61'/);
 });
