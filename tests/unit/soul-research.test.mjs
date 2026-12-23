@@ -81,6 +81,9 @@ function leaderFetch(docs) {
         leaderOf: ['Soul Winning'],
       })), { status: 200 });
     }
+    if (href.includes('/soulWinningTerritories/')) {
+      return new Response(JSON.stringify(firestoreDoc({ assignedUids: ['LOADTEST-leader'] })), { status: 200 });
+    }
     const doc = docs[id];
     if (!doc) return new Response('{}', { status: 404 });
     return new Response(JSON.stringify(firestoreDoc(doc)), { status: 200 });
@@ -528,7 +531,7 @@ test('SM-21 create, read-log, and delete each use one D1 batch', async () => {
   assert.equal(read.status, 200);
   assert.equal(readDb.calls.filter((call) => call.batch).length, 1);
 
-  const delDb = fakeDb({ first: { id: 'LOADTEST-note', house_id: 'LOADTEST-house' } });
+  const delDb = fakeDb({ first: { id: 'LOADTEST-note', house_id: 'LOADTEST-house', territory_id: 'LOADTEST-area-1' } });
   const del = await handleResearch(new Request('https://app.example/api/research/notes/LOADTEST-note', {
     method: 'DELETE',
     headers: { Authorization: 'Bearer ' + signed.token, 'CF-Connecting-IP': '203.0.113.14' },

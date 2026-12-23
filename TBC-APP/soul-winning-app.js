@@ -1358,7 +1358,7 @@ function renderHouseSheet(house) {
     '<div id="houseHistory" class="house-history"' + (houseHistoryOpen ? '' : ' hidden') + '>' + historyHtml + '</div>' +
     '</div>';
   sheet.classList.add('open');
-  loadHouseResearch(house);
+  if (canManageTerritories()) loadHouseResearch(house);
 }
 
 function houseHasContactVisit() {
@@ -1372,6 +1372,7 @@ function researchHtml(house) {
     ? '<button type="button" class="menu-btn" id="requestResearchBtn" onclick="requestHouseResearch()">Request research</button>' +
       '<div id="researchStatus" class="map-hint">No research request yet.</div>'
     : '';
+  if (!canManageTerritories()) return '';
   return '<div id="houseResearch" class="card">' +
     '<h3 style="margin-top:0">Research</h3>' +
     requestBtn +

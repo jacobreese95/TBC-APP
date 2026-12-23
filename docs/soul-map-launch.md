@@ -8,7 +8,7 @@ Run the Wrangler commands from `TBC-APP/`. Run the Firebase rules command from t
 
 ## What is already in the production config
 
-`TBC-APP/wrangler.jsonc` binds D1 database `tbc-soul-research` as `SOUL_RESEARCH_DB` and adds an hourly cron next to the existing 15-minute reminder cron.
+`TBC-APP/wrangler.jsonc` binds D1 database `tbc-soul-research` as `SOUL_RESEARCH_DB`. The retention sweep runs on the existing 15-minute reminder cron. There is no second hourly cron, so the sweep does not fire twice at `:00`.
 
 It does **not** set `RESEARCH_ENABLED`. With the flag unset, `/api/research` returns 503 and the hourly sweep does nothing, even if the D1 binding exists and the tables have not been created yet.
 

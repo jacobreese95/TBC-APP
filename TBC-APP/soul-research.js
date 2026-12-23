@@ -40,7 +40,7 @@ const LOOKALIKE = {
   '\u1d00': 'a', '\u0299': 'b', '\u1d04': 'c', '\u1d05': 'd', '\u1d07': 'e', '\u0262': 'g', '\u029c': 'h', '\u026a': 'i', '\u1d0a': 'j',
   '\u1d0b': 'k', '\u029f': 'l', '\u1d0d': 'm', '\u0274': 'n', '\u1d0f': 'o', '\u1d18': 'p', '\u0280': 'r', '\ua731': 's', '\u1d1b': 't',
   '\u1d1c': 'u', '\u1d20': 'v', '\u1d21': 'w', '\u028f': 'y', '\u1d22': 'z',
-  '\u0251': 'a', '\u0269': 'i', '\u0131': 'i', '\u028a': 'u', '\u0263': 'y', '\u014b': 'n',
+  '\u0251': 'a', '\u0269': 'i', '\u0131': 'i', '\u0263': 'y', '\u014b': 'n',
   '\u01dd': 'e', '\u0259': 'e', '\u0261': 'g', '\u0254': 'o', '\u025b': 'e',
 };
 const LATIN_LETTER_ALLOW = new Set(['ß', 'æ', 'ø', 'œ', 'đ', 'ł', 'þ', 'ð']);
@@ -509,17 +509,21 @@ export async function handleResearch(request, env, options) {
   }
 
   if (url.pathname === '/api/research/notes' && request.method === 'GET') {
-    const authz = await requireApproved(request, options);
+    const authz = await requireLeader(request, options);
     if (authz.error) return authz.error;
     if (limited(request, authz.uid, now)) return json({ error: 'Too many requests' }, 429);
     const houseId = url.searchParams.get('houseId') || '';
     if (!houseId) return json({ error: 'houseId required' }, 400);
     const house = await readFirestoreDoc('soulWinningHouses', houseId, authz.token, options.fetchImpl);
     if (!house) return json({ error: 'House not found' }, 404);
+    const houseTerritory = Array.isArray(house.territoryIds) ? house.territoryIds[0] : '';
+    if (!(await territoryLeader(authz.uid, authz.profile, houseTerritory, authz.token, options.fetchImpl))) {
+      return json({ error: 'Leaders only' }, 403);
+    }
     if (!db) return json({ notes: [], enabled: false, message: 'Research is not enabled yet' }, 200);
     try {
-      const rows = await db.prepare('SELECT id, house_id, territory_id, request_id, address_key, summary, status, created_at, created_by, expires_at, keep_state FROM research_notes WHERE house_id = ? AND deleted_at IS NULL')
-        .bind(houseId).all();
+      const rows = await db.prepare('SELECT id, house_id, territory_id, request_id, address_key, summary, status, created_at, created_by, expires_at, keep_state FROM research_notes WHERE house_id = ? AND deleted_at IS NULL AND expires_at > ?')
+        .bind(houseId, iso(now)).all();
       const notes = [];
       const access = [];
       const stamp = new Date().toISOString();
@@ -555,8 +559,12 @@ export async function handleResearch(request, env, options) {
       return json({ error: 'Invalid note id' }, 400);
     }
     try {
-      const found = await db.prepare('SELECT id, house_id FROM research_notes WHERE id = ?').bind(noteId).first();
+      const found = await db.prepare('SELECT id, house_id, territory_id FROM research_notes WHERE id = ?').bind(noteId).first();
       if (!found) return json({ error: 'Not found' }, 404);
+      const territoryId = found.territory_id || await noteTerritoryId(found, authz.token, options.fetchImpl);
+      if (!(await territoryLeader(authz.uid, authz.profile, territoryId, authz.token, options.fetchImpl))) {
+        return json({ error: 'Leaders only' }, 403);
+      }
       const stamp = new Date().toISOString();
       try {
         await db.batch([
@@ -610,16 +618,27 @@ async function requireApproved(request, options) {
 
 async function listFirestore(collectionPath, idToken, fetchImpl) {
   const doFetch = fetchImpl || fetch;
-  const url = 'https://firestore.googleapis.com/v1/projects/' + PROJECT_ID + '/databases/(default)/documents/' + collectionPath + '?pageSize=100';
-  const res = await doFetch(url, { headers: { Authorization: 'Bearer ' + idToken } });
-  if (!res.ok) return null;
-  const body = await res.json();
-  return (body.documents || []).map((doc) => {
-    const fields = (doc && doc.fields) || {};
-    const out = { id: String(doc.name || '').split('/').pop() };
-    Object.keys(fields).forEach((key) => { out[key] = firestoreValue(fields[key]); });
-    return out;
-  });
+  const out = [];
+  let pageToken = '';
+  for (let page = 0; page < 20; page++) {
+    const url = 'https://firestore.googleapis.com/v1/projects/' + PROJECT_ID + '/databases/(default)/documents/' + collectionPath + '?pageSize=100' + (pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : '');
+    const res = await doFetch(url, { headers: { Authorization: 'Bearer ' + idToken } });
+    if (!res.ok) return null;
+    const body = await res.json();
+    (body.documents || []).forEach((doc) => {
+      const fields = (doc && doc.fields) || {};
+      const row = { id: String(doc.name || '').split('/').pop() };
+      Object.keys(fields).forEach((key) => { row[key] = firestoreValue(fields[key]); });
+      out.push(row);
+    });
+    if (!body.nextPageToken) return out;
+    pageToken = body.nextPageToken;
+  }
+  return out;
+}
+
+function noteExpired(note, now) {
+  return !note || !note.expires_at || note.expires_at <= iso(now);
 }
 
 async function houseHasContact(houseId, token, fetchImpl) {
@@ -656,12 +675,19 @@ async function handleRetention(request, env, options, url, db, now) {
   if (url.pathname === '/api/research/keep-due' && request.method === 'GET') {
     const authz = await requireLeader(request, options);
     if (authz.error) return authz.error;
+    if (limited(request, authz.uid, now)) return json({ error: 'Too many requests' }, 429);
     if (!db) return json({ items: [], enabled: false }, 200);
     const stamp = iso(now);
     const promptBefore = iso(now + promptWindowMs(env));
-    const notes = await db.prepare('SELECT id, house_id, territory_id, summary, expires_at, keep_state, prompted_at FROM research_notes WHERE deleted_at IS NULL AND expires_at IS NOT NULL AND expires_at > ? AND expires_at <= ?')
-      .bind(stamp, promptBefore).all();
-    const requests = await db.prepare("SELECT id, note_id, house_id, territory_id, requested_by, requested_at, status FROM research_keep_requests WHERE status = 'pending'").all();
+    let notes;
+    let requests;
+    try {
+      notes = await db.prepare('SELECT id, house_id, territory_id, summary, expires_at, keep_state, prompted_at FROM research_notes WHERE deleted_at IS NULL AND expires_at IS NOT NULL AND expires_at > ? AND expires_at <= ?')
+        .bind(stamp, promptBefore).all();
+      requests = await db.prepare("SELECT id, note_id, house_id, territory_id, requested_by, requested_at, status FROM research_keep_requests WHERE status = 'pending'").all();
+    } catch (err) {
+      return d1Failure(err);
+    }
     const items = [];
     for (const row of (requests.results || [])) {
       const territoryId = row.territory_id || await noteTerritoryId(row, authz.token, options.fetchImpl);
@@ -680,17 +706,29 @@ async function handleRetention(request, env, options, url, db, now) {
   if (keepReq && request.method === 'POST') {
     const authz = await requireApproved(request, options);
     if (authz.error) return authz.error;
+    if (limited(request, authz.uid, now)) return json({ error: 'Too many requests' }, 429);
     if (!db) return json({ error: 'research disabled' }, 503);
     let noteId;
     try { noteId = decodeURIComponent(keepReq[1]); } catch (e) { return json({ error: 'Invalid note id' }, 400); }
-    const note = await db.prepare('SELECT id, house_id, territory_id, expires_at, keep_state FROM research_notes WHERE id = ?').bind(noteId).first();
+    let note;
+    try {
+      note = await db.prepare('SELECT id, house_id, territory_id, expires_at, keep_state FROM research_notes WHERE id = ?').bind(noteId).first();
+    } catch (err) {
+      return d1Failure(err);
+    }
     if (!note) return json({ error: 'Not found' }, 404);
+    if (noteExpired(note, now)) return json({ error: 'Research note expired' }, 410);
     const house = await readFirestoreDoc('soulWinningHouses', note.house_id, authz.token, options.fetchImpl);
     if (!house) return json({ error: 'House not found' }, 404);
     if (!(await houseHasContact(note.house_id, authz.token, options.fetchImpl))) {
       return json({ error: 'Keep research needs a talked or follow-up visit' }, 400);
     }
-    const pending = await db.prepare("SELECT id FROM research_keep_requests WHERE note_id = ? AND status = 'pending'").bind(noteId).first();
+    let pending;
+    try {
+      pending = await db.prepare("SELECT id FROM research_keep_requests WHERE note_id = ? AND status = 'pending'").bind(noteId).first();
+    } catch (err) {
+      return d1Failure(err);
+    }
     if (pending) return json({ ok: true, id: pending.id, status: 'pending' }, 200);
     const id = newId('keep');
     const stamp = iso(now);
@@ -713,13 +751,24 @@ async function handleRetention(request, env, options, url, db, now) {
   if (decision && request.method === 'POST') {
     const authz = await requireLeader(request, options);
     if (authz.error) return authz.error;
+    if (limited(request, authz.uid, now)) return json({ error: 'Too many requests' }, 429);
     if (!db) return json({ error: 'research disabled' }, 503);
     let requestId;
     try { requestId = decodeURIComponent(decision[1]); } catch (e) { return json({ error: 'Invalid request id' }, 400); }
-    const row = await db.prepare('SELECT id, note_id, house_id, territory_id, status FROM research_keep_requests WHERE id = ?').bind(requestId).first();
+    let row;
+    let note;
+    try {
+      row = await db.prepare('SELECT id, note_id, house_id, territory_id, status, requested_by FROM research_keep_requests WHERE id = ?').bind(requestId).first();
+      if (row && row.status === 'pending') {
+        note = await db.prepare('SELECT id, house_id, territory_id, expires_at FROM research_notes WHERE id = ?').bind(row.note_id).first();
+      }
+    } catch (err) {
+      return d1Failure(err);
+    }
     if (!row || row.status !== 'pending') return json({ error: 'Not found' }, 404);
-    const note = await db.prepare('SELECT id, house_id, territory_id, expires_at FROM research_notes WHERE id = ?').bind(row.note_id).first();
     if (!note) return json({ error: 'Not found' }, 404);
+    if (decision[2] === 'approve' && row.requested_by === authz.uid) return json({ error: 'Leaders only' }, 403);
+    if (noteExpired(note, now)) return json({ error: 'Research note expired' }, 410);
     const territoryId = row.territory_id || note.territory_id || await noteTerritoryId(note, authz.token, options.fetchImpl);
     if (!(await territoryLeader(authz.uid, authz.profile, territoryId, authz.token, options.fetchImpl))) {
       return json({ error: 'Leaders only' }, 403);
@@ -746,14 +795,24 @@ async function handleRetention(request, env, options, url, db, now) {
   if (leaderAction && request.method === 'POST') {
     const authz = await requireLeader(request, options);
     if (authz.error) return authz.error;
+    if (limited(request, authz.uid, now)) return json({ error: 'Too many requests' }, 429);
     if (!db) return json({ error: 'research disabled' }, 503);
     let noteId;
     try { noteId = decodeURIComponent(leaderAction[1]); } catch (e) { return json({ error: 'Invalid note id' }, 400); }
-    const note = await db.prepare('SELECT id, house_id, territory_id, expires_at FROM research_notes WHERE id = ?').bind(noteId).first();
+    let note;
+    try {
+      note = await db.prepare('SELECT id, house_id, territory_id, expires_at FROM research_notes WHERE id = ?').bind(noteId).first();
+    } catch (err) {
+      return d1Failure(err);
+    }
     if (!note) return json({ error: 'Not found' }, 404);
     const territoryId = note.territory_id || await noteTerritoryId(note, authz.token, options.fetchImpl);
     if (!(await territoryLeader(authz.uid, authz.profile, territoryId, authz.token, options.fetchImpl))) {
       return json({ error: 'Leaders only' }, 403);
+    }
+    if (leaderAction[2] === 'keep' && noteExpired(note, now)) return json({ error: 'Research note expired' }, 410);
+    if (leaderAction[2] === 'keep' && !(await houseHasContact(note.house_id, authz.token, options.fetchImpl))) {
+      return json({ error: 'Keep research needs a talked or follow-up visit' }, 400);
     }
     const stamp = iso(now);
     if (leaderAction[2] === 'let-go') {
