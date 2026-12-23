@@ -550,7 +550,7 @@ test('SM-21 a failed read-log batch returns 500 and no notes', async () => {
     headers: { Authorization: 'Bearer ' + signed.token, 'CF-Connecting-IP': '203.0.113.15' },
   }), { RESEARCH_ENABLED: 'true', SOUL_RESEARCH_DB: db }, {
     fetchJwks: async () => ({ keys: [signed.jwk] }),
-    fetchImpl: leaderFetch({}),
+    fetchImpl: leaderFetch({ 'LOADTEST-house': { territoryIds: ['LOADTEST-area-1'] } }),
   });
   assert.equal(res.status, 409);
   const body = await res.json();
@@ -589,7 +589,7 @@ test('SM-28 constraint errors return 409 without SQL text', async () => {
     headers: { Authorization: 'Bearer ' + signed.token, 'CF-Connecting-IP': '203.0.113.16' },
   }), { RESEARCH_ENABLED: 'true', SOUL_RESEARCH_DB: db }, {
     fetchJwks: async () => ({ keys: [signed.jwk] }),
-    fetchImpl: leaderFetch({}),
+    fetchImpl: leaderFetch({ 'LOADTEST-house': { territoryIds: ['LOADTEST-area-1'] } }),
   });
   assert.equal(res.status, 409);
   const body = await res.json();

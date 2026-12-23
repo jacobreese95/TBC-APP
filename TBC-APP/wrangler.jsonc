@@ -9,7 +9,7 @@
   },
   "workers_dev": true,
   "triggers": {
-    "crons": ["*/15 * * * *"]
+    "crons": ["*/15 * * * *", "0 * * * *"]
   },
   "d1_databases": [
     {

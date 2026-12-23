@@ -1,5 +1,5 @@
 import { eventAudience, canAnnounceEvent, dedupeTokens, isDeadTokenResult, buildServiceAccountJwt, createRateLimiter, canUseRoom, constantTimeEqual, timestampMs } from './push-core.js';
-import { handleResearch } from './soul-research.js';
+import { handleResearch, sweepResearchRetention } from './soul-research.js';
 
 /**
  * Cloudflare Worker: static assets + YouTube API proxy + Webster 1828 proxy
@@ -52,6 +52,7 @@ export function httpsRedirect(request) {
 export default {
   async scheduled(controller, env, ctx) {
     ctx.waitUntil(runEventReminders(env, controller.scheduledTime).catch(err => console.error('event reminders failed', err && err.message)));
+    ctx.waitUntil(sweepResearchRetention(env, controller.scheduledTime).catch(err => console.error('research retention failed', err && err.message)));
   },
 
   async fetch(request, env) {
