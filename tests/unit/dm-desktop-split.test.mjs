@@ -40,9 +40,9 @@ test('messages-app.js marks the open conversation and the idle state', () => {
   assert.match(js, /classList\.toggle\('dm-split-idle', currentView === 'dm-list-view'\)/);
 });
 
-test('sw.js cache is tbc-app-v61 (comms.css and comms.js are precached)', () => {
+test('sw.js cache is tbc-app-v62 (comms.css and comms.js are precached)', () => {
   const sw = read('sw.js');
-  assert.match(sw, /CACHE_NAME = 'tbc-app-v61'/);
+  assert.match(sw, /CACHE_NAME = 'tbc-app-v62'/);
   assert.match(sw, /'\/comms\.css'/);
 });
 
@@ -61,6 +61,6 @@ test('comms.css: desktop hides the thread back link visually (clip/1px), not wit
   assert.doesNotMatch(read('messages.html'), /id="dm-thread-back"[^>]*(aria-hidden|tabindex="-1")/);
 });
 
-test('sw.js cache is tbc-app-v61 after the DM new-thread race fix', () => {
-  assert.match(read('sw.js'), /CACHE_NAME = 'tbc-app-v61'/);
+test('sw.js cache is tbc-app-v62 after the DM new-thread race fix', () => {
+  assert.match(read('sw.js'), /CACHE_NAME = 'tbc-app-v62'/);
 });
