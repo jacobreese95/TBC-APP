@@ -48,7 +48,7 @@ async function seed() {
 async function main() {
   env = await initializeTestEnvironment({
     projectId: 'demo-tbc',
-    firestore: { rules: fs.readFileSync(require('path').resolve(__dirname, '../../firestore.rules'), 'utf8'), host: '127.0.0.1', port: 8185 },
+    firestore: { rules: fs.readFileSync(require('path').resolve(__dirname, '../../firestore.rules'), 'utf8'), ...require('./emulator-target.cjs').firestoreEmulatorTarget() },
   });
   await env.clearFirestore();
   await seed();
