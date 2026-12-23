@@ -153,6 +153,7 @@
       // doc id = clientId so a retry overwrites instead of duplicating
       return fdb().collection('messages').doc(clientId).set(doc);
     }).then(function () {
+      noteConversationCreated(cid);
       notifyPush({ kind: 'dm', cid: cid, toUid: toUid, messageId: clientId });
       return { cid: cid, clientId: clientId };
     });
@@ -224,6 +225,42 @@
     });
   }
 
+  /* Watch whether conversations/{cid} exists and I can read it.
+   * A missing conversation doc cannot be get() or listened to directly: the read rule checks
+   * resource.data.participants, which is null for a missing doc, so it fails with
+   * permission-denied. The list query "participants array-contains me" is allowed and simply
+   * does not include a conversation that doesn't exist yet, and it fires when either
+   * participant creates it. cb(exists, snap). Returns unsubscribe. */
+  var myConvWatchers = [];
+  function watchConversationExists(cid, cb) {
+    var user = me();
+    if (!user || !cid) return function () {};
+    var w = { cid: cid, cb: cb, stopped: false, last: null };
+    myConvWatchers.push(w);
+    var unsub = fdb().collection('conversations').where('participants', 'array-contains', user.uid)
+      .onSnapshot(function (snap) {
+        if (w.stopped) return;
+        var found = null;
+        snap.forEach(function (c) { if (c.id === cid) found = c; });
+        var exists = !!found;
+        if (w.last === exists) return;
+        w.last = exists;
+        cb(exists, found);
+      }, function (e) { console.warn('dm conversation watch', e && e.code); });
+    return function () {
+      w.stopped = true;
+      myConvWatchers = myConvWatchers.filter(function (x) { return x !== w; });
+      try { unsub(); } catch (e) {}
+    };
+  }
+
+  // After my own first send created the conversation, tell watchers right away.
+  function noteConversationCreated(cid) {
+    myConvWatchers.forEach(function (w) {
+      if (w.cid === cid && !w.stopped && w.last !== true) { w.last = true; w.cb(true, null); }
+    });
+  }
+
   /* Listen to every DM that involves me. cb(messages[]) with normalized msgs (+cid, recipientId). */
   function listenMyDMs(cb, errCb) {
     var user = me();
@@ -266,7 +303,12 @@
                 var all = [];
                 Object.keys(byCid).forEach(function (k) { all = all.concat(byCid[k]); });
                 cb(sortMsgs(all), { mode: mode });
-              }, errCb || function () {});
+              }, function (e) {
+                // A thread listener can be denied if its conversation disappears; don't replace
+                // the whole conversation list with an error for that.
+                if (isPermissionDenied(e)) { console.info('dm list thread listener stopped', c.id); return; }
+                if (errCb) errCb(e);
+              });
             });
             Object.keys(threadUnsubs).forEach(function (k) {
               if (!live[k]) { threadUnsubs[k](); delete threadUnsubs[k]; delete byCid[k]; }
@@ -528,6 +570,7 @@
     detectMode: detectMode,
     loadDirectory: loadDirectory,
     listenThread: listenThread,
+    watchConversationExists: watchConversationExists,
     sendDM: sendDM,
     deleteDM: deleteDM,
     listenMyDMs: listenMyDMs,

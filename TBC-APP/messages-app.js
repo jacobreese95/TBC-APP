@@ -416,7 +416,7 @@
   }
 
   function markIfVisible() {
-    if (document.visibilityState === 'visible' && currentCid && !$('dm-thread-view').hidden) C.markDMRead(currentCid);
+    if (document.visibilityState === 'visible' && currentCid && threadExists && !$('dm-thread-view').hidden) C.markDMRead(currentCid);
   }
 
   function openThread(otherUid) {
@@ -431,7 +431,25 @@
     show('dm-thread-view');
     checkRecipient(otherUid);
     history.replaceState(null, '', 'messages.html?to=' + encodeURIComponent(otherUid));
-    threadUnsub = C.listenThread(currentCid, function (msgs) {
+    // A brand-new conversation has no conversations/{cid} doc until the first send. Reading its
+    // messages or reads before that is permission-denied, so show the empty state and only
+    // attach the thread listeners (and mark read) once the conversation doc exists.
+    threadExists = false;
+    renderThread();
+    var watchCid = currentCid;
+    convWatchUnsub = C.watchConversationExists(watchCid, function (exists) {
+      if (currentCid !== watchCid) return;
+      if (exists) attachThreadListeners(watchCid, otherUid);
+    });
+    if (!$('dm-composer').hidden) $('dm-input').focus();
+  }
+
+  var convWatchUnsub = null, threadExists = false;
+
+  function attachThreadListeners(cid, otherUid) {
+    if (threadExists || currentCid !== cid) return;
+    threadExists = true;
+    threadUnsub = C.listenThread(cid, function (msgs) {
       threadMsgs = msgs;
       renderThread();
       // mark read when new incoming messages arrive while viewing
@@ -444,16 +462,17 @@
       var e = document.createElement('p'); e.className = 'dm-empty'; e.textContent = 'Could not load this conversation right now.';
       box.appendChild(e);
     });
-    readsUnsub = C.listenDMReads(currentCid, [myUid, otherUid], function (r) { threadReads = r; renderThread(); });
+    readsUnsub = C.listenDMReads(cid, [myUid, otherUid], function (r) { threadReads = r; renderThread(); });
     markIfVisible();
-    if (!$('dm-composer').hidden) $('dm-input').focus();
   }
 
   function closeThread() {
     actionMenuFor = null; confirmDeleteFor = null; deletingIds = {}; deleteErrors = {}; focusAfterRender = null;
+    if (convWatchUnsub) { convWatchUnsub(); convWatchUnsub = null; }
     if (threadUnsub) { threadUnsub(); threadUnsub = null; }
     if (readsUnsub) { readsUnsub(); readsUnsub = null; }
-    if (currentCid) C.markDMRead(currentCid);
+    if (currentCid && threadExists) C.markDMRead(currentCid);
+    threadExists = false;
     currentOther = null; currentCid = null;
     recipientSeq++; recipientOk = null; recipientDenied = false;
   }
