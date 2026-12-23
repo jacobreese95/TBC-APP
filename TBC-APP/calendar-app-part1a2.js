@@ -23,11 +23,21 @@ const snap=await db.collection('users').where('approved','==',true).get();
 directory=[];
 snap.forEach(doc=>{const d=doc.data();directory.push({uid:doc.id,name:d.name||d.email||'Member',email:d.email||'',songs:Array.isArray(d.songs)?d.songs:[]})});
 directory.sort((a,b)=>a.name.localeCompare(b.name));
+refreshPersonSearchAfterDirectory();
 }catch(err){
 // Rules: listing all users is admin-only, so no list-all fallback; degrade to an empty picker.
 console.error('Could not load approved members',err);
 directory=[];
 }
+}
+// If the user typed into #personSearch before the directory loaded, showMatches() ran against an
+// empty list and nothing re-ran it when the directory arrived. Re-run the current input handler
+// (via an 'input' event) when the box still has text and is focused or its results are open.
+function refreshPersonSearchAfterDirectory(){
+var input=document.getElementById('personSearch');
+var results=document.getElementById('personResults');
+if(!input||!input.value.trim())return;
+if(document.activeElement===input||(results&&results.classList.contains('open')))input.dispatchEvent(new Event('input',{bubbles:true}));
 }
 async function loadSavedGroups(){
 savedGroups=[];
