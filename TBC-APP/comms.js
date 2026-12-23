@@ -489,17 +489,78 @@
   function startNavBadges(profile) {
     navUnsubs.forEach(function (u) { u(); });
     navUnsubs = [];
+    groupUnread = 0;
     if (!profile || profile.approved === false) { setNavBadge(0); return; }
     var msgs = [], reads = {};
     function recompute() {
       var user = me(); if (!user) return;
       var convs = summarizeConversations(msgs, user.uid, reads);
-      var total = convs.reduce(function (s, c) { return s + c.unread; }, 0);
+      var dm = convs.reduce(function (s, c) { return s + c.unread; }, 0);
+      var total = dm + groupUnread;
       setNavBadge(total);
-      window.__tbcDMUnread = total;
+      window.__tbcDMUnread = dm;
+      window.__tbcGroupUnread = groupUnread;
+      window.__tbcNavUnread = total;
     }
     navUnsubs.push(listenMyDMs(function (m) { msgs = m; recompute(); }, function () {}));
     navUnsubs.push(listenMyDMReadMap(function (r) { reads = r; recompute(); }));
+    startGroupUnread(profile, function (n) { groupUnread = n; recompute(); });
+  }
+
+  /* ---------- group chat unread for the nav badge (plan gap 1b.4) ---------- */
+  // Same rooms and membership rule as the chat.html list (and firestore.rules canUseRoom).
+  var CHAT_ROOMS = ['Whole Church', 'Music Ministry', 'Sentry', 'Nursery', 'Media'];
+  var GROUP_UNREAD_LIMIT = 50; // same cap as chat.html's per-room pill
+  var groupUnread = 0;
+  function myChatRooms(profile) {
+    var mins = (profile && profile.ministries) || [];
+    var leads = (profile && profile.leaderOf) || [];
+    var isAdmin = !!profile && profile.role === 'admin';
+    return CHAT_ROOMS.filter(function (room) {
+      return room === 'Whole Church' || isAdmin || mins.indexOf(room) !== -1 || leads.indexOf(room) !== -1;
+    });
+  }
+
+  /* Live unread count across my ministry rooms. Per room: one listener on my own
+     chats/{room}/reads/{uid} marker and one on the room's latest 50 messages
+     (orderBy createdAt desc, limit 50), exactly the window chat.html counts.
+     Counts messages from others newer than my marker. cb(total). */
+  function startGroupUnread(profile, cb) {
+    var user = me();
+    if (!user) return;
+    var rooms = myChatRooms(profile);
+    var perRoom = {};
+    function total() {
+      var t = 0;
+      Object.keys(perRoom).forEach(function (k) { t += perRoom[k] || 0; });
+      cb(t);
+    }
+    rooms.forEach(function (room) {
+      var readAt = 0, msgs = null, readKnown = false;
+      function recount() {
+        if (!msgs || !readKnown) return;
+        var n = 0;
+        msgs.forEach(function (m) {
+          if (m.uid !== user.uid && m.ms && m.ms > readAt) n++;
+        });
+        perRoom[room] = Math.min(n, GROUP_UNREAD_LIMIT);
+        total();
+      }
+      var roomRef = fdb().collection('chats').doc(room);
+      navUnsubs.push(roomRef.collection('reads').doc(user.uid).onSnapshot(function (r) {
+        readAt = r.exists ? tsMillis((r.data() || {}).lastReadAt) : 0;
+        readKnown = true;
+        recount();
+      }, function (e) { console.warn('group unread reads', room, e && e.code); readKnown = true; recount(); }));
+      navUnsubs.push(roomRef.collection('messages').orderBy('createdAt', 'desc').limit(GROUP_UNREAD_LIMIT)
+        .onSnapshot(function (snap) {
+          msgs = snap.docs.map(function (d) {
+            var m = d.data() || {};
+            return { uid: m.uid || '', ms: tsMillis(m.createdAt) };
+          });
+          recount();
+        }, function (e) { console.warn('group unread messages', room, e && e.code); }));
+    });
   }
 
   function boot() {
@@ -509,7 +570,7 @@
     auth.onAuthStateChanged(function (user) {
       injectNav();
       resetMode();
-      if (!user) { setNavBadge(0); return; }
+      if (!user) { groupUnread = 0; window.__tbcNavUnread = 0; setNavBadge(0); return; }
       var p = (typeof ensureUserProfile === 'function') ? ensureUserProfile(user) : Promise.resolve(null);
       p.then(function (profile) {
         injectNav();
@@ -517,7 +578,7 @@
         if (profile && profile.approved !== false) startNavBadges(profile);
       }).catch(function () {});
     });
-    setInterval(function () { setNavBadge(window.__tbcDMUnread || 0); }, 2000);
+    setInterval(function () { setNavBadge(window.__tbcNavUnread != null ? window.__tbcNavUnread : (window.__tbcDMUnread || 0)); }, 2000);
   }
 
   window.TBCComms = {
