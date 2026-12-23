@@ -373,24 +373,89 @@
     return newest.id;
   }
 
+  function isSeriesRequestCopy(r) {
+    return !!(r && (r.seriesId || r.occurrenceDate));
+  }
+
+  function seriesRequestKey(r, occDate) {
+    var uid = (r && r.assignedToUid) || '';
+    var role = (r && r.role) || '';
+    var d = occDate || (r && (r.occurrenceDate || r.date)) || '';
+    return uid + '|' + role + '|' + d;
+  }
+
+  function seriesRequestDocId(seriesId, r, occDate) {
+    var clean = function (s) { return String(s || '').replace(/[^A-Za-z0-9_-]/g, '_'); };
+    var parts = ['sr', clean(seriesId), clean(r && r.assignedToUid)];
+    if (r && r.role) parts.push(clean(r.role));
+    parts.push(clean(occDate));
+    return parts.join('_').slice(0, 150);
+  }
+
+  // Idempotent planner: copies ONLY from the series's original/master requests (never from
+  // existing copies), skips dates that already have a request (preserving responses and
+  // moved occurrences), skips cancelled exceptions, and assigns deterministic doc IDs.
+  function planSeriesRequestCopies(existingDocs, seriesId, seriesData, occDates, actorUid) {
+    var docs = existingDocs || [];
+    var exceptions = (seriesData && seriesData.exceptions) || {};
+    var startDate = (seriesData && seriesData.date) || '';
+    var ministry = (seriesData && seriesData.ministry) || '';
+
+    var existingKeys = Object.create(null);
+    var masters = [];
+    var seenMaster = Object.create(null);
+    docs.forEach(function (r) {
+      if (!r) return;
+      existingKeys[seriesRequestKey(r)] = true;
+      if (isSeriesRequestCopy(r)) return;
+      var mk = ((r.assignedToUid || '') + '|' + (r.role || ''));
+      if (seenMaster[mk]) return;
+      seenMaster[mk] = true;
+      masters.push(r);
+    });
+    if (!masters.length) return [];
+
+    var copies = [];
+    (occDates || []).forEach(function (d) {
+      if (!d || d === startDate) return;
+      if (exceptions[d] && exceptions[d].cancelled) return;
+      masters.forEach(function (base) {
+        if (copies.length >= 450) return;
+        var key = seriesRequestKey(base, d);
+        if (existingKeys[key]) return;
+        existingKeys[key] = true;
+        var copy = Object.assign({}, base, {
+          eventId: seriesId,
+          date: d,
+          seriesId: seriesId,
+          occurrenceDate: d,
+          status: 'pending',
+          ministry: base.ministry || ministry
+        });
+        if (actorUid) copy.createdByUid = actorUid;
+        delete copy.respondedAt;
+        copies.push({ id: seriesRequestDocId(seriesId, base, d), data: copy });
+      });
+    });
+    return copies;
+  }
+
   async function createSeriesRequests(seriesId, seriesData, rule) {
     try {
       var rs = await db.collection('scheduleRequests').where('eventId', '==', seriesId).where('ministry', '==', seriesData.ministry || '').get();
       if (rs.empty) return;
       var occ = seriesOccurrences(seriesData.date, rule).filter(function (d) { return d !== seriesData.date; });
       if (!occ.length) return;
-      var batch = db.batch(), n = 0;
-      rs.forEach(function (doc) {
-        var base = doc.data() || {};
-        occ.forEach(function (d) {
-          if (n >= 450) return;
-          var copy = Object.assign({}, base, { date: d, seriesId: seriesId, occurrenceDate: d, status: 'pending', ministry: base.ministry || seriesData.ministry || '' });
-          delete copy.respondedAt;
-          batch.set(db.collection('scheduleRequests').doc(), copy);
-          n++;
-        });
+      var existing = [];
+      rs.forEach(function (doc) { existing.push(doc.data() || {}); });
+      var actorUid = (typeof auth !== 'undefined' && auth && auth.currentUser) ? auth.currentUser.uid : null;
+      var planned = planSeriesRequestCopies(existing, seriesId, seriesData, occ, actorUid);
+      if (!planned.length) return;
+      var batch = db.batch();
+      planned.forEach(function (item) {
+        batch.set(db.collection('scheduleRequests').doc(item.id), item.data);
       });
-      if (n) await batch.commit();
+      await batch.commit();
     } catch (e) { console.warn('series requests', e); }
   }
 
@@ -481,20 +546,27 @@
 
       var roleHandled = ['Media', 'Nursery', 'Sentry'].indexOf(ministry) !== -1 && !wasEdit;
       var editId = wasEdit ? editingEventId : null;
+      var editDate = wasEdit && $('event-date') ? $('event-date').value : null;
       var beforeCount = rawEvents.length;
       var result = await orig.apply(this, arguments);
 
       try {
-        if (editId) {
+        if (editId && !editingEventId) {
+          var seriesDate = editDate || (seriesDoc(editId) || {}).date;
           var upd = { public: isPub, updatedAt: firebase.firestore.FieldValue.serverTimestamp() };
           upd.recurrence = rule ? rule : firebase.firestore.FieldValue.delete();
-          upd.recurEnd = rule ? R.lastPossibleDate($('event-date').value || (seriesDoc(editId) || {}).date, rule) : firebase.firestore.FieldValue.delete();
+          upd.recurEnd = rule ? R.lastPossibleDate(seriesDate, rule) : firebase.firestore.FieldValue.delete();
           await db.collection('events').doc(editId).update(upd);
+          if (rule) {
+            var sSnap = await db.collection('events').doc(editId).get();
+            var sData = (sSnap && sSnap.exists) ? (sSnap.data() || {}) : Object.assign({}, seriesDoc(editId) || {}, { date: seriesDate, ministry: ministry });
+            await createSeriesRequests(editId, sData, rule);
+          }
         }
         // new events: pendingCreate was recorded by the Save button listener before any handler ran
       } catch (e) { console.warn('recurrence save', e); }
       await loadEvents();
-      resetForm();
+      if (!editingEventId) resetForm();
       return result;
     };
     window.addEvent._recurPatched = true;
