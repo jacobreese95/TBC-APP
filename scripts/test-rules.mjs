@@ -108,7 +108,8 @@ const firebaseBin = path.join(root, "node_modules", ".bin", "firebase");
 const inner = "node --test --test-reporter=spec tests/rules/firestore.rules.suite.mjs";
 // Also run the visual editor content rules tests (tests/rules/content.test.cjs) against the same emulator.
 // Also run the DM unsend rules checks (tests/rules/dm-unsend.test.cjs) against the same emulator.
-const innerAll = inner + " && node tests/rules/content.test.cjs && node tests/rules/dm-unsend.test.cjs";
+// Also run the DM new-thread rules checks (tests/rules/dm-new-thread.test.cjs) against the same emulator.
+const innerAll = inner + " && node tests/rules/content.test.cjs && node tests/rules/dm-unsend.test.cjs && node tests/rules/dm-new-thread.test.cjs";
 const r = spawnSync(firebaseBin, [
   "emulators:exec", "--only", "firestore", "--project", "demo-tbc-qa", "--config", configPath, ...extraArgs, innerAll,
 ], {
