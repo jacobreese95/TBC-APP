@@ -89,6 +89,12 @@
     return out;
   }
 
+  function clampTerritoryIds(ids, max) {
+    var limit = max || 4;
+    var list = (ids || []).slice();
+    return { ids: list.slice(0, limit), truncated: list.length > limit };
+  }
+
   function territoryIdsForPoint(lat, lng, territories) {
     var ids = [];
     (territories || []).forEach(function (t) {
@@ -177,6 +183,7 @@
     distanceMeters: distanceMeters,
     pointInPolygon: pointInPolygon,
     territoryIdsForPoint: territoryIdsForPoint,
+    clampTerritoryIds: clampTerritoryIds,
     assignedUidsForTerritories: assignedUidsForTerritories,
     sameUidList: sameUidList,
     chunkItems: chunkItems,

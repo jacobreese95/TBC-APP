@@ -254,9 +254,12 @@ async function saveResnappedTerritory(pts, snap) {
   if (corridor) payload.corridorGeoJSON = corridor;
   try {
     await db.collection('soulWinningTerritories').doc(id).update(payload);
+    var local = territories.find(function (t) { return t.id === id; });
+    if (local) local.points = pts;
+    await recomputeRecordsForTerritories();
     showToast('Area re-snapped to streets');
   } catch (err) {
-    showToast('Could not update area: ' + err.message);
+    showResyncFailure('Could not update area: ' + err.message);
   }
 }
 
@@ -616,7 +619,11 @@ async function saveTerritory() {
         createdAt: firebase.firestore.FieldValue.serverTimestamp()
       });
     }
-    try { await resyncTerritoryHouseAccess(ref.id, terrSelected.map(function (p) { return p.uid; })); } catch (e) { console.warn('house access resync', e); }
+    try {
+      await resyncTerritoryHouseAccess(ref.id, terrSelected.map(function (p) { return p.uid; }));
+    } catch (e) {
+      showResyncFailure('Area saved, but house access resync failed: ' + e.message);
+    }
     showToast('Area assigned — notifications sent');
     var corridor = window.SoulStreets ? SoulStreets.corridorFromPoints(pendingShape) : null;
     if (corridor) {
@@ -633,16 +640,20 @@ async function saveTerritory() {
 async function deleteTerritory(id) {
   if (!confirm('Remove this area?')) return;
   try {
+    await resyncTerritoryHouseAccess(id, []);
+    await detachTerritoryFromRecords(id);
     await db.collection('soulWinningTerritories').doc(id).delete();
     try {
       var rs = await db.collection('soulWinningAssignments').where('territoryId', '==', id).get();
       var batch = db.batch();
       rs.forEach(function (doc) { batch.delete(doc.ref); });
       await batch.commit();
-    } catch (e) { console.warn(e); }
+    } catch (e) {
+      showResyncFailure('Area removed, but assignment cleanup failed: ' + e.message);
+    }
     showToast('Area removed');
   } catch (err) {
-    showToast('Error: ' + err.message);
+    showResyncFailure('Could not remove area: ' + err.message);
   }
 }
 
@@ -834,18 +845,39 @@ function territoriesWithAssignedUids(territoryId, assignedUids) {
   });
 }
 
-async function commitHouseAssignedUidUpdates(updates) {
+function showResyncFailure(message) {
+  showToast(message);
+  var btn = document.getElementById('retryResyncBtn');
+  if (btn) btn.hidden = false;
+}
+
+async function retryHouseAccessResync() {
+  try {
+    await recomputeRecordsForTerritories();
+    var btn = document.getElementById('retryResyncBtn');
+    if (btn) btn.hidden = true;
+    showToast('House access resync finished');
+  } catch (err) {
+    showResyncFailure('House access resync failed: ' + err.message);
+  }
+}
+
+async function commitRecordUpdates(collectionName, updates) {
   var chunks = SoulHouses.chunkItems(updates, 450);
   for (var c = 0; c < chunks.length; c++) {
     var batch = db.batch();
     chunks[c].forEach(function (item) {
-      batch.update(db.collection('soulWinningHouses').doc(item.id), {
-        assignedUids: item.assignedUids,
-        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-      });
+      var payload = { updatedAt: firebase.firestore.FieldValue.serverTimestamp() };
+      if (item.assignedUids) payload.assignedUids = item.assignedUids;
+      if (item.territoryIds) payload.territoryIds = item.territoryIds;
+      batch.update(db.collection(collectionName).doc(item.id), payload);
     });
     await batch.commit();
   }
+}
+
+async function commitHouseAssignedUidUpdates(updates) {
+  await commitRecordUpdates('soulWinningHouses', updates);
 }
 
 function houseAssignedUidUpdates(houseDocs, territoryList) {
@@ -875,17 +907,49 @@ async function resyncTerritoryHouseAccess(territoryId, assignedUids) {
 }
 
 async function commitPeopleAssignedUidUpdates(updates) {
-  var chunks = SoulHouses.chunkItems(updates, 450);
-  for (var c = 0; c < chunks.length; c++) {
-    var batch = db.batch();
-    chunks[c].forEach(function (item) {
-      batch.update(db.collection('soulWinningPeopleMet').doc(item.id), {
-        assignedUids: item.assignedUids,
-        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-      });
-    });
-    await batch.commit();
+  await commitRecordUpdates('soulWinningPeopleMet', updates);
+}
+
+function recordAccessUpdate(doc, territoryList) {
+  var ids = doc.territoryIds || [];
+  if (doc.lat != null && doc.lng != null) {
+    ids = SoulHouses.clampTerritoryIds(SoulHouses.territoryIdsForPoint(doc.lat, doc.lng, territoryList), 4).ids;
   }
+  var uids = SoulHouses.assignedUidsForTerritories(ids, territoryList);
+  if (SoulHouses.sameUidList(doc.assignedUids || [], uids) && SoulHouses.sameUidList(doc.territoryIds || [], ids)) return null;
+  return { id: doc.id, territoryIds: ids, assignedUids: uids };
+}
+
+async function detachTerritoryFromRecords(territoryId) {
+  var remaining = territories.filter(function (t) { return t.id !== territoryId; });
+  async function detach(collectionName) {
+    var snap = await db.collection(collectionName).where('territoryIds', 'array-contains', territoryId).get();
+    var updates = [];
+    snap.forEach(function (doc) {
+      var data = Object.assign({ id: doc.id }, doc.data());
+      data.territoryIds = (data.territoryIds || []).filter(function (id) { return id !== territoryId; });
+      var next = recordAccessUpdate(data, remaining);
+      updates.push(next || { id: data.id, territoryIds: data.territoryIds, assignedUids: SoulHouses.assignedUidsForTerritories(data.territoryIds, remaining) });
+    });
+    if (updates.length) await commitRecordUpdates(collectionName, updates);
+  }
+  await detach('soulWinningHouses');
+  await detach('soulWinningPeopleMet');
+}
+
+async function recomputeRecordsForTerritories() {
+  if (!canManageTerritories()) return;
+  async function recompute(collectionName) {
+    var snap = await db.collection(collectionName).get();
+    var updates = [];
+    snap.forEach(function (doc) {
+      var next = recordAccessUpdate(Object.assign({ id: doc.id }, doc.data()), territories);
+      if (next) updates.push(next);
+    });
+    if (updates.length) await commitRecordUpdates(collectionName, updates);
+  }
+  await recompute('soulWinningHouses');
+  await recompute('soulWinningPeopleMet');
 }
 
 async function backfillHouseAssignedUids() {
@@ -992,7 +1056,9 @@ async function openHouseAt(lat, lng, opts) {
     await openHouseById(existing.id);
     return existing;
   }
-  var territoryIds = SoulHouses.territoryIdsForPoint(lat, lng, territories);
+  var clamped = SoulHouses.clampTerritoryIds(SoulHouses.territoryIdsForPoint(lat, lng, territories), 4);
+  if (clamped.truncated) showToast('This house is in more than 4 areas. Only the first 4 were kept.');
+  var territoryIds = clamped.ids;
   if (!canManageTerritories()) {
     var uid = auth.currentUser.uid;
     territoryIds = territoryIds.filter(function (id) {
@@ -1001,6 +1067,10 @@ async function openHouseAt(lat, lng, opts) {
     });
     if (!territoryIds.length) {
       showToast('This house is not in an area assigned to you');
+      return null;
+    }
+    if (territoryIds.length > 1) {
+      showToast('This house is in more than one area. A leader needs to save it.');
       return null;
     }
   }
@@ -1268,13 +1338,16 @@ function personFormHtml(mode) {
 }
 
 function territoryAccessForPoint(lat, lng) {
-  var ids = SoulHouses.territoryIdsForPoint(lat, lng, territories);
+  var clamped = SoulHouses.clampTerritoryIds(SoulHouses.territoryIdsForPoint(lat, lng, territories), 4);
+  if (clamped.truncated) showToast('This spot is in more than 4 areas. Only the first 4 were kept.');
+  var ids = clamped.ids;
   if (!canManageTerritories()) {
     var uid = auth.currentUser.uid;
     ids = ids.filter(function (id) {
       var t = territories.find(function (x) { return x.id === id; });
       return t && (t.assignedUids || []).indexOf(uid) !== -1;
     });
+    if (ids.length > 1) ids = ids.slice(0, 1);
   }
   return ids;
 }
@@ -1345,7 +1418,9 @@ async function savePersonMet() {
     lat: lat,
     lng: lng,
     territoryIds: territoryIds,
-    assignedUids: SoulHouses.assignedUidsForTerritories(territoryIds, territories),
+    assignedUids: homeHouseId && house
+      ? (house.assignedUids || []).slice()
+      : SoulHouses.assignedUidsForTerritories(territoryIds, territories),
     metAt: firebase.firestore.FieldValue.serverTimestamp(),
     metByUids: [auth.currentUser.uid],
     metByNames: [(currentProfile && (currentProfile.name || currentProfile.email)) || 'Member'],
@@ -1384,7 +1459,7 @@ async function saveDecision(opts) {
       recordedByUids: [auth.currentUser.uid],
       recordedByNames: [(currentProfile && (currentProfile.name || currentProfile.email)) || 'Member'],
       outingId: null,
-      assignedUids: assigned,
+      assignedUids: (assigned || []).slice(),
       createdByUid: auth.currentUser.uid,
       createdAt: firebase.firestore.FieldValue.serverTimestamp()
     });

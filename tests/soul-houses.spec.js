@@ -80,6 +80,8 @@ async function stubFirebase(page) {
           if (name === 'soulWinningLeads') return d.leads;
           if (name === 'soulWinningTerritories') return d.territories;
           if (name === 'soulWinningHouses' && !houseId) return d.houses;
+          if (name === 'soulWinningPeopleMet') { d.people = d.people || {}; return d.people; }
+          if (name === 'soulWinningAssignments') { d.assignments = d.assignments || {}; return d.assignments; }
           if (name === 'visits' && houseId) {
             d.visits[houseId] = d.visits[houseId] || [];
             var out = {};
@@ -136,11 +138,18 @@ async function stubFirebase(page) {
               return Promise.resolve();
             },
             update: function (data) {
-              if (name === 'soulWinningHouses' && db().houses[id]) Object.assign(db().houses[id], data);
+              if (window.__LOADTEST_FAIL_UPDATE) return Promise.reject(new Error('LOADTEST resync failed'));
+              var src = collectionMap(name, houseId);
+              if (src[id]) Object.assign(src[id], data);
               notify(name);
               return Promise.resolve();
             },
-            delete: function () { return Promise.resolve(); },
+            delete: function () {
+              var src = collectionMap(name, houseId);
+              delete src[id];
+              notify(name);
+              return Promise.resolve();
+            },
             onSnapshot: function (a, b) {
               var cb = typeof a === 'function' ? a : b;
               setTimeout(function () {
@@ -330,6 +339,63 @@ test.describe("soul winning houses and visits", () => {
     });
     const resynced = await page.evaluate(() => window.__LOADTEST_DB.houses["LOADTEST-house-seed"].assignedUids);
     expect(resynced).toEqual(["qa-admin", "LOADTEST-member"]);
+  });
+
+  test("SM-11 delete and resnap resync house access, and retry surfaces failures", async ({ page }) => {
+    await openMap(page);
+    page.on("dialog", (dialog) => dialog.accept());
+    await page.evaluate(async () => {
+      window.__LOADTEST_DB.houses["LOADTEST-house-seed"].territoryIds = [];
+      window.__LOADTEST_DB.houses["LOADTEST-house-seed"].assignedUids = [];
+      window.territories = Object.keys(window.__LOADTEST_DB.territories).map((id) => Object.assign({ id }, window.__LOADTEST_DB.territories[id]));
+      window.editingTerritoryId = "LOADTEST-area-1";
+      await window.saveResnappedTerritory([
+        { lat: 37.6905, lng: -97.3345 },
+        { lat: 37.6905, lng: -97.3265 },
+        { lat: 37.6840, lng: -97.3265 },
+        { lat: 37.6840, lng: -97.3345 },
+      ], { segments: [] });
+    });
+    const afterResnap = await page.evaluate(() => window.__LOADTEST_DB.houses["LOADTEST-house-seed"]);
+    expect(afterResnap.territoryIds).toEqual(["LOADTEST-area-1"]);
+    expect(afterResnap.assignedUids).toEqual(["qa-admin"]);
+
+    await page.evaluate(() => {
+      window.__LOADTEST_DB.people = {
+        "LOADTEST-person-1": {
+          firstName: "LOADTEST",
+          territoryIds: ["LOADTEST-area-1"],
+          assignedUids: ["qa-admin"],
+          lat: 37.6880,
+          lng: -97.3310,
+        },
+      };
+    });
+    await page.evaluate(async () => {
+      window.territories = Object.keys(window.__LOADTEST_DB.territories).map((id) => Object.assign({ id }, window.__LOADTEST_DB.territories[id]));
+      await window.deleteTerritory("LOADTEST-area-1");
+    });
+    const afterDelete = await page.evaluate(() => ({
+      houseIds: window.__LOADTEST_DB.houses["LOADTEST-house-seed"].territoryIds,
+      houseUids: window.__LOADTEST_DB.houses["LOADTEST-house-seed"].assignedUids,
+      personIds: window.__LOADTEST_DB.people["LOADTEST-person-1"].territoryIds,
+      areaGone: !window.__LOADTEST_DB.territories["LOADTEST-area-1"],
+    }));
+    expect(afterDelete.houseIds).toEqual([]);
+    expect(afterDelete.houseUids).toEqual([]);
+    expect(afterDelete.personIds).toEqual([]);
+    expect(afterDelete.areaGone).toBe(true);
+
+    await page.evaluate(() => {
+      window.__LOADTEST_FAIL_UPDATE = true;
+    });
+    await page.evaluate(async () => {
+      try { await window.recomputeRecordsForTerritories(); } catch (e) { window.showResyncFailure(e.message); }
+    });
+    await expect(page.locator("#retryResyncBtn")).toBeVisible();
+    await page.evaluate(() => { window.__LOADTEST_FAIL_UPDATE = false; });
+    await page.getByRole("button", { name: "Retry house access resync" }).click();
+    await expect(page.locator("#toast")).toContainText("House access resync finished", { timeout: 8_000 });
   });
 
   test("house pins colored by outcome in light and dark", async ({ page }) => {

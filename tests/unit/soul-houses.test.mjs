@@ -31,6 +31,13 @@ test('point in polygon and 25m lead match', () => {
   assert.deepEqual(ids, ['LOADTEST-lead-1']);
 });
 
+test('territoryIds clamp at 4', () => {
+  const clamped = houses.clampTerritoryIds(['a', 'b', 'c', 'd', 'e'], 4);
+  assert.deepEqual(clamped.ids, ['a', 'b', 'c', 'd']);
+  assert.equal(clamped.truncated, true);
+  assert.equal(houses.clampTerritoryIds(['a'], 4).truncated, false);
+});
+
 test('assignedUids union, idempotent compare, and 450-write chunks', () => {
   const uids = houses.assignedUidsForTerritories(
     ['LOADTEST-area-1', 'LOADTEST-area-2'],
