@@ -828,6 +828,53 @@ async function main() {
     await t('[dm-conv-create] signed-out sendDM create denied', () => deny(setDoc(doc(dbOf(null), P('music', 'swlead')), sendCreate('music', 'swlead'), { merge: true })));
   }
 
+  console.log('\n== D-7: DM message create field allowlist and type/size limits');
+  {
+    const DM = 'conversations/music__nursery/messages/';
+    // Exactly what comms.js sendDM writes to conversations/{cid}/messages/{clientId}.
+    const real = (extra) => ({ senderId: 'music', senderName: 'music', text: 'hello there', clientId: 'cf7abc123', createdAt: serverTimestamp(), ...extra });
+    // Exactly what the compat branch of sendDM writes to messages/{clientId}.
+    const realLg = (extra) => ({ kind: 'dm', cid: 'music__nursery', participants: ['music', 'nursery'], senderId: 'music', recipientId: 'nursery', senderName: 'music', text: 'hi', clientId: 'cf7abc124', createdAt: serverTimestamp(), ...extra });
+    const without = (d, k) => { const c = { ...d }; delete c[k]; return c; };
+
+    // conversations/{cid}/messages
+    await t('[dm-msg-fields] real sendDM message shape allowed', () => allow(setDoc(doc(music, DM + 'df_real'), real())));
+    await t('[dm-msg-fields] real shape with empty senderName allowed', () => allow(setDoc(doc(music, DM + 'df_emptyname'), real({ senderName: '' }))));
+    await t('[dm-msg-fields] minimal shape (senderId, text, createdAt) allowed', () => allow(setDoc(doc(nursery, DM + 'df_min'), { senderId: 'nursery', text: 'reply', createdAt: serverTimestamp() })));
+    await t('[dm-msg-fields] text of exactly 4000 chars allowed', () => allow(setDoc(doc(music, DM + 'df_4000'), real({ text: 'x'.repeat(4000) }))));
+    await t('[dm-msg-fields] extra field denied', () => deny(setDoc(doc(music, DM + 'df_extra'), real({ admin: true }))));
+    await t('[dm-msg-fields] extra large payload field denied', () => deny(setDoc(doc(music, DM + 'df_blob'), real({ blob: 'x'.repeat(50000) }))));
+    await t('[dm-msg-fields] conversation preview fields on a message denied', () => deny(setDoc(doc(music, DM + 'df_convfields'), real({ participants: ['music', 'nursery'] }))));
+    await t('[dm-msg-fields] empty text denied', () => deny(setDoc(doc(music, DM + 'df_empty'), real({ text: '' }))));
+    await t('[dm-msg-fields] text over 4000 chars denied', () => deny(setDoc(doc(music, DM + 'df_long'), real({ text: 'x'.repeat(4001) }))));
+    await t('[dm-msg-fields] non-string text denied', () => deny(setDoc(doc(music, DM + 'df_numtext'), real({ text: 12345 }))));
+    await t('[dm-msg-fields] missing text denied', () => deny(setDoc(doc(music, DM + 'df_notext'), without(real(), 'text'))));
+    await t('[dm-msg-fields] wrong senderId denied', () => deny(setDoc(doc(nursery, DM + 'df_spoof'), real({ senderId: 'music' }))));
+    await t('[dm-msg-fields] future createdAt denied', () => deny(setDoc(doc(music, DM + 'df_fut'), real({ createdAt: new Date(Date.now() + 86400000) }))));
+    await t('[dm-msg-fields] missing createdAt denied', () => deny(setDoc(doc(music, DM + 'df_noca'), without(real(), 'createdAt'))));
+    await t('[dm-msg-fields] non-string senderName denied', () => deny(setDoc(doc(music, DM + 'df_name_num'), real({ senderName: 42 }))));
+    await t('[dm-msg-fields] senderName over 200 chars denied', () => deny(setDoc(doc(music, DM + 'df_name_long'), real({ senderName: 'n'.repeat(201) }))));
+    await t('[dm-msg-fields] non-string clientId denied', () => deny(setDoc(doc(music, DM + 'df_cid_num'), real({ clientId: { a: 1 } }))));
+    await t('[dm-msg-fields] clientId over 128 chars denied', () => deny(setDoc(doc(music, DM + 'df_cid_long'), real({ clientId: 'c'.repeat(129) }))));
+    await t('[dm-msg-fields] update still denied (messages cannot be edited)', () => deny(updateDoc(doc(music, DM + 'df_real'), { text: 'edited' })));
+    await t('[dm-msg-fields] #59 unsend: sender can still delete own message', () => allow(deleteDoc(doc(music, DM + 'df_real'))));
+    await t('[dm-msg-fields] recipient still cannot delete the sender\'s message', () => deny(deleteDoc(doc(nursery, DM + 'df_4000'))));
+
+    // legacy top-level messages/{id}
+    await t('[dm-msg-fields] legacy: real compat sendDM shape allowed', () => allow(setDoc(doc(music, 'messages/df_lg_real'), realLg())));
+    await t('[dm-msg-fields] legacy: compat shape with loadtest marker allowed', () => allow(setDoc(doc(music, 'messages/df_lg_load'), realLg({ loadtest: 'LOADTEST-feat' }))));
+    await t('[dm-msg-fields] legacy: extra field denied', () => deny(setDoc(doc(music, 'messages/df_lg_extra'), realLg({ admin: true }))));
+    await t('[dm-msg-fields] legacy: empty text denied', () => deny(setDoc(doc(music, 'messages/df_lg_empty'), realLg({ text: '' }))));
+    await t('[dm-msg-fields] legacy: text over 4000 chars denied', () => deny(setDoc(doc(music, 'messages/df_lg_long'), realLg({ text: 'x'.repeat(4001) }))));
+    await t('[dm-msg-fields] legacy: non-string text denied', () => deny(setDoc(doc(music, 'messages/df_lg_num'), realLg({ text: ['hi'] }))));
+    await t('[dm-msg-fields] legacy: wrong senderId denied', () => deny(setDoc(doc(nursery, 'messages/df_lg_spoof'), realLg({ senderId: 'music' }))));
+    await t('[dm-msg-fields] legacy: future createdAt denied', () => deny(setDoc(doc(music, 'messages/df_lg_fut'), realLg({ createdAt: new Date(Date.now() + 86400000) }))));
+    await t('[dm-msg-fields] legacy: non-string senderName denied', () => deny(setDoc(doc(music, 'messages/df_lg_name'), realLg({ senderName: false }))));
+    await t('[dm-msg-fields] legacy: non-string loadtest denied', () => deny(setDoc(doc(music, 'messages/df_lg_load_num'), realLg({ loadtest: 1 }))));
+    await t('[dm-msg-fields] legacy: cid over 300 chars denied', () => deny(setDoc(doc(music, 'messages/df_lg_cid'), realLg({ cid: 'c'.repeat(301) }))));
+    await t('[dm-msg-fields] legacy: update still denied', () => deny(updateDoc(doc(music, 'messages/df_lg_real'), { text: 'edited' })));
+  }
+
   const pass = results.filter(r => r.ok).length, fail = results.length - pass;
   console.log('\nTOTAL', results.length, 'PASS', pass, 'FAIL', fail);
   fs.writeFileSync('test-results.json', JSON.stringify({ total: results.length, pass, fail, results }, null, 1));
