@@ -62,7 +62,7 @@
       var b = document.createElement('button');
       b.type = 'button'; b.textContent = lbl; b.setAttribute('data-day', String(i));
       b.setAttribute('aria-label', ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][i]);
-      b.addEventListener('click', function () { b.classList.toggle('on'); updateSummary(); });
+      b.addEventListener('click', function () { if (b.disabled) return; b.classList.toggle('on'); updateSummary(); });
       wd.appendChild(b);
     });
     ['recur-freq', 'recur-interval', 'recur-end', 'recur-until', 'recur-count'].forEach(function (id) {
@@ -161,6 +161,16 @@
     editScope = 'series'; editOccurrence = null; editingSeriesId = null;
     $('recur-scope-note').style.display = 'none';
     $('recur-freq').disabled = false;
+    setRepeatLocked(false);
+  }
+
+  // ux/instance-edit-lock-repeat: a single-occurrence edit only saves that date's overrides, so the
+  // repeat controls (interval, weekdays, end) are locked too, not just the Repeat dropdown.
+  function setRepeatLocked(locked) {
+    ['recur-interval', 'recur-end', 'recur-until', 'recur-count'].forEach(function (id) {
+      if ($(id)) $(id).disabled = locked;
+    });
+    [].slice.call(document.querySelectorAll('#recur-weekdays button')).forEach(function (b) { b.disabled = locked; });
   }
 
   /* ---------- load + expand ---------- */
@@ -286,6 +296,7 @@
       note.style.display = 'block';
       note.textContent = scope === 'instance' ? 'Editing only the occurrence on ' + inst.occurrenceDate + '.' : 'Editing the whole series.';
       $('recur-freq').disabled = scope === 'instance';
+      setRepeatLocked(scope === 'instance');
     });
   };
 
