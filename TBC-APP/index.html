@@ -144,5 +144,6 @@ document.body.classList.remove('signed-out');bottom.style.display='none';drawerP
 try{const profile=await ensureUserProfile(user);if(profile&&profile.theme&&typeof setAppTheme==='function')setAppTheme(profile.theme);if(profile&&profile.role==='admin'){drawerAdmin.style.display='block';if(btnAdmin)btnAdmin.style.display='flex'}else{drawerAdmin.style.display='none';if(btnAdmin)btnAdmin.style.display='none'}if(profile&&!profile.approved){drawerProfile.style.display='none';drawerDirectory.style.display='none';btnDirectory.style.display='none';if(btnProfile)btnProfile.style.display='none';btnUpload.style.display='none'}if(profile&&profile.approved){loadUpcomingWholeChurchEvents();loadHomePhotos()}else{var t2=document.getElementById('upcomingEventTitle');var d2=document.getElementById('upcomingEventDate');if(t2)t2.textContent='Approval pending';if(d2)d2.textContent='Events unlock after approval'}}catch(e){}});
 </script>
 <script src="site-footer.js" defer></script>
+<link rel="stylesheet" href="older-user.css">
 </body>
 </html>

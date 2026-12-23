@@ -1,0 +1,116 @@
+/* older-user.css: older-member usability fixes (QA usability review, Dec 23 2026).
+   Loaded at the end of <body> so it comes after page <style> blocks and after the
+   comms.css that auth.js adds to <head>. Does not change the cream background or
+   the ministry/category colors. */
+
+/* 1. Body and UI text at least 16px. Calendar day cells are included; the cells
+   grow (see section 4) instead of clipping. */
+html body :is(
+  small, label, button, li, .menu-btn, .cal-nav-btn, #cal-year, .info-box, .list-state-lines, .list-state-lines li, .form-label, .auth-label, .auth-note, .auth-alt, .back-link,
+  .signed-out-text, .signed-out-signup, .tile-label, .option-tile .tile-label,
+  .events-tile-kicker, .events-tile-title, .events-tile-date,
+  .photos-tile-kicker, .photos-tile-caption,
+  .site-footer, .site-footer p, .site-footer a, .site-footer .footer-bottom,
+  .dir-meta, .dir-meta a, .dir-age, .count,
+  .pub-sub, .pub-day, .pub-meta, .pub-desc, .pub-filters button,
+  .day-number, .day-header, .day .event, .event, .ministry-tag, .recur-badge, .tbc-status,
+  .req-card div, .req-card p, .req-card span, .req-card label, .req-more,
+  .notif-badge, .notif-item-title, .notif-item-text, .notif-item-time,
+  .chat-unread-pill, .chat-seen, .dm-mode-note, .dm-conv-last, .dm-conv-meta, .dm-unread,
+  .dm-msg-time, .dm-day-sep, .dm-seen, .dm-msg-deleting, .dm-msg-delete-error, .push-settings p,
+  .week-day-name, .week-event, .week-event-more, .prayer-tag,
+  .live-badge, .stream-sub, .section-label, .stream-card-title, .stream-card-date, .stream-error, .yt-link,
+  .list-state-text, .list-state-action, .doctrine-body, .doctrine-body .refs, .doctrine-body .refs strong, .page-intro,
+  .user-email, .photo-status, .layout-hint, .person-chip, .progress-text, .gallery-meta, .lb-counter,
+  .meta, .chip, .hint, .member-list span, .tbc-req-note, .tbc-field-error, .form-feedback, .composer-status,
+  .verse-num, .sw-num, .sw-word, .strongs-loading, .sheet-verse, .lex-meta, .lex-webster h4, .lex-webster .lex-w-word,
+  .search-status, .search-jump-note, .search-hint, #searchHint, .save-msg,
+  [style*="font-size:.5"], [style*="font-size: .5"], [style*="font-size:0.5"],
+  [style*="font-size:.6"], [style*="font-size: .6"], [style*="font-size:0.6"],
+  [style*="font-size:.7"], [style*="font-size: .7"], [style*="font-size:0.7"],
+  [style*="font-size:.8"], [style*="font-size: .8"], [style*="font-size:0.8"],
+  [style*="font-size:.9"], [style*="font-size: .9"], [style*="font-size:0.9"]
+) {
+  font-size: 1rem !important;
+}
+/* Class hooks without a stable name: footer and tile spans set inline. */
+html body .home-grid span[style*="font-size"] { font-size: 1rem !important; }
+
+/* 3. Tap targets at least 44x44px. */
+html body .site-footer a,
+html body .dir-meta a,
+html body .back-link,
+html body .auth-alt a,
+html body .signed-out-links a,
+html body .signed-out-signup a,
+html body .signed-out-prompt a,
+html body .yt-link,
+html body .list-state-action {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  box-sizing: border-box;
+}
+html body .dir-meta a { justify-content: flex-start; }
+html body .req-more { min-height: 44px; }
+
+/* 4. Layout at 200% text / page zoom. */
+html body:not(.signed-out) .home-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(30%, 5.5rem)), 1fr)) !important; }
+html body.signed-out .home-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+html body .home-grid > * { min-width: 0; }
+html body .home-tile .tile-label, html body .events-tile-title, html body .photos-tile-caption {
+  overflow-wrap: anywhere;
+  word-break: normal;
+  white-space: normal !important;
+  text-overflow: clip !important;
+  max-width: 100%;
+}
+html body .home-tile.events-tile > div, html body .home-tile.photos-tile > div { min-width: 0; }
+html body .events-tile-body, html body .photos-tile-overlay, html body .photos-tile-empty { min-width: 0; max-width: 100%; }
+html body .home-tile.photos-tile { height: auto; }
+html body header { height: auto; flex-wrap: wrap; row-gap: 4px; }
+html body header h1 { overflow-wrap: break-word; max-width: 100%; line-height: 1.2; }
+html body .home-logo-wrap img { max-width: 100%; }
+html body .home-title { overflow-wrap: break-word; }
+/* Narrow viewports (e.g. 200% page zoom on a phone): the fixed top buttons take the
+   whole width, so the header title moves below them instead of being squeezed into letters. */
+@media (max-width: 330px) {
+  html body header, html body.cal-page header { padding-top: calc(var(--topbar-h) + 4px) !important; padding-left: 12px !important; padding-right: 12px !important; }
+  html body header h1 { flex: 1 0 100%; font-size: 1.05rem; }
+}
+html body .site-footer .footer-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)) !important; }
+html body .site-footer, html body .site-footer * { overflow-wrap: anywhere; min-width: 0; }
+html body .site-footer .footer-grid > div { min-width: 0; }
+/* Calendar: day cells grow with larger text; request buttons wrap instead of running off screen. */
+html body.cal-page .day { height: auto !important; max-height: none !important; }
+html body .day .event, html body .event { white-space: normal !important; overflow-wrap: anywhere; }
+html body .req-actions { flex-wrap: wrap; }
+html body .req-actions button { flex: 1 1 auto; min-width: 0; max-width: 100%; white-space: normal; min-height: 44px; }
+html body .req-card { overflow-wrap: anywhere; }
+html body .option-grid.compact.filter-bar .option-tile .tile-label { overflow-wrap: anywhere; }
+html body .dir-card { flex-wrap: wrap; }
+html body .dir-body { min-width: 0; overflow-wrap: anywhere; }
+html body .dir-name { overflow-wrap: anywhere; }
+
+/* 2. Schedule-request list toggle. */
+.req-more {
+  display: block;
+  width: 100%;
+  margin: 10px 0 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 2px solid var(--btn-secondary-border, #4f7394);
+  background: var(--surface, #fff);
+  color: var(--text, #404040);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* 5. Available button: white text on #1e8449 = 4.72:1 (was #27ae60, 2.87:1). */
+html body .btn-available { background: #1e8449 !important; color: #ffffff !important; }
+html body .events-tile-kicker, html body .photos-tile-kicker { overflow-wrap: anywhere; max-width: 100%; }
+html body .home-tile.events-tile .events-tile-body > *, html body .photos-tile-overlay > *, html body .photos-tile-empty > * { max-width: 100%; min-width: 0; }
