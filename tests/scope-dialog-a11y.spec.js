@@ -180,7 +180,7 @@ async function openSeriesOccurrence(page) {
   return { sundays, occId };
 }
 const active = (page) => page.evaluate(() => { const a = document.activeElement; return { tag: a.tagName, id: a.id, scope: a.getAttribute("data-scope"), text: (a.textContent || "").trim(), inDialog: !!a.closest('[role="dialog"]') }; });
-const dialog = (page) => page.locator('[role="dialog"]');
+const dialog = (page) => page.locator('[role="dialog"][aria-labelledby="recur-scope-title"]');
 
 for (const width of [390, 1280]) {
   test.describe(`repeating-event scope dialog keyboard access @ ${width}px`, () => {
