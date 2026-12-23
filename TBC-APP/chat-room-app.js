@@ -179,7 +179,13 @@ async function renderMessages(docs) {
     items.push({ id: doc.id, m: m, photo: photo });
   }
   container.innerHTML = '';
-  items.forEach(item => {
+  // Read receipt only under my latest fully saved message (same as DMs), not under every message I sent.
+  let lastMineIdx = -1;
+  items.forEach((item, i) => {
+    const m = item.m;
+    if (currentUser && m.uid === currentUser.uid && m.createdAt && m.createdAt.toMillis) lastMineIdx = i;
+  });
+  items.forEach((item, i) => {
     const m = item.m;
     let classes = 'message ';
     if (m.isPrayer) classes += 'prayer';
@@ -191,7 +197,7 @@ async function renderMessages(docs) {
     html += '<strong>' + escapeHtml(name) + '</strong>';
     html += '<div>' + escapeHtml(m.text || '') + '</div>';
     if (m.isPrayer) html += '<div class="prayer-tag">🙏 Prayer Request</div>';
-    html += chatSeenLabel(m);
+    if (i === lastMineIdx) html += chatSeenLabel(m);
     html += '</div>';
     const div = document.createElement('div');
     div.className = classes;
