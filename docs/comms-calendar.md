@@ -183,3 +183,11 @@ Jacob's decision (Dec 22): older Whole Church events with no public flag must NO
 - Client: new events are announced as before (`tbcOnEventCreated`); edits in `calendar-app-part2.js` now send `action:'updated'`.
 - Shared logic is in `TBC-APP/push-core.js` (imported by `worker.js`).
 - Tests: `tests/unit/event-push.test.mjs`, `tests/push-permission.spec.js`.
+
+## Recurring events: cancelling a moved occurrence (branch `fix/recurrence-moved-cancel-requests`, Dec 22, 2026)
+
+When one occurrence of a series was moved to another date and later cancelled ("Only this occurrence"), its volunteer `scheduleRequests` were left behind: moving changed each request's `date`, but the cancel cleanup matched requests on `date === occurrenceDate` (the original date).
+
+- `calendar-recurrence-ui.js`: new `requestForOccurrence(r, occ, cur)`. Requests that carry `occurrenceDate` (series copies) match when `occurrenceDate === occ`, whatever their current `date`. Requests without it (the first occurrence's originals, legacy docs) match when `date` is the original date `occ` or the occurrence's current date `cur`. A request from another occurrence that was moved onto this date is not removed.
+- Service worker cache name `tbc-app-v45` -> `tbc-app-v47` (v46 is reserved for `feat/public-feed-occurrences`).
+- Tests: `tests/unit/recurrence-moved-cancel.test.mjs` (5 tests; all fail on main).
