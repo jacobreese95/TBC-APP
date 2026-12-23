@@ -450,7 +450,11 @@ test.describe("soul winning houses and visits", () => {
     await page.waitForFunction(() => window.__soulMapTest.soulMap.styleName === "dark");
     await page.waitForTimeout(800);
     await saveShot(page, "soul-coverage-dark.png");
-    await saveShot(page, "soul-coverage-legend.png");
+    await page.locator("#mapStyleLight").click();
+    await page.waitForFunction(() => window.__soulMapTest.soulMap.styleName === "light");
+    await page.locator("#coveragePanel").scrollIntoViewIfNeeded();
+    fs.mkdirSync(ARTIFACTS, { recursive: true });
+    await page.locator("#coveragePanel").screenshot({ path: path.join(ARTIFACTS, "soul-coverage-legend.png") });
   });
 
   test("house pins colored by outcome in light and dark", async ({ page }) => {

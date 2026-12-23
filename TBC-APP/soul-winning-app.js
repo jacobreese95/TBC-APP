@@ -31,6 +31,13 @@ var coverageOn = false;
 var coverageWindowDays = 90;
 var coverageVisits = {};
 var pendingStreetPerson = null;
+var outings = [];
+var outingUnsubs = [];
+var currentOutingId = null;
+var outingChatUnsub = null;
+var outingMessages = [];
+var outingReads = {};
+var outingReadMarked = {};
 
 function toggleDrawer() {
   document.getElementById('drawer').classList.toggle('open');
@@ -84,6 +91,7 @@ requireApprovedUser().then(function (profile) {
   loadHouses();
   loadPeopleMet();
   loadDecisions();
+  loadOutings();
   if (canManageTerritories()) {
     var tools = document.getElementById('mapTools');
     if (tools) tools.classList.add('visible');
@@ -465,7 +473,8 @@ function renderTerritoriesList() {
     }).join('<br>');
     var mine = isAssignedToMe(t) ? ' <span class="badge open">Yours</span>' : '';
     var del = canManageTerritories()
-      ? '<button type="button" class="btn-secondary menu-btn" style="margin-top:8px" onclick="resnapTerritory(\'' + escapeJsSq(t.id) + '\')">Re-snap to streets</button>' +
+      ? '<button type="button" class="menu-btn" style="margin-top:8px" onclick="startOuting(\'' + escapeJsSq(t.id) + '\')">Start outing</button>' +
+        '<button type="button" class="btn-secondary menu-btn" style="margin-top:8px" onclick="resnapTerritory(\'' + escapeJsSq(t.id) + '\')">Re-snap to streets</button>' +
         '<button type="button" class="btn-secondary menu-btn" style="margin-top:8px" onclick="deleteTerritory(\'' + escapeJsSq(t.id) + '\')">Remove area</button>'
       : '';
     return '<div class="territory-item">' +
@@ -1671,6 +1680,315 @@ function closePersonCard() {
   currentPersonId = null;
   personCardReturnHouseId = null;
   closeHouseSheet();
+}
+
+function outingName(uid) {
+  var person = directory.find(function (p) { return p.uid === uid; });
+  if (person) return person.name;
+  if (currentProfile && auth.currentUser && uid === auth.currentUser.uid) return currentProfile.name || currentProfile.email || 'You';
+  return 'Member';
+}
+
+function loadOutings() {
+  if (!auth.currentUser) return;
+  outingUnsubs.forEach(function (unsub) { try { unsub(); } catch (e) {} });
+  outingUnsubs = [];
+  var uid = auth.currentUser.uid;
+  var queries = canManageTerritories()
+    ? [db.collection('soulWinningOutings')]
+    : [
+        db.collection('soulWinningOutings').where('memberUids', 'array-contains', uid),
+        db.collection('soulWinningOutings').where('leaderUids', 'array-contains', uid)
+      ];
+  var buckets = queries.map(function () { return []; });
+  queries.forEach(function (q, idx) {
+    outingUnsubs.push(q.onSnapshot(function (snap) {
+      var rows = [];
+      snap.forEach(function (doc) { rows.push(Object.assign({ id: doc.id }, doc.data())); });
+      buckets[idx] = rows;
+      var merged = {};
+      buckets.forEach(function (list) { list.forEach(function (row) { merged[row.id] = row; }); });
+      outings = Object.keys(merged).map(function (id) { return merged[id]; });
+      outings.sort(function (a, b) {
+        var am = a.startAt && a.startAt.toMillis ? a.startAt.toMillis() : new Date(a.startAt || 0).getTime();
+        var bm = b.startAt && b.startAt.toMillis ? b.startAt.toMillis() : new Date(b.startAt || 0).getTime();
+        return bm - am;
+      });
+      renderOutingsList();
+      refreshOutingUnread();
+      if (currentOutingId) renderOutingDetail(currentOutingId);
+    }, function (err) { console.warn('outings', err); }));
+  });
+}
+
+function refreshOutingUnread() {
+  if (!auth.currentUser) return;
+  var uid = auth.currentUser.uid;
+  outings.forEach(function (outing) {
+    Promise.all([
+      db.collection('soulWinningChats').doc(outing.id).collection('messages').get(),
+      db.collection('soulWinningChats').doc(outing.id).collection('reads').doc(uid).get()
+    ]).then(function (pair) {
+      var readAt = 0;
+      if (pair[1].exists) {
+        var read = pair[1].data() || {};
+        readAt = window.TBCComms ? TBCComms.tsMillis(read.readAt) : new Date(read.readAt || 0).getTime();
+      }
+      var rows = [];
+      pair[0].forEach(function (doc) { rows.push(doc.data()); });
+      outingReads[outing.id] = SoulOutings.unreadCount(rows, readAt, uid);
+      if (!currentOutingId) renderOutingsList();
+    }).catch(function () {});
+  });
+}
+
+function renderOutingsList() {
+  var el = document.getElementById('outingsList');
+  if (!el) return;
+  if (currentOutingId) { el.hidden = true; return; }
+  el.hidden = false;
+  if (!outings.length) {
+    el.innerHTML = '<div class="empty-state">No outings yet.</div>';
+    return;
+  }
+  el.innerHTML = outings.map(function (outing) {
+    var unread = outingReads[outing.id] || 0;
+    var when = outing.startAt && outing.startAt.toDate ? outing.startAt.toDate() : new Date(outing.startAt || Date.now());
+    return '<button type="button" class="outing-item person-link" onclick="openOuting(\'' + escapeJsSq(outing.id) + '\')">' +
+      '<h3>' + escapeHtml(outing.title || 'Outing') + (unread ? '<span class="outing-unread">' + unread + '</span>' : '') + '</h3>' +
+      '<div>' + escapeHtml(SoulOutings.statusLabel(outing.status)) + ' · ' + escapeHtml(when.toLocaleString()) + '</div>' +
+      '</button>';
+  }).join('');
+}
+
+function startOuting(territoryId) {
+  if (!canManageTerritories()) return;
+  var territory = territories.find(function (t) { return t.id === territoryId; });
+  if (!territory) return;
+  switchTab('outings');
+  var form = document.getElementById('outingStartForm');
+  var members = SoulOutings.defaultMemberUids(territory);
+  form.hidden = false;
+  form.innerHTML = '<div class="card">' +
+    '<h3 style="margin-top:0">Start outing</h3>' +
+    '<label for="outingTitle">Title</label>' +
+    '<input id="outingTitle" value="' + escapeHtml((territory.name || 'Area') + ' outing') + '">' +
+    '<label for="outingStartAt">Start time</label>' +
+    '<input id="outingStartAt" type="datetime-local">' +
+    '<label for="outingMeetingLabel">Meeting point</label>' +
+    '<input id="outingMeetingLabel" placeholder="Church parking lot">' +
+    '<p class="map-hint">Members start as the people assigned to this area. You can add or remove people after saving.</p>' +
+    '<button type="button" class="menu-btn" onclick="saveNewOuting(\'' + escapeJsSq(territoryId) + '\')">Save outing</button>' +
+    '<button type="button" class="btn-secondary menu-btn" onclick="cancelStartOuting()">Cancel</button>' +
+    '</div>';
+  form.setAttribute('data-members', JSON.stringify(members));
+}
+
+function cancelStartOuting() {
+  var form = document.getElementById('outingStartForm');
+  if (form) { form.hidden = true; form.innerHTML = ''; }
+}
+
+async function saveNewOuting(territoryId) {
+  var territory = territories.find(function (t) { return t.id === territoryId; });
+  if (!territory || !auth.currentUser) return;
+  var title = ((document.getElementById('outingTitle') || {}).value || '').trim();
+  if (!title) { showToast('Title is required'); return; }
+  var startRaw = (document.getElementById('outingStartAt') || {}).value;
+  var startAt = startRaw ? new Date(startRaw) : new Date();
+  var label = ((document.getElementById('outingMeetingLabel') || {}).value || '').trim();
+  var point = territory.points && territory.points[0] ? territory.points[0] : { lat: TBC[0], lng: TBC[1] };
+  var members = SoulOutings.defaultMemberUids(territory);
+  try {
+    var ref = await db.collection('soulWinningOutings').add({
+      territoryIds: [territoryId],
+      title: title,
+      startAt: startAt,
+      meetingPoint: { label: label || 'Meeting point', lat: point.lat, lng: point.lng },
+      leaderUids: [auth.currentUser.uid],
+      memberUids: members,
+      createdByUid: auth.currentUser.uid,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+      status: 'planned',
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+    cancelStartOuting();
+    openOuting(ref.id);
+    showToast('Outing saved');
+  } catch (err) {
+    showToast('Could not save outing: ' + err.message);
+  }
+}
+
+function openOuting(id) {
+  currentOutingId = id;
+  switchTab('outings');
+  renderOutingDetail(id);
+}
+
+function closeOuting() {
+  currentOutingId = null;
+  if (outingChatUnsub) { try { outingChatUnsub(); } catch (e) {} outingChatUnsub = null; }
+  var detail = document.getElementById('outingDetail');
+  if (detail) { detail.hidden = true; detail.innerHTML = ''; }
+  if (soulMap) soulMap.setMeetingPoint(null, null);
+  renderOutingsList();
+}
+
+function renderOutingDetail(id) {
+  var outing = outings.find(function (o) { return o.id === id; });
+  var detail = document.getElementById('outingDetail');
+  var list = document.getElementById('outingsList');
+  if (!detail || !outing) return;
+  var chatOpen = !!(document.getElementById('outingChatPanel') && !document.getElementById('outingChatPanel').hidden);
+  if (list) list.hidden = true;
+  detail.hidden = false;
+  var manage = SoulOutings.canManageOuting(outing, currentProfile, auth.currentUser && auth.currentUser.uid);
+  var when = outing.startAt && outing.startAt.toDate ? outing.startAt.toDate() : new Date(outing.startAt || Date.now());
+  var meet = outing.meetingPoint || {};
+  var members = (outing.memberUids || []).map(function (uid) {
+    var remove = manage ? '<button type="button" class="btn-secondary menu-btn" onclick="removeOutingMember(\'' + escapeJsSq(uid) + '\')">Remove</button>' : '';
+    return '<div class="outing-member-row"><span>' + escapeHtml(outingName(uid)) + '</span>' + remove + '</div>';
+  }).join('');
+  var add = manage
+    ? '<label for="outingAddMember">Add person</label><select id="outingAddMember"><option value="">Choose a person</option>' +
+      directory.map(function (p) { return '<option value="' + escapeHtml(p.uid) + '">' + escapeHtml(p.name) + '</option>'; }).join('') +
+      '</select><button type="button" class="menu-btn" onclick="addOutingMember()">Add to outing</button>'
+    : '';
+  detail.innerHTML = '<button type="button" class="btn-secondary menu-btn" onclick="closeOuting()">Back to outings</button>' +
+    '<div class="card"><h3 style="margin-top:0">' + escapeHtml(outing.title || 'Outing') + '</h3>' +
+    '<p>' + escapeHtml(SoulOutings.statusLabel(outing.status)) + ' · ' + escapeHtml(when.toLocaleString()) + '</p>' +
+    '<p><strong>Meeting point:</strong> ' + escapeHtml(meet.label || 'Not set') + '</p>' +
+    '<button type="button" class="menu-btn" onclick="showOutingMeetingPoint()">Show meeting point on map</button>' +
+    '<h3>Members</h3>' + (members || '<p>No members yet.</p>') + add +
+    '<button type="button" class="menu-btn" onclick="openOutingChat()">Open chat</button></div>' +
+    '<div id="outingChatPanel" hidden>' +
+    '<div class="dm-messages" id="outingChatMessages"></div>' +
+    '<div class="dm-composer" id="outingComposer">' +
+    '<textarea id="outingChatInput" rows="1" maxlength="4000" placeholder="Type a message..." aria-label="Outing message"></textarea>' +
+    '<button type="button" id="outingChatSend" onclick="sendOutingMessage()">Send</button></div></div>';
+  if (chatOpen) {
+    var panel = document.getElementById('outingChatPanel');
+    if (panel) panel.hidden = false;
+    renderOutingChat();
+  }
+}
+
+function showOutingMeetingPoint() {
+  var outing = outings.find(function (o) { return o.id === currentOutingId; });
+  var meet = outing && outing.meetingPoint;
+  if (!meet || meet.lat == null || meet.lng == null || !soulMap) { showToast('No meeting point on this outing'); return; }
+  switchTab('map');
+  soulMap.setMeetingPoint(meet.lat, meet.lng);
+}
+
+async function addOutingMember() {
+  var outing = outings.find(function (o) { return o.id === currentOutingId; });
+  var sel = document.getElementById('outingAddMember');
+  var uid = sel && sel.value;
+  if (!outing || !uid) return;
+  var next = (outing.memberUids || []).slice();
+  if (next.indexOf(uid) === -1) next.push(uid);
+  try {
+    await db.collection('soulWinningOutings').doc(outing.id).update({ memberUids: next, updatedAt: firebase.firestore.FieldValue.serverTimestamp() });
+  } catch (err) { showToast('Could not update members: ' + err.message); }
+}
+
+async function removeOutingMember(uid) {
+  var outing = outings.find(function (o) { return o.id === currentOutingId; });
+  if (!outing) return;
+  var next = (outing.memberUids || []).filter(function (id) { return id !== uid; });
+  try {
+    await db.collection('soulWinningOutings').doc(outing.id).update({ memberUids: next, updatedAt: firebase.firestore.FieldValue.serverTimestamp() });
+  } catch (err) { showToast('Could not update members: ' + err.message); }
+}
+
+function openOutingChat() {
+  var panel = document.getElementById('outingChatPanel');
+  if (panel) panel.hidden = false;
+  listenOutingChat(currentOutingId);
+}
+
+function listenOutingChat(outingId) {
+  if (!outingId) return;
+  if (outingChatUnsub) { try { outingChatUnsub(); } catch (e) {} }
+  outingChatUnsub = db.collection('soulWinningChats').doc(outingId).collection('messages').orderBy('createdAt').onSnapshot(function (snap) {
+    outingMessages = [];
+    snap.forEach(function (doc) {
+      var row = Object.assign({ id: doc.id }, doc.data());
+      row.ms = window.TBCComms ? TBCComms.tsMillis(row.createdAt) : new Date(row.createdAt || 0).getTime();
+      outingMessages.push(row);
+    });
+    if (window.TBCComms && TBCComms.sortMsgs) outingMessages = TBCComms.sortMsgs(outingMessages);
+    renderOutingChat();
+    markOutingChatRead(outingId);
+  }, function (err) { showToast('Could not load chat: ' + err.message); });
+}
+
+function renderOutingChat() {
+  var box = document.getElementById('outingChatMessages');
+  if (!box) return;
+  var myUid = auth.currentUser && auth.currentUser.uid;
+  var escape = (window.TBCComms && TBCComms.escapeHtml) || escapeHtml;
+  if (!outingMessages.length) {
+    box.innerHTML = '<p class="dm-empty">No messages yet. Say hello!</p>';
+    return;
+  }
+  box.innerHTML = outingMessages.map(function (m) {
+    var mine = m.senderId === myUid;
+    var ms = window.TBCComms ? TBCComms.tsMillis(m.createdAt) : new Date(m.createdAt || Date.now()).getTime();
+    var unsend = mine ? '<button type="button" class="btn-secondary menu-btn" onclick="unsendOutingMessage(\'' + escapeJsSq(m.id) + '\')">Unsend</button>' : '';
+    return '<div class="message ' + (mine ? 'sent' : 'received') + '">' +
+      '<strong>' + escape(m.senderName || 'Member') + '</strong>' +
+      '<div class="dm-msg-text">' + escape(m.text || '') + '</div>' +
+      '<div class="dm-msg-time">' + escape(new Date(ms || Date.now()).toLocaleTimeString()) + '</div>' +
+      unsend + '</div>';
+  }).join('');
+  box.scrollTop = box.scrollHeight;
+}
+
+async function sendOutingMessage() {
+  var input = document.getElementById('outingChatInput');
+  var text = input ? input.value.trim() : '';
+  if (!text || !currentOutingId || !auth.currentUser) return;
+  if (text.length > 4000) { showToast('Message is too long'); return; }
+  var clientId = window.TBCComms ? TBCComms.newClientId() : ('LOADTEST-' + Date.now());
+  try {
+    await db.collection('soulWinningChats').doc(currentOutingId).collection('messages').doc(clientId).set({
+      senderId: auth.currentUser.uid,
+      senderName: (currentProfile && (currentProfile.name || currentProfile.email)) || 'Member',
+      text: text,
+      clientId: clientId,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+    input.value = '';
+  } catch (err) {
+    showToast('Could not send message: ' + err.message);
+  }
+}
+
+async function unsendOutingMessage(msgId) {
+  if (!currentOutingId) return;
+  try {
+    await db.collection('soulWinningChats').doc(currentOutingId).collection('messages').doc(msgId).delete();
+  } catch (err) {
+    showToast('Could not unsend: ' + err.message);
+  }
+}
+
+async function markOutingChatRead(outingId) {
+  if (!auth.currentUser || !outingId || outingReadMarked[outingId]) return;
+  outingReadMarked[outingId] = true;
+  try {
+    await db.collection('soulWinningChats').doc(outingId).collection('reads').doc(auth.currentUser.uid).set({
+      uid: auth.currentUser.uid,
+      readAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+    outingReads[outingId] = 0;
+  } catch (err) {
+    outingReadMarked[outingId] = false;
+    console.warn('outing read', err);
+  }
 }
 
 document.addEventListener('DOMContentLoaded', function () {

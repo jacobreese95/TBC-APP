@@ -4,7 +4,7 @@
 
   var BUILDING_LAYERS = ['building', 'building-outline'];
   var STREET_LAYERS = ['road-motorway', 'road-major', 'road-minor', 'road-path', 'road-label'];
-  var OVERLAY_SOURCES = ['soul-territories', 'soul-leads', 'soul-houses', 'soul-prayer', 'soul-coverage', 'soul-draw', 'soul-highlight', 'soul-locate'];
+  var OVERLAY_SOURCES = ['soul-territories', 'soul-leads', 'soul-houses', 'soul-prayer', 'soul-coverage', 'soul-draw', 'soul-highlight', 'soul-locate', 'soul-meeting'];
 
   function cfg() {
     return root.SOUL_MAP_CONFIG || {};
@@ -170,6 +170,19 @@
         source: 'soul-locate',
         filter: ['==', ['geometry-type'], 'Point'],
         paint: { 'circle-radius': 7, 'circle-color': '#2b7de9', 'circle-stroke-width': 2, 'circle-stroke-color': '#fff' }
+      });
+    }
+    if (!map.getLayer('soul-meeting-pin')) {
+      map.addLayer({
+        id: 'soul-meeting-pin',
+        type: 'circle',
+        source: 'soul-meeting',
+        paint: {
+          'circle-radius': 9,
+          'circle-color': '#8845a5',
+          'circle-stroke-width': 2,
+          'circle-stroke-color': '#ffffff'
+        }
       });
     }
     if (!map.getLayer('soul-prayer-badge')) {
@@ -664,6 +677,19 @@
     this.cancelDraw();
     if (this.onDrawComplete) this.onDrawComplete(pts, snap);
     return pts;
+  };
+
+  SoulMap.prototype.setMeetingPoint = function (lat, lng) {
+    var self = this;
+    this.whenReady().then(function () {
+      ensureOverlaySources(self.map);
+      var features = [];
+      if (lat != null && lng != null) {
+        features.push({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [lng, lat] } });
+        self.map.easeTo({ center: [lng, lat], zoom: Math.max(self.map.getZoom(), 15) });
+      }
+      setGeoJson(self.map, 'soul-meeting', { type: 'FeatureCollection', features: features });
+    });
   };
 
   SoulMap.prototype.setLocate = function (lat, lng, accuracy) {
