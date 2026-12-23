@@ -42,25 +42,24 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
+          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}-wk1
 
       # Cache hit: browsers are restored, only the OS libraries are needed.
       - name: Install Playwright system dependencies (cache hit)
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         timeout-minutes: 10
-        run: npx playwright install-deps chromium
+        run: npx playwright install-deps chromium webkit
 
       # Cache miss (or stale restore): download Chromium and its OS libraries.
       - name: Install Playwright Chromium (cache miss)
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         timeout-minutes: 10
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium webkit
 
-      # WebKit for tests/ios-date-input-sizing.spec.js (iPhone Safari date input sizing check).
-      # Runs on cache hits too, because a cache saved before this step only holds Chromium.
-      - name: Install Playwright WebKit
-        timeout-minutes: 10
-        run: npx playwright install --with-deps webkit
+      # WebKit (tests/header-overlap.spec.js, tests/ios-date-input-sizing.spec.js) is installed
+      # together with Chromium above, so it is saved in the Playwright browser cache. It used to
+      # be downloaded again on every run (about 20-35 s), because the cache was saved before
+      # WebKit was added and a cache hit never updates the cache.
 
       - name: Cache Firebase emulator binaries
         uses: actions/cache@v4
