@@ -98,6 +98,15 @@
     return list;
   }
 
+
+  // fix/role-ministry-edit-dupes: the Media role slot inputs were dropped from calendar.html in 09daea1
+  // (Aug 8), leaving #mediaRolesWrap empty, so no role could be picked. Restore the original markup at runtime.
+  function ensureMediaRoleSlots() {
+    var wrap = document.getElementById('mediaRolesWrap');
+    if (!wrap || wrap.children.length) return;
+    wrap.innerHTML = '<p style="font-size:.85rem;color:#7a8fac;margin:0 0 10px">Assign media positions (leave blank if not needed). Each person gets a schedule request.</p><div class="media-role-row" data-role="ATEM"><label class="form-label" for="mediaRole0Search">ATEM</label><div class="person-wrap" data-media-role="ATEM"><input type="text" id="mediaRole0Search" class="form-input media-role-search" data-role="ATEM" placeholder="Type a name…" autocomplete="off" style="margin:0"><div class="person-results media-role-results" id="mediaRole0Results" data-role="ATEM"></div></div><div class="media-role-chip-wrap" id="mediaRole0Chip"></div></div><div class="media-role-row" data-role="In House Sound"><label class="form-label" for="mediaRole1Search">In House Sound</label><div class="person-wrap" data-media-role="In House Sound"><input type="text" id="mediaRole1Search" class="form-input media-role-search" data-role="In House Sound" placeholder="Type a name…" autocomplete="off" style="margin:0"><div class="person-results media-role-results" id="mediaRole1Results" data-role="In House Sound"></div></div><div class="media-role-chip-wrap" id="mediaRole1Chip"></div></div><div class="media-role-row" data-role="Live stream Sound"><label class="form-label" for="mediaRole2Search">Live stream Sound</label><div class="person-wrap" data-media-role="Live stream Sound"><input type="text" id="mediaRole2Search" class="form-input media-role-search" data-role="Live stream Sound" placeholder="Type a name…" autocomplete="off" style="margin:0"><div class="person-results media-role-results" id="mediaRole2Results" data-role="Live stream Sound"></div></div><div class="media-role-chip-wrap" id="mediaRole2Chip"></div></div><div class="media-role-row" data-role="Camera 1"><label class="form-label" for="mediaRole3Search">Camera 1</label><div class="person-wrap" data-media-role="Camera 1"><input type="text" id="mediaRole3Search" class="form-input media-role-search" data-role="Camera 1" placeholder="Type a name…" autocomplete="off" style="margin:0"><div class="person-results media-role-results" id="mediaRole3Results" data-role="Camera 1"></div></div><div class="media-role-chip-wrap" id="mediaRole3Chip"></div></div><div class="media-role-row" data-role="Camera 2"><label class="form-label" for="mediaRole4Search">Camera 2</label><div class="person-wrap" data-media-role="Camera 2"><input type="text" id="mediaRole4Search" class="form-input media-role-search" data-role="Camera 2" placeholder="Type a name…" autocomplete="off" style="margin:0"><div class="person-results media-role-results" id="mediaRole4Results" data-role="Camera 2"></div></div><div class="media-role-chip-wrap" id="mediaRole4Chip"></div></div><div class="media-role-row" data-role="Slides"><label class="form-label" for="mediaRole5Search">Slides</label><div class="person-wrap" data-media-role="Slides"><input type="text" id="mediaRole5Search" class="form-input media-role-search" data-role="Slides" placeholder="Type a name…" autocomplete="off" style="margin:0"><div class="person-results media-role-results" id="mediaRole5Results" data-role="Slides"></div></div><div class="media-role-chip-wrap" id="mediaRole5Chip"></div></div>';
+  }
+
   function bindMediaRoleSearch() {
     MEDIA_ROLES.forEach(function (role, i) {
       var input = document.getElementById('mediaRole' + i + 'Search');
@@ -225,6 +234,15 @@
         alert('You can only create events for ministries you lead.');
         return;
       }
+      // fix/role-ministry-edit-dupes: editing updates the existing event instead of adding a duplicate.
+      if (typeof editingEventId !== 'undefined' && editingEventId && typeof window.tbcSaveRoleMinistryEdit === 'function') {
+        try {
+          await window.tbcSaveRoleMinistryEdit('Media', getMediaAssignmentsList(), { date: date, title: title, description: desc });
+        } catch (err) {
+          alert('Error: ' + err.message);
+        }
+        return;
+      }
       try {
         var mediaRoles = {};
         mediaList.forEach(function (p) {
@@ -328,6 +346,7 @@
     installOnMinistryChange();
     installAddEvent();
     installRenderHooks();
+    ensureMediaRoleSlots();
     bindMediaRoleSearch();
   }
 
