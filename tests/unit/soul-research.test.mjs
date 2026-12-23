@@ -675,6 +675,52 @@ test('SM-27 schema test uses node:sqlite or skips clearly', () => {
   else assert.equal(typeof DatabaseSync, 'function');
 });
 
+test('SM-43 IPA, enclosed, and non-ASCII Latin letters fail closed', () => {
+  const mapped = [
+    'b\u0251by', 'k\u0269d', 'k\u0131d', 'yo\u028ath', '\u0263outh', 'tee\u014b',
+    't\u01dd\u01ddn', 't\u0259\u0259n', '\u0261randchild', 't\u0254ddler', 't\u025b\u025bn', 'mino\u0280',
+  ];
+  mapped.forEach((probe) => assert.equal(mentionsMinor('Resident: ' + probe + ' lives here'), true, probe));
+  assert.equal(mentionsMinor('\u{1F143}\u{1F134}\u{1F134}\u{1F13D}'), true);
+  assert.equal(mentionsMinor('\u{1F163}\u{1F154}\u{1F154}\u{1F15D}'), true);
+  assert.equal(mentionsMinor('\u{1F183}\u{1F174}\u{1F174}\u{1F17D}'), true);
+  assert.equal(mentionsMinor('\u{1F1F9}\u{1F1EA}\u{1F1EA}\u{1F1F3}'), true);
+  assert.equal(mentionsMinor('Resident: ħ lives here'), true);
+
+  const allowed = [
+    'José', 'Zoë', 'Müller', 'Nguyễn',
+    'Resident said “hello” — fine',
+    'Visit went well 🙂',
+    'Outside is 72° and the gift was $20 or €15',
+    'El niño está en la casa con María',
+    'Le café est fermé, François est là',
+    "Straight punctuation: hello, world! (ok) [yes] 'quote'",
+    'Straße and œuvre stay readable',
+  ];
+  allowed.forEach((probe) => assert.equal(mentionsMinor(probe), false, probe));
+});
+
+test('SM-44 fifteen and pre-k wording is blocked', () => {
+  ['fifteen', 'age fifteen', 'pre-k', 'prek', 'pre k', 'Pre-K class'].forEach((probe) => {
+    assert.equal(mentionsMinor(probe), true, probe);
+  });
+  assert.equal(mentionsMinor('age 45'), false);
+  assert.equal(mentionsMinor('eighteen years old'), false);
+});
+
+test('SM-45 literal percent URLs stay allowed and bad encodings stay rejected', () => {
+  assert.equal(safeSourceUrl('https://example.com/?q=50%25off'), true);
+  assert.equal(safeSourceUrl('https://example.com/50%25'), true);
+  assert.equal(safeSourceUrl('https://example.com/%E0%A4%A'), false);
+  assert.equal(safeSourceUrl('https://example.com/%FF'), false);
+  for (let times = 6; times <= 12; times++) {
+    let encoded = 'teen';
+    for (let i = 0; i < times; i++) encoded = encodeURIComponent(encoded);
+    const url = 'https://example.com/' + encoded;
+    assert.equal(safeSourceUrl(url), false, times + ' ' + url);
+  }
+});
+
 test('SM-39 through SM-42 Security probe cases', async () => {
   const look = {
     t: ['\u0442', '\u03c4', '\u1d1b', '\u054f', '\u13a2'],

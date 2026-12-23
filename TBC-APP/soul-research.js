@@ -16,11 +16,12 @@ const MINOR_WORDS = [
   'preteen', 'preteens', 'schooler', 'schoolers', 'sixteen', 'seventeen', 'kidz', 'kiddie', 'kiddies',
   'highschooler', 'highschoolers', 'student', 'students', 'junior', 'juniors', 'senior', 'seniors',
   'daycare', 'daycares', 'nursery', 'nurseries', 'schoolboy', 'schoolboys', 'schoolgirl', 'schoolgirls',
+  'fifteen', 'prek',
 ];
 const MINOR_PHRASES = [
   'teen ager', 'middle school', 'middle schooler', 'middle schoolers', 'high school', 'junior high', 'grade school',
   'little ones', 'under 18', 'under eighteen', 'pre teen', 'pre teens', 'sweet 16', 'sweet sixteen',
-  'young boy', 'young boys', 'young girl', 'young girls',
+  'young boy', 'young boys', 'young girl', 'young girls', 'pre k',
 ];
 const ADULT_PHRASES = [
   "children's mercy",
@@ -39,7 +40,10 @@ const LOOKALIKE = {
   '\u1d00': 'a', '\u0299': 'b', '\u1d04': 'c', '\u1d05': 'd', '\u1d07': 'e', '\u0262': 'g', '\u029c': 'h', '\u026a': 'i', '\u1d0a': 'j',
   '\u1d0b': 'k', '\u029f': 'l', '\u1d0d': 'm', '\u0274': 'n', '\u1d0f': 'o', '\u1d18': 'p', '\u0280': 'r', '\ua731': 's', '\u1d1b': 't',
   '\u1d1c': 'u', '\u1d20': 'v', '\u1d21': 'w', '\u028f': 'y', '\u1d22': 'z',
+  '\u0251': 'a', '\u0269': 'i', '\u0131': 'i', '\u028a': 'u', '\u0263': 'y', '\u014b': 'n',
+  '\u01dd': 'e', '\u0259': 'e', '\u0261': 'g', '\u0254': 'o', '\u025b': 'e', '\u0280': 'r',
 };
+const LATIN_LETTER_ALLOW = new Set(['ß', 'æ', 'ø', 'œ', 'đ', 'ł', 'þ', 'ð']);
 const AGE_TOKEN = '(?:1[0-7]|[0-9]|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)';
 const ORDINAL = '(?:[1-9]|1[0-2])(?:st|nd|rd|th)|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth';
 const MINOR_AGE = new RegExp(
@@ -150,7 +154,15 @@ export function isResearchLeader(userDoc) {
 }
 
 function mapLookalikes(value) {
-  return value.replace(/./gu, (ch) => LOOKALIKE[ch] || ch);
+  return value.replace(/./gu, (ch) => {
+    if (LOOKALIKE[ch]) return LOOKALIKE[ch];
+    const cp = ch.codePointAt(0);
+    if (cp >= 0x1f130 && cp <= 0x1f149) return String.fromCharCode(97 + cp - 0x1f130);
+    if (cp >= 0x1f150 && cp <= 0x1f169) return String.fromCharCode(97 + cp - 0x1f150);
+    if (cp >= 0x1f170 && cp <= 0x1f189) return String.fromCharCode(97 + cp - 0x1f170);
+    if (cp >= 0x1f1e6 && cp <= 0x1f1ff) return String.fromCharCode(97 + cp - 0x1f1e6);
+    return ch;
+  });
 }
 
 function adultPhrasePattern(phrase) {
@@ -183,9 +195,11 @@ function gluedExemptionMinor(value) {
   });
 }
 
-function hasNonLatinLetter(value) {
+function hasUnsupportedLetter(value) {
   for (const ch of value) {
-    if (/\p{L}/u.test(ch) && /[^\p{Script=Latin}]/u.test(ch)) return true;
+    if (!/\p{L}/u.test(ch)) continue;
+    if (/[^\p{Script=Latin}]/u.test(ch)) return true;
+    if (!/[A-Za-z]/.test(ch) && !LATIN_LETTER_ALLOW.has(ch)) return true;
   }
   return false;
 }
@@ -246,7 +260,7 @@ function minorHit(value) {
 
 export function mentionsMinor(text) {
   const normalized = normalizeMinorText(text);
-  if (hasNonLatinLetter(normalized)) return true;
+  if (hasUnsupportedLetter(normalized)) return true;
   if (gluedExemptionMinor(normalized)) return true;
   const value = prepareMinorText(text);
   return minorHit(value) || minorHit(leetVariant(value, 'i')) || minorHit(leetVariant(value, 'l'));
@@ -259,7 +273,7 @@ function decodedSourceUrl(raw) {
     try {
       next = decodeURIComponent(value);
     } catch (e) {
-      return null;
+      return i === 0 ? null : value.replace(/\+/g, ' ');
     }
     if (next === value) return value.replace(/\+/g, ' ');
     value = next;
@@ -267,7 +281,7 @@ function decodedSourceUrl(raw) {
   try {
     if (decodeURIComponent(value) !== value) return null;
   } catch (e) {
-    return null;
+    return value.replace(/\+/g, ' ');
   }
   return value.replace(/\+/g, ' ');
 }
