@@ -70,14 +70,14 @@ export default {
           'Access-Control-Max-Age': '86400',
           'X-Content-Type-Options': 'nosniff'
         },
-        corsHeaders(request, isPublicFeed ? { publicRead: true } : undefined),
+        corsHeaders(request, isPublicFeed ? { publicRead: true } : undefined, env),
       );
       return new Response(null, { status: 204, headers });
     }
 
     // Health check — confirms this worker.js is the active entrypoint
     if (url.pathname === '/api/health') {
-      return json({ ok: true, worker: 'tbc-app', hasAssets: !!env.ASSETS }, 200, null, corsHeaders(request));
+      return json({ ok: true, worker: 'tbc-app', hasAssets: !!env.ASSETS }, 200, null, corsHeaders(request, undefined, env));
     }
 
     if (url.pathname.startsWith('/api/youtube/')) {
@@ -85,14 +85,14 @@ export default {
     }
 
     if (url.pathname === '/api/webster1828' || url.pathname.startsWith('/api/webster1828/')) {
-      return proxyWebster1828(url, request);
+      return proxyWebster1828(url, request, env);
     }
 
     if (url.pathname === '/api/push/send') {
       return handlePushSend(request, env);
     }
     if (url.pathname === '/api/push/run-reminders') {
-      const cors = corsHeaders(request);
+      const cors = corsHeaders(request, undefined, env);
       if (request.method !== 'POST') return json({ error: 'POST only' }, 405, null, cors);
       const given = request.headers.get('X-Reminder-Secret') || '';
       // P-7: constant-time comparison. Still fails closed when the secret is not configured.
@@ -116,7 +116,7 @@ export default {
     }
 
     if (url.pathname === '/api/push/status') {
-      return json({ ok: true, configured: !!env.FCM_SERVICE_ACCOUNT, compatMode: String(env.PUSH_COMPAT_MODE || '').toLowerCase() === 'true' }, 200, null, corsHeaders(request));
+      return json({ ok: true, configured: !!env.FCM_SERVICE_ACCOUNT, compatMode: String(env.PUSH_COMPAT_MODE || '').toLowerCase() === 'true' }, 200, null, corsHeaders(request, undefined, env));
     }
 
     if (env.ASSETS) {
@@ -126,8 +126,8 @@ export default {
   }
 };
 
-async function proxyWebster1828(url, request) {
-  const cors = corsHeaders(request);
+async function proxyWebster1828(url, request, env) {
+  const cors = corsHeaders(request, undefined, env);
   let word = (url.searchParams.get('word') || '').trim();
   if (!word && url.pathname.startsWith('/api/webster1828/')) {
     try {
@@ -237,24 +237,24 @@ const YT_ALLOWED = {
 };
 const YT_TIMEOUT_MS = 10000;
 
-function ytError(message, status, request) {
-  return json({ error: { message } }, status, 'no-store', corsHeaders(request));
+function ytError(message, status, request, env) {
+  return json({ error: { message } }, status, 'no-store', corsHeaders(request, undefined, env));
 }
 
 async function proxyYouTube(url, env, request) {
-  if (request && request.method !== 'GET') return ytError('GET only', 405, request);
+  if (request && request.method !== 'GET') return ytError('GET only', 405, request, env);
   const key = env.YOUTUBE_API_KEY;
-  if (!key) return ytError('Sermons are not configured on the server', 503, request);
+  if (!key) return ytError('Sermons are not configured on the server', 503, request, env);
 
   const rest = url.pathname.replace(/^\/api\/youtube\/?/, '').replace(/\/+$/, '');
   if (!rest || rest.includes('/') || !Object.prototype.hasOwnProperty.call(YT_ALLOWED, rest)) {
-    return ytError('Invalid YouTube API path', 400, request);
+    return ytError('Invalid YouTube API path', 400, request, env);
   }
   const allowedParams = YT_ALLOWED[rest];
   for (const name of url.searchParams.keys()) {
     // A client-supplied key is ignored; anything else unknown is refused.
     if (name.toLowerCase() === 'key') continue;
-    if (!allowedParams.includes(name)) return ytError('Unsupported YouTube API parameter', 400, request);
+    if (!allowedParams.includes(name)) return ytError('Unsupported YouTube API parameter', 400, request, env);
   }
 
   const gUrl = new URL('https://www.googleapis.com/youtube/v3/' + rest);
@@ -282,10 +282,10 @@ async function proxyYouTube(url, env, request) {
     if (!res.ok) {
       // Generic body: never forward Google's error payload. Log only the status.
       console.error('youtube proxy upstream status', res.status, rest);
-      return ytError('YouTube is unavailable right now', res.status >= 500 ? 502 : res.status, request);
+      return ytError('YouTube is unavailable right now', res.status >= 500 ? 502 : res.status, request, env);
     }
     let parsed;
-    try { parsed = JSON.parse(body); } catch (e) { return ytError('YouTube is unavailable right now', 502, request); }
+    try { parsed = JSON.parse(body); } catch (e) { return ytError('YouTube is unavailable right now', 502, request, env); }
     // Live status changes quickly; completed streams and video details can be cached longer.
     const live = rest === 'search' && url.searchParams.get('eventType') === 'live';
     const ttl = live ? 60 : 300;
@@ -297,7 +297,7 @@ async function proxyYouTube(url, env, request) {
     return out;
   } catch (err) {
     console.error('youtube proxy failed', err && err.name === 'AbortError' ? 'timeout' : (err && err.message));
-    return ytError('YouTube is unavailable right now', 502, request);
+    return ytError('YouTube is unavailable right now', 502, request, env);
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -339,18 +339,24 @@ const ALLOWED_ORIGINS = new Set([
 ]);
 
 // Local dev (wrangler dev / Playwright on any port). Plain http on loopback only.
+// Only honoured when the env var ALLOW_DEV_ORIGINS is exactly "1". Production never sets it;
+// local dev sets it via TBC-APP/.dev.vars and tests via scripts/qa-worker.mjs.
 const LOCAL_DEV_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/;
 function isLocalDevOrigin(origin) {
   return LOCAL_DEV_ORIGIN.test(origin);
 }
 
-function corsHeaders(request, opts) {
+function devOriginsAllowed(env) {
+  return !!env && env.ALLOW_DEV_ORIGINS === '1';
+}
+
+function corsHeaders(request, opts, env) {
   if (opts && opts.publicRead) {
     return { 'Access-Control-Allow-Origin': '*' };
   }
   const origin = request && request.headers ? request.headers.get('Origin') : null;
   const headers = { Vary: 'Origin' };
-  if (origin && (ALLOWED_ORIGINS.has(origin) || isLocalDevOrigin(origin))) {
+  if (origin && (ALLOWED_ORIGINS.has(origin) || (devOriginsAllowed(env) && isLocalDevOrigin(origin)))) {
     headers['Access-Control-Allow-Origin'] = origin;
   }
   return headers;
@@ -611,7 +617,7 @@ async function chatMessageById(room, messageId, senderUid, tok, nowMs) {
 }
 
 async function handlePushSend(request, env) {
-  const cors = corsHeaders(request);
+  const cors = corsHeaders(request, undefined, env);
   if (request.method === 'OPTIONS') {
     const headers = Object.assign({ 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' }, cors);
     return new Response(null, { status: 204, headers });
@@ -1158,7 +1164,7 @@ function publicFeedResponse(rows, url, now) {
 }
 
 async function handlePublicEvents(request, env, url) {
-  const publicCors = corsHeaders(request, { publicRead: true });
+  const publicCors = corsHeaders(request, { publicRead: true }, env);
   if (!env.FCM_SERVICE_ACCOUNT) {
     try {
       const rows = await fsRunQuery({
