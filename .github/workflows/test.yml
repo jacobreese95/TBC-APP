@@ -56,6 +56,12 @@ jobs:
         timeout-minutes: 10
         run: npx playwright install --with-deps chromium
 
+      # WebKit for tests/ios-date-input-sizing.spec.js (iPhone Safari date input sizing check).
+      # Runs on cache hits too, because a cache saved before this step only holds Chromium.
+      - name: Install Playwright WebKit
+        timeout-minutes: 10
+        run: npx playwright install --with-deps webkit
+
       - name: Cache Firebase emulator binaries
         uses: actions/cache@v4
         with:

@@ -207,6 +207,46 @@ textarea:focus {
   border-color: var(--accent);
 }
 
+/* iOS Safari date/time inputs (fix/ios-date-input-sizing): WebKit gives date and time
+   inputs their own native look (inline-flex, an intrinsic minimum width, extra height and
+   a centered value), so on iPhone the Birthday field rendered wider and taller than the
+   text inputs beside it. Reset them so they match the text inputs. Padding, border,
+   radius, font and colors still come from the shared input rules above and each page. */
+html input[type="date"],
+html input[type="time"],
+html input[type="datetime-local"],
+html input[type="month"],
+html input[type="week"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  box-sizing: border-box;
+  text-align: left;
+  /* WebKit draws the date/time value about 4px taller than a text line, so trim 2px of
+     vertical padding on each side to end up the same height as the text inputs. */
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+html input[type="date"]::-webkit-date-and-time-value,
+html input[type="time"]::-webkit-date-and-time-value,
+html input[type="datetime-local"]::-webkit-date-and-time-value,
+html input[type="month"]::-webkit-date-and-time-value,
+html input[type="week"]::-webkit-date-and-time-value {
+  text-align: left;
+  margin: 0;
+}
+/* Wrappers of date/time inputs may shrink inside flex/grid layouts */
+#eventTimeWrap,
+#recur-options,
+.profile-fields,
+.profile-form {
+  min-width: 0;
+}
+
 .hamburger {
   position: fixed;
   top: 14px;
