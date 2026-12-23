@@ -86,6 +86,13 @@ async function seed() {
       summaryBullets: ['No visits yet', 'Log the first visit below'], visitCount: 0, legacyLeadIds: [],
       createdByUid: 'assigned', createdAt: Timestamp.fromMillis(1000), updatedAt: Timestamp.fromMillis(1000),
     });
+    await setDoc(doc(db, 'soulWinningPeopleMet/LOADTEST-person-otherhouse'), {
+      firstName: 'LOADTEST', lastName: 'Other', approxAgeGroup: 'adult', phone: '', email: '',
+      notes: 'LOADTEST other', homeHouseId: 'LOADTEST-other-house', territoryIds: ['LOADTEST-area-1'], assignedUids: ['assigned'],
+      metAt: Timestamp.fromMillis(2000), metByUids: ['assigned'], metByNames: ['LOADTEST Assigned'],
+      followUpWanted: false, prayerRequest: false, createdByUid: 'assigned',
+      createdAt: Timestamp.fromMillis(2000), updatedAt: Timestamp.fromMillis(2000),
+    });
     await setDoc(doc(db, 'soulWinningPeopleMet/' + PERSON), {
       firstName: 'LOADTEST', lastName: 'Ann', approxAgeGroup: 'adult', phone: '', email: '',
       notes: 'LOADTEST seed', homeHouseId: HOUSE, territoryIds: ['LOADTEST-area-1'], assignedUids: ['assigned'],
@@ -208,6 +215,99 @@ async function main() {
   await t('SM-12 person with five territoryIds rejected', () => deny(setDoc(doc(lead, 'soulWinningPeopleMet/LOADTEST-person-five'), personDoc({
     createdByUid: 'swlead', metByUids: ['swlead'],
     territoryIds: ['a', 'b', 'c', 'd', 'e'],
+  }))));
+
+  await t('SM-13 visit logging works after a prayer request is saved', async () => {
+    await allow(updateDoc(doc(assigned, 'soulWinningHouses/' + HOUSE), {
+      prayerRequest: { text: 'LOADTEST pray', active: true, updatedAt: serverTimestamp(), updatedByUid: 'assigned' },
+      updatedAt: serverTimestamp(),
+    }));
+    await allow(updateDoc(doc(assigned, 'soulWinningHouses/' + HOUSE), {
+      lastOutcome: 'left_flyer', visitCount: 1, updatedAt: serverTimestamp(),
+    }));
+    await allow(setDoc(doc(assigned, 'soulWinningHouses/' + HOUSE + '/visits/LOADTEST-visit-prayer'), {
+      outcome: 'left_flyer', notes: 'LOADTEST', visitorUids: ['assigned'], visitorNames: ['LOADTEST Assigned'],
+      outingId: null, createdByUid: 'assigned', createdAt: serverTimestamp(),
+    }));
+  });
+  await t('SM-13 person notes edit works when prayer request is unchanged', async () => {
+    await allow(updateDoc(doc(assigned, 'soulWinningPeopleMet/' + PERSON), {
+      prayerRequest: { text: 'LOADTEST person pray', active: true, updatedAt: serverTimestamp(), updatedByUid: 'assigned' },
+      updatedAt: serverTimestamp(),
+    }));
+    await allow(updateDoc(doc(assigned, 'soulWinningPeopleMet/' + PERSON), {
+      notes: 'LOADTEST notes after prayer', updatedAt: serverTimestamp(),
+    }));
+  });
+  await t('SM-13 changing prayer request still requires the caller', () => deny(updateDoc(doc(assigned, 'soulWinningHouses/' + HOUSE), {
+    prayerRequest: { text: 'LOADTEST hijack', active: true, updatedAt: serverTimestamp(), updatedByUid: 'outsider' },
+    updatedAt: serverTimestamp(),
+  })));
+  await t('SM-13 manager resync works on a house with a prayer request', () => allow(updateDoc(doc(lead, 'soulWinningHouses/' + HOUSE), {
+    assignedUids: ['assigned'], updatedAt: serverTimestamp(),
+  })));
+  await t('SM-13 manager resync works on a person with a prayer request', () => allow(updateDoc(doc(lead, 'soulWinningPeopleMet/' + PERSON), {
+    assignedUids: ['assigned'], updatedAt: serverTimestamp(),
+  })));
+
+  await t('SM-11 manager can update decision assignedUids only', () => allow(updateDoc(doc(lead, 'soulWinningDecisions/LOADTEST-decision-1'), {
+    assignedUids: ['assigned', 'assigned2'], territoryIds: ['LOADTEST-area-1'],
+  })));
+  await t('SM-11 manager cannot change decision notes', () => deny(updateDoc(doc(lead, 'soulWinningDecisions/LOADTEST-decision-1'), {
+    notes: 'LOADTEST manager edit',
+  })));
+  await t('SM-11 manager can clear person territoryIds', () => allow(updateDoc(doc(lead, 'soulWinningPeopleMet/' + PERSON), {
+    territoryIds: [], assignedUids: [], updatedAt: serverTimestamp(),
+  })));
+
+  await t('SM-14 decision person must belong to the house', () => deny(setDoc(doc(assigned, 'soulWinningDecisions/LOADTEST-decision-mismatch'), decisionDoc({
+    personMetId: 'LOADTEST-person-otherhouse', houseId: HOUSE,
+  }))));
+  await t('SM-14 member cannot link a person they are not assigned to', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'soulWinningPeopleMet/LOADTEST-person-unassigned'), {
+        firstName: 'LOADTEST', lastName: 'Hidden', approxAgeGroup: 'adult', phone: '', email: '',
+        notes: '', homeHouseId: HOUSE, territoryIds: ['LOADTEST-area-1'], assignedUids: ['outsider'],
+        metAt: Timestamp.fromMillis(2000), metByUids: ['outsider'], metByNames: ['LOADTEST Out'],
+        followUpWanted: false, prayerRequest: false, createdByUid: 'outsider',
+        createdAt: Timestamp.fromMillis(2000), updatedAt: Timestamp.fromMillis(2000),
+      });
+    });
+    await deny(setDoc(doc(assigned, 'soulWinningDecisions/LOADTEST-decision-unassigned'), decisionDoc({
+      personMetId: 'LOADTEST-person-unassigned', houseId: HOUSE,
+    })));
+  });
+  await t('SM-15 visit cannot link a decision from another house', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'soulWinningDecisions/LOADTEST-decision-other'), {
+        houseId: 'LOADTEST-other-house', personMetId: null, type: 'salvation', notes: '',
+        decidedAt: Timestamp.fromMillis(3000), recordedByUids: ['assigned'], recordedByNames: ['LOADTEST Assigned'],
+        outingId: null, assignedUids: ['assigned'], createdByUid: 'assigned', createdAt: Timestamp.fromMillis(3000),
+      });
+    });
+    await deny(setDoc(doc(assigned, 'soulWinningHouses/' + HOUSE + '/visits/LOADTEST-visit-wrongdec'), {
+      outcome: 'talked_good', notes: '', visitorUids: ['assigned'], visitorNames: ['LOADTEST Assigned'],
+      outingId: null, decision: 'LOADTEST-decision-other', createdByUid: 'assigned', createdAt: serverTimestamp(),
+    }));
+  });
+  await t('SM-15 member cannot link another member decision', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'soulWinningDecisions/LOADTEST-decision-teammate'), {
+        houseId: HOUSE, personMetId: null, type: 'salvation', notes: '',
+        decidedAt: Timestamp.fromMillis(3000), recordedByUids: ['outsider'], recordedByNames: ['LOADTEST Out'],
+        outingId: null, assignedUids: ['assigned'], createdByUid: 'outsider', createdAt: Timestamp.fromMillis(3000),
+      });
+    });
+    await deny(setDoc(doc(assigned, 'soulWinningHouses/' + HOUSE + '/visits/LOADTEST-visit-teammate'), {
+      outcome: 'talked_good', notes: '', visitorUids: ['assigned'], visitorNames: ['LOADTEST Assigned'],
+      outingId: null, decision: 'LOADTEST-decision-teammate', createdByUid: 'assigned', createdAt: serverTimestamp(),
+    }));
+  });
+  await t('SM-17 house-linked person cannot forge territoryIds', () => deny(setDoc(doc(assigned, 'soulWinningPeopleMet/LOADTEST-person-forge'), personDoc({
+    territoryIds: ['LOADTEST-area-2'],
+  }))));
+  await t('SM-16 house-linked person rejects out-of-range lat', () => deny(setDoc(doc(assigned, 'soulWinningPeopleMet/LOADTEST-person-lat'), personDoc({
+    lat: 999, lng: -97.3301,
   }))));
 
   const failed = results.filter((x) => !x).length;
