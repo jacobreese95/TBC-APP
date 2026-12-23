@@ -4,7 +4,7 @@
 
   var BUILDING_LAYERS = ['building', 'building-outline'];
   var STREET_LAYERS = ['road-motorway', 'road-major', 'road-minor', 'road-path', 'road-label'];
-  var OVERLAY_SOURCES = ['soul-territories', 'soul-leads', 'soul-houses', 'soul-prayer', 'soul-draw', 'soul-highlight', 'soul-locate'];
+  var OVERLAY_SOURCES = ['soul-territories', 'soul-leads', 'soul-houses', 'soul-prayer', 'soul-coverage', 'soul-draw', 'soul-highlight', 'soul-locate'];
 
   function cfg() {
     return root.SOUL_MAP_CONFIG || {};
@@ -182,6 +182,58 @@
           'circle-color': 'rgba(0,0,0,0)',
           'circle-stroke-width': 3,
           'circle-stroke-color': '#d4a017'
+        }
+      });
+    }
+    if (!map.getLayer('soul-coverage-heat')) {
+      map.addLayer({
+        id: 'soul-coverage-heat',
+        type: 'heatmap',
+        source: 'soul-coverage',
+        filter: ['>', ['get', 'weight'], 0],
+        layout: { visibility: 'none' },
+        paint: {
+          'heatmap-weight': ['get', 'weight'],
+          'heatmap-intensity': 1.4,
+          'heatmap-radius': 48,
+          'heatmap-opacity': 0.85,
+          'heatmap-color': [
+            'interpolate', ['linear'], ['heatmap-density'],
+            0, 'rgba(0,0,0,0)',
+            0.2, 'rgba(39,174,96,0.35)',
+            0.6, 'rgba(39,174,96,0.7)',
+            1, 'rgba(20,120,70,0.9)'
+          ]
+        }
+      });
+    }
+    if (!map.getLayer('soul-coverage-covered')) {
+      map.addLayer({
+        id: 'soul-coverage-covered',
+        type: 'circle',
+        source: 'soul-coverage',
+        filter: ['==', ['get', 'covered'], true],
+        layout: { visibility: 'none' },
+        paint: {
+          'circle-radius': 16,
+          'circle-color': 'rgba(39,174,96,0.45)',
+          'circle-stroke-width': 2,
+          'circle-stroke-color': '#1e8449'
+        }
+      });
+    }
+    if (!map.getLayer('soul-coverage-gap')) {
+      map.addLayer({
+        id: 'soul-coverage-gap',
+        type: 'circle',
+        source: 'soul-coverage',
+        filter: ['==', ['get', 'covered'], false],
+        layout: { visibility: 'none' },
+        paint: {
+          'circle-radius': 8,
+          'circle-color': 'rgba(192,57,43,0.15)',
+          'circle-stroke-width': 2,
+          'circle-stroke-color': '#c0392b'
         }
       });
     }
@@ -439,6 +491,18 @@
       setGeoJson(self.map, 'soul-houses', { type: 'FeatureCollection', features: features || [] });
       var prayer = (features || []).filter(function (f) { return f.properties && f.properties.prayer; });
       setGeoJson(self.map, 'soul-prayer', { type: 'FeatureCollection', features: prayer });
+    });
+  };
+
+  SoulMap.prototype.setCoverage = function (features, visible) {
+    var self = this;
+    this.whenReady().then(function () {
+      ensureOverlaySources(self.map);
+      setGeoJson(self.map, 'soul-coverage', { type: 'FeatureCollection', features: features || [] });
+      var vis = visible ? 'visible' : 'none';
+      if (self.map.getLayer('soul-coverage-heat')) self.map.setLayoutProperty('soul-coverage-heat', 'visibility', vis);
+      if (self.map.getLayer('soul-coverage-covered')) self.map.setLayoutProperty('soul-coverage-covered', 'visibility', vis);
+      if (self.map.getLayer('soul-coverage-gap')) self.map.setLayoutProperty('soul-coverage-gap', 'visibility', vis);
     });
   };
 

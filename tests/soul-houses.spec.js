@@ -398,6 +398,47 @@ test.describe("soul winning houses and visits", () => {
     await expect(page.locator("#toast")).toContainText("House access resync finished", { timeout: 8_000 });
   });
 
+  test("coverage heat map toggles, filters by time, and works in dark mode", async ({ page }) => {
+    await openMap(page);
+    await page.evaluate(() => {
+      const db = window.__LOADTEST_DB;
+      db.houses["LOADTEST-house-old"] = {
+        address: "LOADTEST Old House", addressKey: "LOADTEST-house-old",
+        lat: 37.6860, lng: -97.3290, territoryIds: ["LOADTEST-area-1"], assignedUids: ["qa-admin"],
+        lastVisitAt: "2025-01-01T00:00:00Z", visitCount: 1,
+      };
+      db.houses["LOADTEST-house-never"] = {
+        address: "LOADTEST Never House", addressKey: "LOADTEST-house-never",
+        lat: 37.6855, lng: -97.3320, territoryIds: ["LOADTEST-area-1"], assignedUids: ["qa-admin"],
+        visitCount: 0,
+      };
+      db.visits["LOADTEST-house-old"] = [{ id: "LOADTEST-visit-old", outcome: "left_flyer", createdAt: "2025-01-01T00:00:00Z" }];
+      db.visits["LOADTEST-house-seed"] = [{ id: "LOADTEST-visit-1", outcome: "follow_up", createdAt: new Date().toISOString() }];
+      window.houses = Object.keys(db.houses).map((id) => Object.assign({ id }, db.houses[id]));
+      window.renderHousePins();
+    });
+    await page.locator("#coverageToggle").click();
+    await expect(page.locator("#coveragePanel")).toBeVisible();
+    await expect(page.locator("#coverageLegend")).toContainText("Green heat");
+    await page.waitForFunction(() => {
+      const map = window.__soulMapTest.soulMap.map;
+      return map.getLayer("soul-coverage-heat") && map.getLayoutProperty("soul-coverage-heat", "visibility") === "visible";
+    }, null, { timeout: 10_000 });
+    const recent = await page.evaluate(() => window.coverageFeatures().filter((f) => f.properties.covered).map((f) => f.properties.id));
+    expect(recent).toContain("LOADTEST-house-seed");
+    expect(recent).not.toContain("LOADTEST-house-old");
+    await page.locator('#coverageFilters button[data-days="all"]').click();
+    const all = await page.evaluate(() => window.coverageFeatures().filter((f) => f.properties.covered).map((f) => f.properties.id));
+    expect(all).toContain("LOADTEST-house-old");
+    await page.evaluate(() => window.__soulMapTest.soulMap.map.jumpTo({ center: [-97.3305, 37.6870], zoom: 15 }));
+    await saveShot(page, "soul-coverage-light.png");
+    await page.locator("#mapStyleDark").click();
+    await page.waitForFunction(() => window.__soulMapTest.soulMap.styleName === "dark");
+    await page.waitForTimeout(800);
+    await saveShot(page, "soul-coverage-dark.png");
+    await saveShot(page, "soul-coverage-legend.png");
+  });
+
   test("house pins colored by outcome in light and dark", async ({ page }) => {
     await openMap(page);
     await page.evaluate(() => {

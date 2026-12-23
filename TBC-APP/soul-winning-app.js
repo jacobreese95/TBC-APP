@@ -27,6 +27,9 @@ var decisionUnsub = null;
 var houseFilter = 'all';
 var currentPersonId = null;
 var personCardReturnHouseId = null;
+var coverageOn = false;
+var coverageWindowDays = 90;
+var coverageVisits = {};
 var pendingStreetPerson = null;
 
 function toggleDrawer() {
@@ -997,6 +1000,65 @@ function houseFeatures() {
 
 function renderHousePins() {
   if (soulMap) soulMap.setHouses(houseFeatures());
+  if (coverageOn) renderCoverageLayer();
+}
+
+function coverageFeatures() {
+  var points = SoulCoverage.buildCoveragePoints(houses.filter(canAccessHouse), coverageVisits, {
+    windowDays: coverageWindowDays,
+    maxPoints: SoulCoverage.MAX_POINTS
+  });
+  return points.map(function (p) {
+    return {
+      type: 'Feature',
+      properties: { id: p.id, weight: p.weight, covered: p.covered },
+      geometry: { type: 'Point', coordinates: [p.lng, p.lat] }
+    };
+  });
+}
+
+async function loadCoverageVisits() {
+  var list = houses.filter(canAccessHouse).slice(0, SoulCoverage.MAX_POINTS);
+  for (var i = 0; i < list.length; i++) {
+    var id = list[i].id;
+    if (coverageVisits[id]) continue;
+    try {
+      var snap = await db.collection('soulWinningHouses').doc(id).collection('visits').get();
+      var visits = [];
+      snap.forEach(function (doc) { visits.push(Object.assign({ id: doc.id }, doc.data())); });
+      coverageVisits[id] = visits;
+    } catch (e) {
+      coverageVisits[id] = [];
+    }
+  }
+}
+
+function renderCoverageLayer() {
+  if (!soulMap) return;
+  soulMap.setCoverage(coverageOn ? coverageFeatures() : [], coverageOn);
+}
+
+async function toggleCoverageLayer() {
+  coverageOn = !coverageOn;
+  var btn = document.getElementById('coverageToggle');
+  var panel = document.getElementById('coveragePanel');
+  if (btn) btn.classList.toggle('active', coverageOn);
+  if (panel) panel.hidden = !coverageOn;
+  if (coverageOn) await loadCoverageVisits();
+  renderCoverageLayer();
+}
+
+async function setCoverageWindow(days) {
+  coverageWindowDays = days;
+  document.querySelectorAll('#coverageFilters button').forEach(function (b) {
+    var raw = b.getAttribute('data-days');
+    var match = days == null ? raw === 'all' : Number(raw) === days;
+    b.classList.toggle('active', match);
+  });
+  if (coverageOn) {
+    await loadCoverageVisits();
+    renderCoverageLayer();
+  }
 }
 
 function loadHouses() {

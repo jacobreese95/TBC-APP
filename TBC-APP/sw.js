@@ -35,6 +35,7 @@ const ASSETS = [
   '/soul-houses.js',
   '/soul-streets.js',
   '/soul-people.js',
+  '/soul-coverage.js',
   '/soul-map-config.js',
   '/soul-map-styles/light.json',
   '/soul-map-styles/dark.json',
