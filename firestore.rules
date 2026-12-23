@@ -654,6 +654,15 @@ service cloud.firestore {
           get(soulPersonPath(d.personMetId)).data.get('homeHouseId', '') == d.houseId)
       );
     }
+    function decisionTerritoryLinkOk(d) {
+      return d.get('territoryIds', null) is list && (
+        (d.get('houseId', null) is string &&
+          d.territoryIds.toSet() == get(soulHousePath(d.houseId)).data.get('territoryIds', []).toSet()) ||
+        ((!(('houseId') in d) || d.houseId == null) &&
+          d.get('personMetId', null) is string &&
+          d.territoryIds.toSet() == get(soulPersonPath(d.personMetId)).data.get('territoryIds', []).toSet())
+      );
+    }
     function validSoulDecisionWrite(d) {
       return d.keys().hasOnly(soulDecisionKeys()) &&
         d.get('type', '') in soulDecisionTypes() &&
@@ -722,6 +731,7 @@ service cloud.firestore {
                        decisionPersonLinkOk(request.resource.data) &&
                        (isSoulWinningManager() ||
                         (isApproved() &&
+                         decisionTerritoryLinkOk(request.resource.data) &&
                          request.resource.data.get('assignedUids', []) is list &&
                          uid() in request.resource.data.assignedUids &&
                          (

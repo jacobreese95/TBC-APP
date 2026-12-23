@@ -58,6 +58,7 @@ function decisionDoc(extra) {
     recordedByNames: ['LOADTEST Assigned'],
     outingId: null,
     assignedUids: ['assigned'],
+    territoryIds: ['LOADTEST-area-1'],
     createdByUid: 'assigned',
     createdAt: serverTimestamp(),
   }, extra || {});
@@ -309,6 +310,28 @@ async function main() {
   await t('SM-16 house-linked person rejects out-of-range lat', () => deny(setDoc(doc(assigned, 'soulWinningPeopleMet/LOADTEST-person-lat'), personDoc({
     lat: 999, lng: -97.3301,
   }))));
+  await t('SM-18 member decision territoryIds must match the house', () => deny(setDoc(doc(assigned, 'soulWinningDecisions/LOADTEST-decision-tb'), decisionDoc({
+    houseId: HOUSE, personMetId: null, territoryIds: ['tB'],
+  }))));
+  await t('SM-19 former assignee loses house read after access is cleared', async () => {
+    await allow(updateDoc(doc(lead, 'soulWinningHouses/' + HOUSE), {
+      assignedUids: [], territoryIds: [], updatedAt: serverTimestamp(),
+    }));
+    await deny(getDoc(doc(assigned, 'soulWinningHouses/' + HOUSE)));
+    await allow(getDoc(doc(lead, 'soulWinningHouses/' + HOUSE)));
+  });
+  await t('SM-19 former assignee loses person read after access is cleared', async () => {
+    await allow(updateDoc(doc(lead, 'soulWinningPeopleMet/' + PERSON), {
+      assignedUids: [], territoryIds: [], updatedAt: serverTimestamp(),
+    }));
+    await deny(getDoc(doc(assigned, 'soulWinningPeopleMet/' + PERSON)));
+  });
+  await t('SM-19 former assignee loses decision read after access is cleared', async () => {
+    await allow(updateDoc(doc(lead, 'soulWinningDecisions/LOADTEST-decision-1'), {
+      assignedUids: [], territoryIds: [],
+    }));
+    await deny(getDoc(doc(assigned, 'soulWinningDecisions/LOADTEST-decision-1')));
+  });
 
   const failed = results.filter((x) => !x).length;
   console.log('soul-people rules: ' + (results.length - failed) + '/' + results.length + ' passed');
