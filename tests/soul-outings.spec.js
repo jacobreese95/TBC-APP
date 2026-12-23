@@ -214,6 +214,8 @@ test.describe("soul winning outings and chat", () => {
     await saveShot(page, "soul-outings-list.png");
     await page.getByRole("button", { name: /LOADTEST Saturday outing/ }).click();
     await expect(page.locator("#outingDetail")).toContainText("LOADTEST church lot");
+    await expect(page.locator("#outingDetail")).not.toContainText(/:\d\d:\d\d/);
+    await expect(page.locator("#outingDetail")).toContainText(/[A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2} [AP]M/);
     await page.getByRole("button", { name: "Show meeting point on map" }).click();
     await page.waitForFunction(() => window.__soulMapTest && window.__soulMapTest.soulMap && window.__soulMapTest.soulMap.map.getLayer("soul-meeting-pin"), null, { timeout: 20_000 });
     await page.locator('.tab-btn[data-tab="outings"]').click();
@@ -223,7 +225,17 @@ test.describe("soul winning outings and chat", () => {
     await page.getByRole("button", { name: "Send" }).click();
     await expect(page.locator("#outingChatMessages")).toContainText("LOADTEST on my way");
     await page.locator("#outingChatPanel").scrollIntoViewIfNeeded();
-    await saveShot(page, "soul-outing-chat.png");
+    fs.mkdirSync(ARTIFACTS, { recursive: true });
+    await page.screenshot({ path: path.join(ARTIFACTS, "soul-outing-chat.png"), fullPage: false });
+    const headerOverlap = await page.evaluate(() => {
+      const header = document.querySelector("header");
+      const card = document.querySelector("#outingDetail .card");
+      if (!header || !card) return null;
+      const h = header.getBoundingClientRect();
+      const c = card.getBoundingClientRect();
+      return { headerBottom: h.bottom, cardTop: c.top, overlap: c.top < h.bottom - 1 && c.bottom > h.top };
+    });
+    expect(headerOverlap && headerOverlap.overlap).toBe(false);
     await page.locator("#outingChatMessages").getByRole("button", { name: "Unsend" }).click();
     await expect(page.locator("#outingChatMessages")).not.toContainText("LOADTEST on my way");
   });

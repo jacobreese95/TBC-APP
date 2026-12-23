@@ -38,6 +38,14 @@
     return n;
   }
 
+  function formatWhen(value) {
+    var d = value && typeof value.toDate === 'function' ? value.toDate() : new Date(value || Date.now());
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleString(undefined, {
+      weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'
+    });
+  }
+
   function statusLabel(status) {
     var s = STATUSES.indexOf(status) === -1 ? 'planned' : status;
     return s.charAt(0).toUpperCase() + s.slice(1);
@@ -49,6 +57,7 @@
     isParticipant: isParticipant,
     canManageOuting: canManageOuting,
     unreadCount: unreadCount,
-    statusLabel: statusLabel
+    statusLabel: statusLabel,
+    formatWhen: formatWhen
   };
 })(typeof window !== 'undefined' ? window : globalThis);

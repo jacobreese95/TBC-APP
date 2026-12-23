@@ -1756,7 +1756,7 @@ function renderOutingsList() {
     var when = outing.startAt && outing.startAt.toDate ? outing.startAt.toDate() : new Date(outing.startAt || Date.now());
     return '<button type="button" class="outing-item person-link" onclick="openOuting(\'' + escapeJsSq(outing.id) + '\')">' +
       '<h3>' + escapeHtml(outing.title || 'Outing') + (unread ? '<span class="outing-unread">' + unread + '</span>' : '') + '</h3>' +
-      '<div>' + escapeHtml(SoulOutings.statusLabel(outing.status)) + ' · ' + escapeHtml(when.toLocaleString()) + '</div>' +
+      '<div>' + escapeHtml(SoulOutings.statusLabel(outing.status)) + ' · ' + escapeHtml(SoulOutings.formatWhen(outing.startAt || when)) + '</div>' +
       '</button>';
   }).join('');
 }
@@ -1857,7 +1857,7 @@ function renderOutingDetail(id) {
     : '';
   detail.innerHTML = '<button type="button" class="btn-secondary menu-btn" onclick="closeOuting()">Back to outings</button>' +
     '<div class="card"><h3 style="margin-top:0">' + escapeHtml(outing.title || 'Outing') + '</h3>' +
-    '<p>' + escapeHtml(SoulOutings.statusLabel(outing.status)) + ' · ' + escapeHtml(when.toLocaleString()) + '</p>' +
+    '<p>' + escapeHtml(SoulOutings.statusLabel(outing.status)) + ' · ' + escapeHtml(SoulOutings.formatWhen(outing.startAt || when)) + '</p>' +
     '<p><strong>Meeting point:</strong> ' + escapeHtml(meet.label || 'Not set') + '</p>' +
     '<button type="button" class="menu-btn" onclick="showOutingMeetingPoint()">Show meeting point on map</button>' +
     '<h3>Members</h3>' + (members || '<p>No members yet.</p>') + add +
@@ -1941,7 +1941,7 @@ function renderOutingChat() {
     return '<div class="message ' + (mine ? 'sent' : 'received') + '">' +
       '<strong>' + escape(m.senderName || 'Member') + '</strong>' +
       '<div class="dm-msg-text">' + escape(m.text || '') + '</div>' +
-      '<div class="dm-msg-time">' + escape(new Date(ms || Date.now()).toLocaleTimeString()) + '</div>' +
+      '<div class="dm-msg-time">' + escape(SoulOutings.formatWhen(ms || Date.now())) + '</div>' +
       unsend + '</div>';
   }).join('');
   box.scrollTop = box.scrollHeight;
