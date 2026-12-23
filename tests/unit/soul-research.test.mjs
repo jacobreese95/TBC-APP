@@ -2,16 +2,23 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { verifyFirebaseIdToken, isResearchLeader, handleResearch } from '../../TBC-APP/soul-research.js';
+
+let DatabaseSync = null;
+let sqliteSkip = '';
+try {
+  ({ DatabaseSync } = await import('node:sqlite'));
+} catch (e) {
+  sqliteSkip = 'node:sqlite is unavailable in this Node runtime';
+}
 
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const migration = path.resolve(here, '../../migrations/0001_soul_research.sql');
+const migrationAppend = path.resolve(here, '../../migrations/0002_soul_research_append_only.sql');
 
 function b64url(buf) {
   return Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
@@ -79,13 +86,31 @@ test('bot write rejects a wrong bearer token', async () => {
   assert.equal(res.status, 401);
 });
 
-test('schema rejects a minor flag and a disallowed source kind', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'soul-research-'));
-  const db = path.join(dir, 'LOADTEST.sqlite');
-  const applied = spawnSync('sqlite3', [db], { input: fs.readFileSync(migration), encoding: 'utf8' });
-  assert.equal(applied.status, 0, applied.stderr);
-  const minor = spawnSync('sqlite3', [db, "INSERT INTO research_notes (id, house_id, status, contains_minor, created_at, created_by) VALUES ('LOADTEST-note', 'LOADTEST-house', 'draft', 1, '2026-12-23', 'LOADTEST');"], { encoding: 'utf8' });
-  assert.notEqual(minor.status, 0);
-  const kind = spawnSync('sqlite3', [db, "INSERT INTO research_sources (id, note_id, kind, url, retrieved_at) VALUES ('LOADTEST-src', 'LOADTEST-note', 'people_search', 'https://example.invalid', '2026-12-23');"], { encoding: 'utf8' });
-  assert.notEqual(kind.status, 0);
+test('schema rejects a minor flag and a disallowed source kind', { skip: sqliteSkip || false }, () => {
+  if (!DatabaseSync) {
+    console.log('SKIP schema test: node:sqlite is unavailable in this Node runtime');
+    return;
+  }
+  const db = new DatabaseSync(':memory:');
+  db.exec(fs.readFileSync(migration, 'utf8'));
+  db.exec(fs.readFileSync(migrationAppend, 'utf8'));
+  assert.throws(() => db.exec("INSERT INTO research_notes (id, house_id, status, contains_minor, created_at, created_by) VALUES ('LOADTEST-note', 'LOADTEST-house', 'draft', 1, '2026-12-23', 'LOADTEST');"));
+  db.exec("INSERT INTO research_notes (id, house_id, status, contains_minor, created_at, created_by) VALUES ('LOADTEST-note', 'LOADTEST-house', 'draft', 0, '2026-12-23', 'LOADTEST');");
+  assert.throws(() => db.exec("INSERT INTO research_sources (id, note_id, kind, url, retrieved_at) VALUES ('LOADTEST-src', 'LOADTEST-note', 'people_search', 'https://example.invalid', '2026-12-23');"));
+});
+
+test('SM-22 audit and access logs reject update and delete', { skip: sqliteSkip || false }, () => {
+  if (!DatabaseSync) {
+    console.log('SKIP schema test: node:sqlite is unavailable in this Node runtime');
+    return;
+  }
+  const db = new DatabaseSync(':memory:');
+  db.exec(fs.readFileSync(migration, 'utf8'));
+  db.exec(fs.readFileSync(migrationAppend, 'utf8'));
+  db.exec("INSERT INTO research_audit (id, action, actor, note_id, house_id, at, detail) VALUES ('LOADTEST-audit', 'create', 'bot', 'LOADTEST-note', 'LOADTEST-house', '2026-12-23', 'LOADTEST');");
+  db.exec("INSERT INTO research_note_access (id, note_id, uid, accessed_at) VALUES ('LOADTEST-access', 'LOADTEST-note', 'LOADTEST-leader', '2026-12-23');");
+  assert.throws(() => db.exec("UPDATE research_audit SET detail = 'changed' WHERE id = 'LOADTEST-audit';"));
+  assert.throws(() => db.exec("DELETE FROM research_audit WHERE id = 'LOADTEST-audit';"));
+  assert.throws(() => db.exec("UPDATE research_note_access SET uid = 'other' WHERE id = 'LOADTEST-access';"));
+  assert.throws(() => db.exec("DELETE FROM research_note_access WHERE id = 'LOADTEST-access';"));
 });
