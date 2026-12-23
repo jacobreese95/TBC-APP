@@ -181,6 +181,61 @@ async function checkScrollTargetClearsBar(page, selector, label) {
   }
 }
 
+// Close the nav drawer by clicking the overlay.
+// At 390px the drawer is 280px wide and slides in from the right over 0.35s
+// (.nav-drawer { right: -280px; transition: right 0.35s }), so once it is open it covers
+// the overlay's center point. A plain overlay click then lands on the drawer, and
+// Playwright keeps retrying until the 60s test timeout (CI flake on WebKit @ 390px).
+// If the click happens during the slide, before the drawer reaches the center, it passes,
+// which is why the failure is intermittent.
+// Fix: wait for the drawer's slide to finish, then click the overlay at a point that is
+// outside the drawer's bounding box (in the uncovered strip beside it).
+async function closeDrawerViaOverlay(page) {
+  const drawer = page.locator("#navDrawer");
+  const overlay = page.locator("#navOverlay");
+  await expect(drawer).toHaveClass(/open/);
+  // Wait until no transition/animation on the drawer (or its descendants) is still running,
+  // then confirm its position is stable.
+  await drawer.evaluate((el) =>
+    Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {})))
+  );
+  let prev = null;
+  await expect
+    .poll(async () => {
+      const box = await drawer.boundingBox();
+      const key = box ? [box.x, box.y, box.width, box.height].map((v) => v.toFixed(1)).join(",") : "none";
+      const stable = key === prev;
+      prev = key;
+      return stable;
+    }, { timeout: 5_000, intervals: [50, 50, 100] })
+    .toBe(true);
+
+  const d = await drawer.boundingBox();
+  const o = await overlay.boundingBox();
+  const vp = page.viewportSize();
+  if (!d || !o) throw new Error("nav drawer or overlay has no bounding box");
+  const width = Math.min(o.width, vp ? vp.width : o.width);
+  const height = Math.min(o.height, vp ? vp.height : o.height);
+  // Candidate points in overlay coordinates, preferring the strip left of the drawer.
+  const yMid = height / 2;
+  const candidates = [
+    { x: (d.x - o.x) / 2, y: yMid },
+    { x: (d.x + d.width - o.x + width) / 2, y: yMid },
+    { x: width / 2, y: (d.y - o.y) / 2 },
+    { x: width / 2, y: (d.y + d.height - o.y + height) / 2 },
+  ];
+  const margin = 4;
+  const point = candidates.find((c) => {
+    if (!(c.x > margin && c.x < width - margin && c.y > margin && c.y < height - margin)) return false;
+    const px = o.x + c.x, py = o.y + c.y;
+    return px < d.x || px > d.x + d.width || py < d.y || py > d.y + d.height;
+  });
+  if (!point) throw new Error("no overlay point outside the open drawer: drawer=" + JSON.stringify(d) + " overlay=" + JSON.stringify(o));
+  await overlay.click({ position: { x: Math.round(point.x), y: Math.round(point.y) }, timeout: 10_000 });
+  await expect(drawer).not.toHaveClass(/open/);
+  await expect(overlay).not.toHaveClass(/open/);
+}
+
 for (const [engineName, launcher] of [["WebKit", webkit], ["Chromium", chromium]]) {
   test.describe("Solid header bar & no button overlap (" + engineName + ")", () => {
     let browser;
@@ -214,7 +269,7 @@ for (const [engineName, launcher] of [["WebKit", webkit], ["Chromium", chromium]
           return dz > hz;
         });
         expect(drawerAbove, "nav drawer z-index above header bar").toBe(true);
-        await page.locator("#navOverlay").click();
+        await closeDrawerViaOverlay(page);
 
         // 2. Profile edit (no <header>): top + scrolled to Birthday & Address
         await page.goto("/profile.html");
