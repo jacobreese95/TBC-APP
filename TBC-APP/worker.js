@@ -918,12 +918,12 @@ function isPublicEvent(ev) {
   return ev.public === true;
 }
 
-// The feed returns one entry per stored event doc (series are NOT expanded here; clients such as
-// events.html expand `recurrence` themselves). Order: date ascending, then untimed (all-day)
+// ?view=series: one entry per stored event doc (series are NOT expanded; clients such as
+// events.html used to expand 'recurrence' themselves). Order: date ascending, then untimed (all-day)
 // events first, then time ascending, then title, then id, so the order is stable.
 // Dedupe only removes the same doc id listed twice (e.g. overlapping pages). Separate docs that
 // happen to share a title, date and rule are distinct events and are all kept.
-function publicFeed(rows) {
+function publicSeriesFeed(rows) {
   const seen = new Set();
   const events = [];
   rows.filter(isPublicEvent).forEach(ev => {
@@ -939,6 +939,75 @@ function publicFeed(rows) {
   return events;
 }
 
+// Default feed (Dec 22, 2026, approved by the orchestrator): one entry per upcoming OCCURRENCE from
+// today through today + 90 days, by America/Chicago calendar date. Past one-off events are dropped.
+// Recurring series are expanded with the embedded recurrence module: cancelled occurrences are
+// omitted and moved occurrences appear on their new date with their overrides. Occurrence entries
+// carry no recurrence/exceptions/recurEnd, so a client that expands series itself (events.html)
+// treats them as plain events and cannot expand them twice. Same public === true filter, same
+// same-doc-id dedupe, same time normalization and same sort as the series view.
+const PUBLIC_FEED_DAYS = 90;
+function addDaysKey(key, n) {
+  const [y, m, d] = key.split('-').map(Number);
+  const x = new Date(Date.UTC(y, m - 1, d + n));
+  return x.toISOString().slice(0, 10);
+}
+function chicagoTodayKey(now) {
+  const p = chicagoParts(now || new Date());
+  return p.year + '-' + p.month + '-' + p.day;
+}
+function publicOccurrenceFeed(rows, now) {
+  const from = chicagoTodayKey(now);
+  const to = addDaysKey(from, PUBLIC_FEED_DAYS);
+  const R = loadRecurrence();
+  const seen = new Set();
+  const out = [];
+  rows.filter(isPublicEvent).forEach(ev => {
+    if (seen.has(ev.id)) return;
+    seen.add(ev.id);
+    if (!ev.date) return;
+    const safe = publicSafeEvent(ev);
+    const isSeries = !!(R && ev.recurrence && typeof ev.recurrence === 'object' && R.normalizeRule(ev.recurrence));
+    if (!isSeries) {
+      if (safe.date >= from && safe.date <= to) out.push(safe);
+      return;
+    }
+    // Expand the public-safe copy, so exception overrides pass through the same whitelist.
+    R.expandEvent(Object.assign({}, safe, { id: ev.id }), from, to).forEach(inst => {
+      const o = {
+        id: ev.id + '@' + inst.occurrenceDate,
+        seriesId: ev.id,
+        occurrenceDate: inst.occurrenceDate,
+        isRecurring: true,
+        title: inst.title || ev.groupName || 'Church event',
+        date: inst.date,
+        time: publicEventTime(inst),
+        ministry: inst.ministry || 'Whole Church',
+        description: inst.description || ''
+      };
+      o.allDay = o.time === null;
+      ['location', 'start', 'end', 'endTime'].forEach(f => { if (safe[f] !== undefined) o[f] = safe[f]; });
+      if (inst.isException) o.isException = true;
+      o.public = true;
+      out.push(o);
+    });
+  });
+  out.sort((a, b) =>
+    String(a.date).localeCompare(String(b.date)) ||
+    String(a.time || '').localeCompare(String(b.time || '')) ||
+    String(a.title).localeCompare(String(b.title)) ||
+    String(a.id).localeCompare(String(b.id)));
+  return { events: out, from, to };
+}
+
+function publicFeedResponse(rows, url, now) {
+  if (url && url.searchParams.get('view') === 'series') {
+    return { ok: true, configured: true, view: 'series', events: publicSeriesFeed(rows) };
+  }
+  const r = publicOccurrenceFeed(rows, now);
+  return { ok: true, configured: true, view: 'occurrences', from: r.from, to: r.to, days: PUBLIC_FEED_DAYS, events: r.events };
+}
+
 async function handlePublicEvents(request, env, url) {
   if (!env.FCM_SERVICE_ACCOUNT) {
     try {
@@ -952,8 +1021,7 @@ async function handlePublicEvents(request, env, url) {
           }
         }
       }, null);
-      const events = publicFeed(rows);
-      return json({ ok: true, configured: true, events }, 200, 'public, max-age=60');
+      return json(publicFeedResponse(rows, url), 200, 'public, max-age=60');
     } catch (err) {
       if (err && (err.status === 401 || err.status === 403)) {
         return json({ ok: true, configured: false, events: [], reason: 'Server credentials not configured; public reads need firestore.rules to allow public events' }, 200);
@@ -968,8 +1036,7 @@ async function handlePublicEvents(request, env, url) {
   try {
     const tok = await getServiceAccountToken(sa);
     const all = await fsListAll('events', tok);
-    const events = publicFeed(all);
-    return json({ ok: true, configured: true, events }, 200, 'public, max-age=60');
+    return json(publicFeedResponse(all, url), 200, 'public, max-age=60');
   } catch (err) {
     // F-3: generic error body; details only in the log.
     console.error('public events failed', err && err.message);

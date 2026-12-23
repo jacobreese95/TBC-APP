@@ -176,9 +176,19 @@
     var end = new Date(today); end.setDate(end.getDate() + 90);
     var raw = (r.events || []).filter(isPublic).map(function (e) {
       // keep only public-safe fields client-side too
-      return { id: e.id, title: e.title || e.groupName || 'Church event', date: e.date, time: e.time || null, ministry: e.ministry || 'Whole Church', description: e.description || '', recurrence: e.recurrence || null, exceptions: safeExceptions(e.exceptions), public: e.public };
+      return { id: e.id, title: e.title || e.groupName || 'Church event', date: e.date, time: e.time || null, ministry: e.ministry || 'Whole Church', description: e.description || '', recurrence: e.recurrence || null, exceptions: safeExceptions(e.exceptions), public: e.public,
+        // Occurrence entries from the feed say they belong to a series, so the "repeats" label still shows.
+        isRecurring: e.isRecurring === true };
     });
-    instances = window.TBCRecurrence.expandAll(raw, key(today), key(end));
+    // The feed's default response is already one entry per upcoming occurrence (each carries
+    // occurrenceDate and no recurrence). Expand only entries that still carry a series rule
+    // (?view=series responses or older cached responses), so nothing is expanded twice.
+    var plain = [], series = [];
+    raw.forEach(function (e) { (e.recurrence ? series : plain).push(e); });
+    var lo = key(today), hi = key(end);
+    instances = plain.filter(function (e) { return e.date && e.date >= lo && e.date <= hi; })
+      .concat(window.TBCRecurrence ? window.TBCRecurrence.expandAll(series, lo, hi) : series);
+    instances.sort(function (a, b) { return String(a.date).localeCompare(String(b.date)) || String(a.time || '').localeCompare(String(b.time || '')); });
     renderFilters(); renderList();
     if (!instances.length) showNoPublicEvents(document.getElementById('pub-list'));
   }).catch(function (err) {
