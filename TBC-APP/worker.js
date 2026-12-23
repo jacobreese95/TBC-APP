@@ -830,13 +830,58 @@ const recurrenceModule = { exports: {} };
 })(recurrenceModule);
 function loadRecurrence() { return recurrenceModule.exports && recurrenceModule.exports.expandEvent ? recurrenceModule.exports : null; }
 
+// Public feed time: the app stores `time` as "HH:MM" (from <input type=time>) or null.
+// Accept a few legacy shapes defensively: "H:MM", "H:MM AM/PM", or a Firestore timestamp /
+// ISO datetime (converted to America/Chicago wall time). Anything else is treated as no time.
+function publicEventTime(ev) {
+  const raw = ev.time;
+  if (typeof raw === 'string') {
+    const s = raw.trim();
+    let m = /^(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp]\.?[Mm]\.?)?$/.exec(s);
+    if (m) {
+      let h = parseInt(m[1], 10);
+      const mi = parseInt(m[2], 10);
+      if (m[3]) {
+        const pm = /^[Pp]/.test(m[3]);
+        if (h < 1 || h > 12) return null;
+        h = (h % 12) + (pm ? 12 : 0);
+      }
+      if (h > 23 || mi > 59) return null;
+      return String(h).padStart(2, '0') + ':' + String(mi).padStart(2, '0');
+    }
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s)) return chicagoHHMM(s);
+    return null;
+  }
+  if (raw && typeof raw === 'object' && typeof raw.toDate === 'function') return chicagoHHMM(raw.toDate().toISOString());
+  // Legacy alternate field names, only used when `time` is absent.
+  if (raw === undefined) {
+    for (const f of ['startTime', 'start']) {
+      if (typeof ev[f] === 'string' && ev[f]) { const t = publicEventTime({ time: ev[f] }); if (t) return t; }
+    }
+  }
+  return null;
+}
+function chicagoHHMM(iso) {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return null;
+  const p = chicagoPartsSafe(d);
+  return p;
+}
+function chicagoPartsSafe(d) {
+  const fmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Chicago', hour: '2-digit', minute: '2-digit', hour12: false });
+  return fmt.format(d).replace(/^24:/, '00:');
+}
+
 function publicSafeEvent(ev) {
   // Only non-personal fields are exposed publicly.
+  const time = publicEventTime(ev);
   const out = {
     id: ev.id,
     title: ev.title || ev.groupName || 'Church event',
     date: ev.date || '',
-    time: ev.time || null,
+    time: time,
+    // No stored time (null or absent) means the event has no set time; the app shows no time for it.
+    allDay: time === null,
     ministry: ev.ministry || 'Whole Church',
     description: ev.description || ''
   };
@@ -873,6 +918,27 @@ function isPublicEvent(ev) {
   return ev.public === true;
 }
 
+// The feed returns one entry per stored event doc (series are NOT expanded here; clients such as
+// events.html expand `recurrence` themselves). Order: date ascending, then untimed (all-day)
+// events first, then time ascending, then title, then id, so the order is stable.
+// Dedupe only removes the same doc id listed twice (e.g. overlapping pages). Separate docs that
+// happen to share a title, date and rule are distinct events and are all kept.
+function publicFeed(rows) {
+  const seen = new Set();
+  const events = [];
+  rows.filter(isPublicEvent).forEach(ev => {
+    if (seen.has(ev.id)) return;
+    seen.add(ev.id);
+    events.push(publicSafeEvent(ev));
+  });
+  events.sort((a, b) =>
+    String(a.date).localeCompare(String(b.date)) ||
+    String(a.time || '').localeCompare(String(b.time || '')) ||
+    String(a.title).localeCompare(String(b.title)) ||
+    String(a.id).localeCompare(String(b.id)));
+  return events;
+}
+
 async function handlePublicEvents(request, env, url) {
   if (!env.FCM_SERVICE_ACCOUNT) {
     try {
@@ -886,7 +952,7 @@ async function handlePublicEvents(request, env, url) {
           }
         }
       }, null);
-      const events = rows.filter(isPublicEvent).map(publicSafeEvent);
+      const events = publicFeed(rows);
       return json({ ok: true, configured: true, events }, 200, 'public, max-age=60');
     } catch (err) {
       if (err && (err.status === 401 || err.status === 403)) {
@@ -902,7 +968,7 @@ async function handlePublicEvents(request, env, url) {
   try {
     const tok = await getServiceAccountToken(sa);
     const all = await fsListAll('events', tok);
-    const events = all.filter(isPublicEvent).map(publicSafeEvent);
+    const events = publicFeed(all);
     return json({ ok: true, configured: true, events }, 200, 'public, max-age=60');
   } catch (err) {
     // F-3: generic error body; details only in the log.
