@@ -47,6 +47,7 @@ const desc=document.getElementById('event-desc').value.trim();
 const ministry=document.getElementById('event-ministry').value;
 const isSchedule=SCHEDULE_MINISTRIES.includes(ministry);
 const isMusic=ministry==='Music Ministry';
+const isRoleMinistry=ministry==='Media'||ministry==='Nursery'||ministry==='Sentry';
 const song=(document.getElementById('event-song')&&document.getElementById('event-song').value||'').trim();
 const groupName=(document.getElementById('event-group-name')&&document.getElementById('event-group-name').value||'').trim();
 if(!date){if(F)F.fieldError('event-date','Please enter a date.');else alert('Please enter a date');return}
@@ -92,6 +93,8 @@ if(eventData.songLeadName)updates.songLeadName=eventData.songLeadName;
 if(eventData.assignedUids)updates.assignedUids=eventData.assignedUids;
 await db.collection('events').doc(editingEventId).update(updates);
 eventRef={id:editingEventId};
+// fix/series-edit-assignee: keep scheduleRequests in step with a changed assignee list (no-op when unchanged).
+if(isSchedule&&!isRoleMinistry&&selectedPeople.length){try{await tbcSyncEditedRequests(editingEventId,ministry,selectedPeople.map(function(p,i){return {uid:p.uid,name:p.name,role:'',songLead:isMusic&&i===0}}),{date:date,title:title,song:song||null,groupName:groupName||null});}catch(e){console.warn('sync edited requests',e)}}
 }else{
 eventRef=await db.collection('events').add(eventData);
 }
@@ -315,3 +318,85 @@ function tbcDecorateStatus(){
   // role modules and recurrence-ui wrap these on timers; re-check so our wrapper stays outermost
   var n=0,iv=setInterval(function(){ install(); if(++n>20)clearInterval(iv); },250);
 })();
+
+// ---- fix/series-edit-assignee ----
+// Reload an edited event's existing assignees (and role slots) into the edit form.
+var tbcEditPrefillSeq=0;
+function tbcPrefillEditAssignees(ev){
+if(!ev)return;
+var seq=++tbcEditPrefillSeq;
+var ministry=ev.ministry||'';
+if(SCHEDULE_MINISTRIES.indexOf(ministry)===-1)return;
+var seriesId=ev.seriesId||ev.id;
+var isRole=ministry==='Media'||ministry==='Nursery'||ministry==='Sentry';
+function apply(reqs){
+if(seq!==tbcEditPrefillSeq||!editingEventId)return; // edit was cancelled or replaced meanwhile
+var people=[];
+function add(uid,name,role,songLead){if(!uid)return;var ex=people.find(function(p){return p.uid===uid&&(p.role||'')===(role||'')});if(ex){if(songLead)ex.songLead=true;return}people.push({uid:uid,name:name||uid,role:role||'',songLead:!!songLead});}
+// Prefer this occurrence's requests (they reflect per-date responses), then the series originals, then event fields.
+var forOcc=(reqs||[]).filter(function(r){return ev.isRecurring&&ev.occurrenceDate&&typeof window.TBCRequestForOccurrence==='function'?window.TBCRequestForOccurrence(r,ev.occurrenceDate,ev.date):true});
+var use=forOcc.length?forOcc:(reqs||[]).filter(function(r){return !r.seriesId&&!r.occurrenceDate});
+use.forEach(function(r){add(r.assignedToUid,r.assignedToName,r.role,r.isSongLead)});
+if(!people.length&&Array.isArray(ev.assignedPeople))ev.assignedPeople.forEach(function(p){if(p)add(p.uid,p.name,p.role,ev.songLeadUid&&p.uid===ev.songLeadUid)});
+var roleMap=ev.mediaRoles||ev.nurseryRoles||ev.sentryRoles;
+if(!people.length&&roleMap)Object.keys(roleMap).forEach(function(role){var p=roleMap[role];if(p)add(p.uid,p.name,role,false)});
+if(!people.length&&ev.assignedToUid)add(ev.assignedToUid,ev.assignedToName,'',true);
+if(isRole){
+if(typeof window.tbcPrefillRoleAssignments==='function')window.tbcPrefillRoleAssignments(ministry,people);
+return;
+}
+if(!people.length)return;
+var leadIdx=people.findIndex(function(p){return p.songLead});
+if(ministry==='Music Ministry'&&leadIdx<0&&ev.songLeadUid)leadIdx=people.findIndex(function(p){return p.uid===ev.songLeadUid});
+if(leadIdx>0){var lead=people.splice(leadIdx,1)[0];people.unshift(lead);}
+selectedPeople=people.map(function(p){var d=(directory||[]).find(function(x){return x.uid===p.uid});return d?d:{uid:p.uid,name:p.name,songs:[]}});
+if(typeof renderSelectedPeople==='function')renderSelectedPeople();
+if(selectedPeople.length>=2&&ev.groupName){var gn=document.getElementById('event-group-name');if(gn)gn.value=ev.groupName;}
+if(ministry==='Music Ministry'&&ev.song){var se=document.getElementById('event-song');if(se&&!se.value)se.value=ev.song;}
+}
+apply([]); // immediate fill from event fields
+var m=ministry;
+db.collection('scheduleRequests').where('eventId','==',seriesId).where('ministry','==',m).get().then(function(snap){
+var reqs=[];snap.forEach(function(d){reqs.push(Object.assign({id:d.id},d.data()||{}))});
+if(reqs.length)apply(reqs);
+}).catch(function(e){console.warn('prefill assignees',e)});
+}
+// Bring an edited event's scheduleRequests in line with the assignees chosen in the edit form.
+// Unchanged assignees: nothing is written. Removed assignees: their requests (original + series copies) are deleted.
+// Added assignees: one request per occurrence date that already has requests, using the #73 deterministic copy ids
+// so re-saving cannot duplicate them. Existing requests keep their status/response.
+async function tbcSyncEditedRequests(eventId,ministry,desired,meta){
+var snap=await db.collection('scheduleRequests').where('eventId','==',eventId).where('ministry','==',ministry||'').get();
+var docs=[];snap.forEach(function(d){docs.push({id:d.id,ref:d.ref,data:d.data()||{}})});
+if(!docs.length||!desired.length)return;
+function key(uid,role){return (uid||'')+'|'+(role||'')}
+var want={};desired.forEach(function(p){want[key(p.uid,p.role)]=p});
+var batch=db.batch(),ops=0;
+var groups={};
+docs.forEach(function(d){
+var r=d.data;
+var occ=r.occurrenceDate||r.date||meta.date;
+var g=groups[occ]=groups[occ]||{kept:[],all:[]};
+g.all.push(d);
+if(!want[key(r.assignedToUid,r.role)]){batch.delete(d.ref);ops++;return}
+g.kept.push(d);
+});
+var leadUid=(desired.find(function(p){return p.songLead})||desired[0]).uid;
+var allUids=tbcAssignedUids(desired.map(function(p){return {uid:p.uid}}),[leadUid]);
+Object.keys(groups).forEach(function(occ){
+var list=groups[occ].kept;
+var have={};list.forEach(function(d){have[key(d.data.assignedToUid,d.data.role)]=true});
+var sample=list[0]||groups[occ].all[0];
+var isCopy=!!(sample.data.seriesId||sample.data.occurrenceDate);
+desired.forEach(function(p){
+var k=key(p.uid,p.role);if(have[k])return;have[k]=true;
+var data={eventId:eventId,date:sample.data.date||occ,title:meta.title||sample.data.title||'',ministry:ministry,song:meta.song||null,groupName:meta.groupName||null,assignedToUid:p.uid,assignedToName:p.name,isSongLead:ministry==='Music Ministry'&&!!p.songLead,assignedUids:allUids,createdByUid:auth.currentUser.uid,createdByName:(currentProfile&&(currentProfile.name||currentProfile.email))||'Leader',status:'pending',createdAt:firebase.firestore.FieldValue.serverTimestamp()};
+if(p.role)data.role=p.role;
+var ref;
+if(isCopy){data.seriesId=eventId;data.occurrenceDate=occ;ref=db.collection('scheduleRequests').doc(('sr_'+eventId+'_'+p.uid+(p.role?'_'+p.role:'')+'_'+occ).replace(/[^A-Za-z0-9_-]/g,'_'));}
+else ref=db.collection('scheduleRequests').doc();
+batch.set(ref,data);ops++;
+});
+});
+if(ops)await batch.commit();
+}
