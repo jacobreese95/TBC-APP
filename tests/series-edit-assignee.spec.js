@@ -144,12 +144,23 @@ async function openCalendar(page) {
   await page.goto("/calendar.html");
   await page.locator("#event-date").waitFor({ state: "visible", timeout: 15_000 });
   await page.locator("#recur-freq").waitFor({ state: "visible", timeout: 15_000 });
-  // Wait for async loadDirectory() so #personSearch always finds LOADTEST members deterministically.
-  await expect.poll(async () => page.evaluate(() => typeof directory !== "undefined" && directory.length)).toBeGreaterThan(0);
+  // Wait for async loadDirectory() AND for calendar-music-enhance.js to finish binding #personSearch
+  // so typing into #personSearch never races an unpopulated directory or input node replacement.
+  await expect.poll(async () =>
+    page.evaluate(() => {
+      const inp = document.getElementById("personSearch");
+      return typeof directory !== "undefined" && directory.length > 0 && !!inp && inp.dataset.bound === "1" && inp.dataset.musicEnhanced === "1";
+    })
+  ).toBe(true);
 }
 async function pick(page, name) {
-  await page.fill("#personSearch", name);
-  await page.locator(".person-result-item[data-uid]", { hasText: name }).first().click();
+  const input = page.locator("#personSearch");
+  await expect(input).toBeVisible();
+  await input.fill(name);
+  const item = page.locator("#personResults .person-result-item[data-uid]", { hasText: name }).first();
+  await expect(item).toBeVisible();
+  await item.click();
+  await expect(chips(page).filter({ hasText: name })).toHaveCount(1);
 }
 
 test("single event edit: assignee is pre-filled, no-change save keeps it, changing it works", async ({ page }) => {
@@ -161,6 +172,8 @@ test("single event edit: assignee is pre-filled, no-change save keeps it, changi
   await page.click("#saveEventBtn");
   await expect.poll(async () => (await requests(page)).length).toBe(1);
   const evId = await page.evaluate(() => Object.keys(window.__testStore.events)[0]);
+  await expect.poll(async () => page.evaluate((id) => allEvents.some((e) => e.id === id), evId)).toBe(true);
+  await expect(page.locator("#recur-freq")).toHaveValue("none");
 
   // Enter edit mode: m1 is pre-filled without typing anything.
   await page.evaluate((id) => window.startEditEvent(id), evId);
