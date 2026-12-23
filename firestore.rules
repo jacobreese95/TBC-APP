@@ -314,20 +314,66 @@ service cloud.firestore {
              uid() in d.participants &&
              optStr(d, 'lastMessage', 200);
     }
+    // D-6: fields a participant may change on conversations/{cid}. participants is written by
+    // sendDM's merge set but must stay identical (checked separately), so it is not listed.
+    function conversationUpdateKeys() {
+      return ['updatedAt', 'lastMessage', 'lastSenderId', 'lastMessageAt', 'participantNames'];
+    }
+    // lastSenderId, when present, is '' (preview cleared by unsend), the caller (sendDM), or the
+    // other participant (unsend moves the preview back to a message the other person sent).
+    function validConversationUpdate(before, d) {
+      let changed = d.diff(before).affectedKeys();
+      return changed.hasOnly(conversationUpdateKeys()) &&
+             (!('lastMessage' in d) || isStr(d.lastMessage, 200)) &&
+             (!('lastSenderId' in d) || (d.lastSenderId is string &&
+                (d.lastSenderId == '' || d.lastSenderId in d.participants))) &&
+             // unsend copies the previous message's createdAt (a past server time) or null.
+             (!('lastMessageAt' in d) || d.lastMessageAt == null ||
+                (d.lastMessageAt is timestamp && d.lastMessageAt <= request.time)) &&
+             // only sendDM writes updatedAt, always with serverTimestamp().
+             (!('updatedAt' in d) || d.updatedAt is timestamp) &&
+             (!changed.hasAny(['updatedAt']) || d.get('updatedAt', null) == request.time) &&
+             // clients never delete preview fields (unsend clears them to '' / null instead).
+             (!changed.hasAny(['updatedAt']) || 'updatedAt' in d) &&
+             (!changed.hasAny(['lastMessage']) || 'lastMessage' in d) &&
+             (!changed.hasAny(['lastSenderId']) || 'lastSenderId' in d) &&
+             (!changed.hasAny(['lastMessageAt']) || 'lastMessageAt' in d) &&
+             (!changed.hasAny(['participantNames']) || 'participantNames' in d) &&
+             (!('participantNames' in d) || (d.participantNames is map &&
+                d.participantNames.size() <= 2 && d.participantNames.keys().hasOnly(d.participants)));
+    }
+    // D-6 follow-up: a new conversations/{cid} doc is only created by sendDM's merge set, which
+    // writes participants, updatedAt, lastMessage, lastSenderId, lastMessageAt and optionally
+    // participantNames, with lastSenderId == caller and both timestamps == serverTimestamp().
+    function validConversationCreate(d) {
+      return d.keys().hasOnly(['participants', 'updatedAt', 'lastMessage', 'lastSenderId',
+                               'lastMessageAt', 'participantNames']) &&
+             d.get('lastSenderId', null) == uid() &&
+             isStr(d.get('lastMessage', null), 200) &&
+             d.get('updatedAt', null) == request.time &&
+             d.get('lastMessageAt', null) == request.time &&
+             (!('participantNames' in d) || (d.participantNames is map &&
+                d.participantNames.size() <= 2 && d.participantNames.keys().hasOnly(d.participants)));
+    }
     match /conversations/{cid} {
       allow get, list: if isApproved() && uid() in resource.data.get('participants', []);
       // Both participants must be approved: the creator via isApproved(), the other via dmOtherApproved().
       allow create: if isApproved() && validConversation(cid, request.resource.data) &&
-                       dmOtherApproved(request.resource.data.participants);
+                       dmOtherApproved(request.resource.data.participants) &&
+                       validConversationCreate(request.resource.data);
       // Low (Dec 22): re-check the other participant on update too, so the lastMessage preview
       // (and lastSenderId / lastMessageAt / participantNames) of a conversation with a pending,
       // suspended or missing recipient cannot be changed. Applies to every update: the only client
       // writes to conversations/{cid} are sendDM's merge sets; read markers live in the
-      // conversations/{cid}/reads/{uid} subcollection, which is unaffected.
+      // conversations/{cid}/reads/{uid} subcollection, which is unaffected. (Since #59 the
+      // unsend preview refresh in comms.js also updates lastMessage/lastSenderId/lastMessageAt.)
+      // D-6 (Low, Dec 23): an update may only touch the preview fields the clients write
+      // (sendDM's merge set and the #59 unsend preview refresh), with type/size checks.
       allow update: if isApproved() && uid() in resource.data.participants &&
                        request.resource.data.participants == resource.data.participants &&
                        validConversation(cid, request.resource.data) &&
-                       dmOtherApproved(resource.data.participants);
+                       dmOtherApproved(resource.data.participants) &&
+                       validConversationUpdate(resource.data, request.resource.data);
       allow delete: if isAdmin();
 
       match /messages/{msgId} {

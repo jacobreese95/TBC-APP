@@ -226,3 +226,13 @@ Checked: changing `calendar-recurrence.js` alone makes 3 of the 4 tests fail. Te
 - Not covered: a push notification already delivered to the recipient's device can't be recalled.
 - Service worker cache name tbc-app-v50 (main 017cef6) -> tbc-app-v52 (v51 is taken by the header-overlap fix branch).
 - Tests: tests/dm-unsend.spec.js (Playwright, stubbed Firebase, 390 and 1280 px) and tests/rules/dm-unsend.test.cjs (emulator rules checks; not wired into the rules test script, which QA owns).
+
+## Nav badge includes group-chat unread (branch feat/group-chat-unread-badge, Dec 23, 2026)
+
+Plan gap 1b.4. The drawer "Messages" badge and the home Messages tile badge now show DM unread plus unread group-chat messages from the ministry rooms the user belongs to.
+
+- Rooms and membership match the chat.html list and firestore.rules canUseRoom: Whole Church for every approved member; other rooms (Music Ministry, Sentry, Nursery, Media) for admins, members of that ministry, and its leaders.
+- Per room, the count uses the same window as chat.html's pill: the latest 50 messages (orderBy createdAt desc, limit 50), counting messages from others newer than my chats/{room}/reads/{uid} marker, capped at 50 per room. Opening a room calls markChatRead as before, so the badge drops live.
+- Read cost: no room doc stores lastMessage/lastMessageAt (chat-room-app.js never writes the chats/{room} doc), so the limited query is used. On every page, each member room adds 2 listeners: my reads doc (1 doc) and the latest 50 messages (up to 50 docs). Worst case is an admin with 5 rooms: 5 + 250 docs on first load, then only changes. Rooms the user doesn't belong to are not read. No rules change.
+- Service worker cache tbc-app-v52 -> tbc-app-v53 (Soul Winning Map Dev may also use v53; whoever merges second bumps).
+- Test: tests/group-chat-unread-badge.spec.js (Playwright, stubbed Firebase, 390 and 1280 px).
