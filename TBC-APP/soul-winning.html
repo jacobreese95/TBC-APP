@@ -119,19 +119,22 @@
         .research-request-error { color: #c0392b; font-weight: 600; }
         #requestResearchBtn:disabled { opacity: 0.65; cursor: not-allowed; }
         #retryResyncBtn[hidden] { display: none; }
-        #mapStyleToggle, #areaToolsToggle, #drawModeBar { display: none; }
+        #mapStyleToggle, #areaToolsToggle, #drawModeBar, #assignmentsToggle { display: none; }
         .map-phone-actions { display: contents; }
         @media (max-width: 640px) {
-            .container { padding-top: 10px; padding-bottom: 16px; }
-            .tabs { margin: 8px 0 8px; gap: 4px; }
-            .tab-btn { padding: 8px 6px; font-size: 0.85rem; }
+            header { min-height: 0; padding-top: 8px; padding-bottom: 8px; }
+            header h1 { font-size: 1.1rem; }
+            a.back-link { min-height: 0; margin: 2px 0 4px; }
+            .container { padding-top: 6px; padding-bottom: 16px; }
+            .tabs { flex-wrap: nowrap; overflow-x: auto; margin: 4px 0 6px; gap: 4px; }
+            .tab-btn { flex: 0 0 auto; padding: 6px 10px; font-size: 0.85rem; }
             #panel-map .map-filter-row {
                 flex-wrap: nowrap;
                 overflow-x: auto;
                 -webkit-overflow-scrolling: touch;
                 gap: 6px;
-                margin: 0 0 6px;
-                padding-bottom: 2px;
+                margin: 0 0 4px;
+                padding-bottom: 0;
             }
             #panel-map .map-filter-row button {
                 flex: 0 0 auto;
@@ -141,11 +144,11 @@
                 white-space: nowrap;
             }
             #mapHint, #mapTools .map-hint { display: none; }
-            #panel-map .map-search-row { margin: 0 0 6px; gap: 6px; }
+            #panel-map .map-search-row { margin: 0 0 4px; gap: 6px; }
             #panel-map .map-search-row input { padding: 8px 10px; font-size: 0.9rem; }
             #panel-map .map-search-row button { padding: 8px 10px; font-size: 0.85rem; }
             #mapStyleRow { display: none; }
-            .map-phone-actions { display: flex; gap: 6px; align-items: center; margin: 0 0 6px; }
+            .map-phone-actions { display: flex; gap: 6px; align-items: center; margin: 0 0 4px; }
             #locateMeBtn { width: auto; flex: 1; margin: 0; padding: 8px 10px; }
             #mapStyleToggle {
                 display: inline-flex;
@@ -179,9 +182,24 @@
                 gap: 6px;
                 margin: 0 0 6px;
             }
+            #panel-map.drawing #mapTools,
+            #panel-map.drawing #mapTools.visible,
+            #panel-map.drawing #mapTools.visible.open { display: none; }
             #drawModeBar button { flex: 1 1 40%; margin: 0; padding: 8px 8px; }
+            #assignmentsToggle:not([hidden]) {
+                display: block;
+                width: 100%;
+                margin: 0;
+                padding: 6px 10px;
+                min-height: 36px;
+                text-align: left;
+            }
+            #my-assignments-section { margin: 0 0 4px; }
+            #my-assignments-section:not(.open) h3,
+            #my-assignments-section:not(.open) .map-hint,
+            #my-assignments-section:not(.open) #my-assignments-list { display: none; }
             #panel-map #map {
-                height: max(50dvh, calc(100dvh - 292px));
+                height: max(50dvh, calc(100dvh - 360px));
                 min-height: 50dvh;
                 margin: 4px 0 8px;
             }
@@ -198,6 +216,7 @@
         <a class="back-link" data-nav-back href="index.html">← Back to Home</a>
 
         <div id="my-assignments-section" style="display:none">
+            <button type="button" id="assignmentsToggle" hidden aria-expanded="false" aria-controls="my-assignments-list" onclick="toggleAssignmentsPanel()">Area assignments (0 pending)</button>
             <h3>Your area assignments</h3>
             <p class="map-hint">Accept an area to confirm you will cover it, or decline if you cannot.</p>
             <div id="my-assignments-list"></div>
@@ -258,6 +277,7 @@
             </div>
             <div id="coveragePanel" hidden>
                 <p class="map-hint" id="coverageLegend">Green heat means a recent visit. Red rings are houses with no visit in the selected time.</p>
+                <p class="map-hint" id="coverageStatus" hidden>Loading coverage…</p>
                 <div class="filter-row" id="coverageFilters">
                     <button type="button" data-days="30" onclick="setCoverageWindow(30)">30 days</button>
                     <button type="button" data-days="90" class="active" onclick="setCoverageWindow(90)">90 days</button>
