@@ -17,7 +17,8 @@ The preview config:
 - does not set `RESEARCH_ENABLED`, so research stays off and `/api/research` returns 503
 - does not bind D1
 - does not set `SOUL_RESEARCH_BOT_TOKEN`
-- does not add a cron trigger
+- adds an hourly cron, which does nothing while research stays off and no D1 database is bound
+- when research is later enabled, notes expire 30 days after they are created unless the area leader keeps them
 
 ## Firebase Auth authorized domain
 

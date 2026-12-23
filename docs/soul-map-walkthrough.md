@@ -132,7 +132,13 @@ How to try it:
 
 A manager can request research for a house. The request is saved as queued. **Searching is not enabled yet.** The house sheet says **Research is not enabled yet**, and no outside search runs.
 
-Who can use it: Soul Winning managers.
+When research is turned on, each note lasts **30 days**. After that it is deleted. The record that it was deleted is kept.
+
+A visitor can tap **Keep research** only after someone at that house had a real conversation: talked — good, talked — bad, or follow up. That tap asks the area leader. The note is not kept longer until the leader says yes.
+
+About 7 days before a note would expire, the area leader sees **Keep this research or let it go?** on the Soul Winning page. **Keep** starts another 30 days. **Let it go** deletes the note. If the leader does not answer before the 30 days are up, the note is deleted. A keep request that is still waiting also expires then.
+
+Who can use it: Soul Winning managers can request research. People who can open the house can ask to keep a note after a talked or follow-up visit. The leader assigned to that area, or an admin, can keep or let the note go.
 
 How to try it:
 1. Open a house.

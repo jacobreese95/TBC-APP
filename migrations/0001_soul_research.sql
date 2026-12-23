@@ -1,4 +1,4 @@
--- Soul winning research notes. Permanent storage. No expiry columns.
+-- Soul winning research notes. Expiry columns are added in 0003_soul_research_retention.sql.
 -- contains_minor must stay 0. Sources are public social or public listings only.
 
 CREATE TABLE research_notes (

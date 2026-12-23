@@ -1,4 +1,4 @@
--- Append-only audit and access logs. Permanent storage. No expiry columns.
+-- Append-only audit and access logs. Note expiry is added in 0003_soul_research_retention.sql.
 -- research_audit records house_id on deletes. Access rows keep note_id after a hard delete.
 
 ALTER TABLE research_audit ADD COLUMN house_id TEXT;

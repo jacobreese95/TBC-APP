@@ -63,8 +63,8 @@ Full comparison: `/workspace/soul-map/soul-map-provider.md` (to become `docs/sou
 - New `soulWinningOutings/{outingId}`: `territoryId`, `date`, `leaderUids`, `memberUids`, `chatId`, `researchRequestId`.
 - Research (queue and data only):
   - `soulWinningResearchRequests/{id}`: `territoryId`, `outingId`, `outingDate`, `requestedByUid`, `requestedAt`, `status` (queued/in_progress/ready/cancelled), `claimedBy`, `houseIds`.
-  - `soulWinningResearchNotes/{id}`: `requestId`, `houseId` or `addressKey`, `suggestedNames`, `interests`, `talkingPoints`, `churchReadiness`, `sources: [{url, title, accessedAt, kind: public_social|public_listing}]`, `visibleToLeaderUids`, `containsMinor: false` (must be false), `createdAt`. No expiry: notes are kept permanently (Jacob, Dec 23 2026).
-  - No TTL. Notes are permanent; a leader or admin can delete a wrong note.
+  - `soulWinningResearchNotes/{id}`: `requestId`, `houseId` or `addressKey`, `suggestedNames`, `interests`, `talkingPoints`, `churchReadiness`, `sources: [{url, title, accessedAt, kind: public_social|public_listing}]`, `visibleToLeaderUids`, `containsMinor: false` (must be false), `createdAt`. Each note expires 30 days after it is created unless the area leader keeps it (Jacob, Dec 23 2026).
+  - Notes expire after 30 days. A keep needs a talked-good, talked-bad, or follow-up visit, then the area leader's approval. If the leader does not answer, the note is deleted and the audit row stays.
 - Coverage heat map: computed client-side from `visits` grouped by street segment or block, with no new collection at first. If reads get heavy, add `soulWinningCoverage/{segmentId}` with `lastCoveredAt` and `count`.
 - Outing messaging: `soulWinningChats/{outingId}/messages/{msgId}` copies the ministry-chat message shape (`text`, `name`, `uid`, `createdAt`, `isPrayer`), and the UI reuses `comms.js` rendering patterns. Ministry rooms can't be reused directly because `canUseRoom` only allows ministry names and admins create rooms.
 - Indexes: single-field indexes are automatic. Likely composite indexes: visits by `createdAt`, research notes by `requestId` + `createdAt`, peopleMet by `territoryId` + `createdAt`. There is no `firestore.indexes.json` today, so add one only if queries need it.
@@ -87,11 +87,11 @@ Full comparison: `/workspace/soul-map/soul-map-provider.md` (to become `docs/sou
 4. **P4: people met, prayer flag, decisions.** Person-met entries with an optional home-house link, the prayer-request flag, and salvation/decision logging.
 5. **P5: coverage heat map** of recently covered blocks.
 6. **P6: outing messaging** using the chat UI patterns and the new outing chat collection.
-7. **P7: research request queue and data model only.** A leader marks an area about a week ahead, which creates a request. Leaders-only notes with sources, kept permanently. Proposal: a separate research bot polls `queued` requests and writes notes from public social media and public listings only. No scraping gets built until the Orchestrator confirms.
+7. **P7: research request queue and data model only.** A leader marks an area about a week ahead, which creates a request. Leaders-only notes with sources, kept for 30 days unless a leader keeps them. Proposal: a separate research bot polls `queued` requests and writes notes from public social media and public listings only. No scraping gets built until the Orchestrator confirms.
 
 ## P7 plumbing (built, searching still off)
 
-Firestore `soulWinningResearchRequests` is the queue. Only Soul Winning managers can create or read a request. `territoryIds` must match the house. A `personMetId` must be an existing person at that house, and a teen is refused. Notes stay in D1 database `tbc-soul-research` (`SOUL_RESEARCH_DB`). Migrations are `migrations/0001_soul_research.sql` and `migrations/0002_soul_research_append_only.sql`. Storage is permanent. The Worker serves `/api/research/*`. Leaders are checked with the caller's Firebase token. Bot writes need `SOUL_RESEARCH_BOT_TOKEN` and a manager Firebase token in `X-Firebase-Authorization` so the Worker can read the house. If the bot secret is unset, `POST /api/research/notes` returns 503 `research disabled`. `/api/research` allows 30 requests per minute per user and per IP, counted in the Worker isolate.
+Firestore `soulWinningResearchRequests` is the queue. Only Soul Winning managers can create or read a request. `territoryIds` must match the house. A `personMetId` must be an existing person at that house, and a teen is refused. Notes stay in D1 database `tbc-soul-research` (`SOUL_RESEARCH_DB`). Migrations are `migrations/0001_soul_research.sql`, `migrations/0002_soul_research_append_only.sql`, and `migrations/0003_soul_research_retention.sql`. Notes expire 30 days after `created_at` unless kept. The Worker serves `/api/research/*`. Leaders are checked with the caller's Firebase token. Bot writes need `SOUL_RESEARCH_BOT_TOKEN` and a manager Firebase token in `X-Firebase-Authorization` so the Worker can read the house. If the bot secret is unset, `POST /api/research/notes` returns 503 `research disabled`. `/api/research` allows 30 requests per minute per user and per IP, counted in the Worker isolate.
 
 To enable later, and only after the owner says so:
 1. Apply the migrations to the remote D1 database: `npx wrangler d1 migrations apply tbc-soul-research --remote --config TBC-APP/wrangler.jsonc`.
@@ -123,7 +123,7 @@ Test data uses the `LOADTEST` prefix. Tests run one suite at a time with 1 Playw
 - Approve an R2 API token for the refresh Action, stored as a GitHub secret, or decide that uploads are done manually.
 - Approve the provider pick, or choose the OpenFreeMap fallback.
 - Decide whether county GIS data (footprints, address ranges) may be used, pending its license.
-- Later: who or what runs research (a separate bot?), (expiry dropped Dec 23: notes are permanent).
+- Later: who or what runs research (a separate bot?). Notes expire after 30 days unless the area leader keeps them.
 - Any merge to `main`.
 
 ## 7. Risks and open questions
@@ -138,7 +138,7 @@ Test data uses the `LOADTEST` prefix. Tests run one suite at a time with 1 Playw
 - Privacy: research notes hold personal data. Keep them leaders-only, sourced, free of minors, and deletable by leaders/admin if wrong.
 
 ## Research notes storage on Cloudflare (Jacob, Dec 23 2026)
-- Notes live permanently in Cloudflare D1 (database `tbc-soul-research`, proposed; not created until Jacob's yes is relayed). R2 not required; optional later for source snapshots/backups under a `research/` prefix in tbc-soul-map.
+- Notes live in Cloudflare D1 (database `tbc-soul-research`, proposed; not created until Jacob's yes is relayed) and expire 30 days after they are created unless a leader keeps them. R2 not required; optional later for source snapshots/backups under a `research/` prefix in tbc-soul-map.
 - Firestore keeps only the request queue (`soulWinningResearchRequests`: status, noteCount, approvedCount) — no note content.
 - D1 tables: `research_notes(id, request_id, house_id, address_key, territory_id, outing_id, summary, talking_points, status draft|approved|deleted, contains_minor CHECK=0, created_by, created_at, approved_by, approved_at)`, `research_sources(note_id, url, title, kind CHECK in (public_social, public_listing), accessed_at, quote)`, `research_note_access(note_id, leader_uid)`, `research_audit(note_id, actor_uid, action, at)`. A note must have >=1 source row before it can be approved.
 - Links: `house_id` = Firestore soulWinningHouses doc id, `territory_id` = soulWinningTerritories doc id, `request_id` = soulWinningResearchRequests doc id, plus `address_key` as fallback.
