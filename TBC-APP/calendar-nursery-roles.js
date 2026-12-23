@@ -97,6 +97,15 @@
     return list;
   }
 
+
+  // fix/role-ministry-edit-dupes: the Nursery role slot inputs were dropped from calendar.html in 09daea1
+  // (Aug 8), leaving #nurseryRolesWrap empty, so no role could be picked. Restore the original markup at runtime.
+  function ensureNurseryRoleSlots() {
+    var wrap = document.getElementById('nurseryRolesWrap');
+    if (!wrap || wrap.children.length) return;
+    wrap.innerHTML = '<p style="font-size:.85rem;color:#7a8fac;margin:0 0 10px">Assign nursery workers (leave blank if not needed). Each person gets a schedule request.</p><div class="media-role-row" data-role="Worker One"><label class="form-label" for="nurseryRole0Search">Worker One</label><div class="person-wrap" data-nursery-role="Worker One"><input type="text" id="nurseryRole0Search" class="form-input nursery-role-search" data-role="Worker One" placeholder="Type a name…" autocomplete="off" style="margin:0"><div class="person-results nursery-role-results" id="nurseryRole0Results" data-role="Worker One"></div></div><div class="media-role-chip-wrap" id="nurseryRole0Chip"></div></div><div class="media-role-row" data-role="Worker Two"><label class="form-label" for="nurseryRole1Search">Worker Two</label><div class="person-wrap" data-nursery-role="Worker Two"><input type="text" id="nurseryRole1Search" class="form-input nursery-role-search" data-role="Worker Two" placeholder="Type a name…" autocomplete="off" style="margin:0"><div class="person-results nursery-role-results" id="nurseryRole1Results" data-role="Worker Two"></div></div><div class="media-role-chip-wrap" id="nurseryRole1Chip"></div></div>';
+  }
+
   function bindNurseryRoleSearch() {
     NURSERY_ROLES.forEach(function (role, i) {
       var input = document.getElementById('nurseryRole' + i + 'Search');
@@ -238,6 +247,15 @@
         alert('You can only create events for ministries you lead.');
         return;
       }
+      // fix/role-ministry-edit-dupes: editing updates the existing event instead of adding a duplicate.
+      if (typeof editingEventId !== 'undefined' && editingEventId && typeof window.tbcSaveRoleMinistryEdit === 'function') {
+        try {
+          await window.tbcSaveRoleMinistryEdit('Nursery', getNurseryAssignmentsList(), { date: date, title: title, description: '' });
+        } catch (err) {
+          alert('Error: ' + err.message);
+        }
+        return;
+      }
       try {
         var nurseryRoles = {};
         nurseryList.forEach(function (p) {
@@ -337,6 +355,7 @@
     installOnMinistryChange();
     installAddEvent();
     installRenderHooks();
+    ensureNurseryRoleSlots();
     bindNurseryRoleSearch();
   }
 
