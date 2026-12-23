@@ -59,7 +59,7 @@ html body .dir-meta a { justify-content: flex-start; }
 html body .req-more { min-height: 44px; }
 
 /* 4. Layout at 200% text / page zoom. */
-html body:not(.signed-out) .home-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.4rem), 1fr)) !important; }
+html body:not(.signed-out) .home-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(30%, 5.5rem)), 1fr)) !important; }
 html body.signed-out .home-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
 html body .home-grid > * { min-width: 0; }
 html body .home-tile .tile-label, html body .events-tile-title, html body .photos-tile-caption {
@@ -73,7 +73,15 @@ html body .home-tile.events-tile > div, html body .home-tile.photos-tile > div {
 html body .events-tile-body, html body .photos-tile-overlay, html body .photos-tile-empty { min-width: 0; max-width: 100%; }
 html body .home-tile.photos-tile { height: auto; }
 html body header { height: auto; flex-wrap: wrap; row-gap: 4px; }
-html body header h1 { overflow-wrap: anywhere; max-width: 100%; line-height: 1.2; }
+html body header h1 { overflow-wrap: break-word; max-width: 100%; line-height: 1.2; }
+html body .home-logo-wrap img { max-width: 100%; }
+html body .home-title { overflow-wrap: break-word; }
+/* Narrow viewports (e.g. 200% page zoom on a phone): the fixed top buttons take the
+   whole width, so the header title moves below them instead of being squeezed into letters. */
+@media (max-width: 330px) {
+  html body header, html body.cal-page header { padding-top: calc(var(--topbar-h) + 4px) !important; padding-left: 12px !important; padding-right: 12px !important; }
+  html body header h1 { flex: 1 0 100%; font-size: 1.05rem; }
+}
 html body .site-footer .footer-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)) !important; }
 html body .site-footer, html body .site-footer * { overflow-wrap: anywhere; min-width: 0; }
 html body .site-footer .footer-grid > div { min-width: 0; }
@@ -104,3 +112,5 @@ html body .dir-name { overflow-wrap: anywhere; }
 
 /* 5. Available button: white text on #1e8449 = 4.72:1 (was #27ae60, 2.87:1). */
 html body .btn-available { background: #1e8449 !important; color: #ffffff !important; }
+html body .events-tile-kicker, html body .photos-tile-kicker { overflow-wrap: anywhere; max-width: 100%; }
+html body .home-tile.events-tile .events-tile-body > *, html body .photos-tile-overlay > *, html body .photos-tile-empty > * { max-width: 100%; min-width: 0; }
