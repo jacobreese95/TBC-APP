@@ -4,7 +4,7 @@
 
   var BUILDING_LAYERS = ['building', 'building-outline'];
   var STREET_LAYERS = ['road-motorway', 'road-major', 'road-minor', 'road-path', 'road-label'];
-  var OVERLAY_SOURCES = ['soul-territories', 'soul-leads', 'soul-draw', 'soul-highlight'];
+  var OVERLAY_SOURCES = ['soul-territories', 'soul-leads', 'soul-houses', 'soul-draw', 'soul-highlight'];
 
   function cfg() {
     return root.SOUL_MAP_CONFIG || {};
@@ -152,6 +152,19 @@
         }
       });
     }
+    if (!map.getLayer('soul-houses-circle')) {
+      map.addLayer({
+        id: 'soul-houses-circle',
+        type: 'circle',
+        source: 'soul-houses',
+        paint: {
+          'circle-radius': 9,
+          'circle-color': ['coalesce', ['get', 'color'], '#8845a5'],
+          'circle-stroke-width': 2,
+          'circle-stroke-color': '#ffffff'
+        }
+      });
+    }
   }
 
   function setGeoJson(map, sourceId, data) {
@@ -224,6 +237,8 @@
     this.onPin = options.onPin || null;
     this.onTerritoryClick = options.onTerritoryClick || null;
     this.onLeadClick = options.onLeadClick || null;
+    this.onHouseClick = options.onHouseClick || null;
+    this.onHousePlace = options.onHousePlace || null;
     this.styleName = options.styleName || preferredStyleName();
     this.map = null;
     this.popup = null;
@@ -274,9 +289,26 @@
         if (self.onPin) self.onPin(e.lngLat.lat, e.lngLat.lng);
         return;
       }
+      var houseHits = queryLayers(self.map, e.point, ['soul-houses-circle']);
+      if (houseHits.length && self.onHouseClick) {
+        self.onHouseClick(houseHits[0], e.lngLat);
+        return;
+      }
       var leadHits = queryLayers(self.map, e.point, ['soul-leads-circle']);
       if (leadHits.length && self.onLeadClick) {
         self.onLeadClick(leadHits[0], e.lngLat);
+        return;
+      }
+      if (self.onHousePlace) {
+        var buildings = queryLayers(self.map, e.point, BUILDING_LAYERS);
+        var building = buildings[0] || null;
+        if (building) highlightFeature(self.map, building);
+        self.onHousePlace({
+          lat: e.lngLat.lat,
+          lng: e.lngLat.lng,
+          building: building,
+          point: e.point
+        });
         return;
       }
       var terrHits = queryLayers(self.map, e.point, ['soul-territories-fill']);
@@ -360,6 +392,14 @@
     this.whenReady().then(function () {
       ensureOverlaySources(self.map);
       setGeoJson(self.map, 'soul-leads', { type: 'FeatureCollection', features: features || [] });
+    });
+  };
+
+  SoulMap.prototype.setHouses = function (features) {
+    var self = this;
+    this.whenReady().then(function () {
+      ensureOverlaySources(self.map);
+      setGeoJson(self.map, 'soul-houses', { type: 'FeatureCollection', features: features || [] });
     });
   };
 

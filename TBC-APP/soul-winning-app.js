@@ -11,6 +11,11 @@ var pinLat = null, pinLng = null;
 var territoryFilter = 'all';
 var myAssignments = [];
 var mapsReady = null;
+var houses = [];
+var currentHouseId = null;
+var houseVisits = [];
+var houseHistoryOpen = false;
+var houseUnsubs = [];
 
 function toggleDrawer() {
   document.getElementById('drawer').classList.toggle('open');
@@ -61,6 +66,7 @@ requireApprovedUser().then(function (profile) {
   loadDirectory();
   loadTerritories();
   loadMyAssignments();
+  loadHouses();
   if (canManageTerritories()) {
     var tools = document.getElementById('mapTools');
     if (tools) tools.classList.add('visible');
@@ -94,6 +100,7 @@ function setSoulMapStyle(name) {
   if (soulMap) jobs.push(soulMap.setStyleName(name).then(function () {
     renderTerritoriesOnMap();
     renderMapMarkers();
+    renderHousePins();
   }));
   return Promise.all(jobs);
 }
@@ -129,6 +136,16 @@ function initMaps() {
         '<button onclick="openEdit(\'' + escapeJsSq(l.id) + '\')" style="margin-top:6px;padding:6px 10px;">Edit</button>'
       ).addTo(soulMap.map);
     },
+    onHouseClick: function (feature) {
+      var id = feature.properties && feature.properties.id;
+      if (id) openHouseById(id);
+    },
+    onHousePlace: function (info) {
+      openHouseAt(info.lat, info.lng, {
+        buildingId: buildingIdFromFeature(info.building),
+        address: addressFromBuilding(info.building, info.lat, info.lng)
+      });
+    },
     onTerritoryClick: function (feature, lngLat) {
       var id = feature.properties && feature.properties.id;
       var t = territories.find(function (x) { return x.id === id; });
@@ -152,6 +169,7 @@ function initMaps() {
     renderAddTerritories();
     renderTerritoriesOnMap();
     renderMapMarkers();
+    renderHousePins();
     window.__soulMapTest = {
       soulMap: soulMap,
       soulMapAdd: soulMapAdd,
@@ -305,6 +323,8 @@ function loadTerritories() {
     renderTerritoriesList();
     renderTerritoriesOnMap();
     renderAddTerritories();
+    if (!canManageTerritories()) loadHouses();
+    renderHousePins();
   }, function (err) {
     console.warn(err);
     document.getElementById('territoriesList').innerHTML =
@@ -675,6 +695,284 @@ function renderMapMarkers() {
   var feats = leadFeatures();
   if (soulMap) soulMap.setLeads(feats);
   if (soulMapAdd) soulMapAdd.setLeads(feats);
+}
+
+function buildingIdFromFeature(feature) {
+  if (!feature) return null;
+  if (feature.id != null && feature.id !== '') return String(feature.id);
+  var p = feature.properties || {};
+  return p.id || p.buildingId || p.osm_id || null;
+}
+
+function addressFromBuilding(feature, lat, lng) {
+  var p = (feature && feature.properties) || {};
+  var parts = [p.housenumber || p.addr_housenumber, p.street || p.addr_street || p.name].filter(Boolean);
+  if (parts.length) return parts.join(' ');
+  return 'Near ' + Number(lat).toFixed(5) + ', ' + Number(lng).toFixed(5);
+}
+
+function canAccessHouse(house) {
+  if (canManageTerritories()) return true;
+  if (!auth.currentUser || !house) return false;
+  var uid = auth.currentUser.uid;
+  var ids = house.territoryIds || [];
+  return territories.some(function (t) {
+    return ids.indexOf(t.id) !== -1 && (t.assignedUids || []).indexOf(uid) !== -1;
+  });
+}
+
+function houseFeatures() {
+  return houses.filter(function (h) { return h.lat != null && h.lng != null && canAccessHouse(h); }).map(function (h) {
+    return {
+      type: 'Feature',
+      properties: {
+        id: h.id,
+        outcome: h.lastOutcome || '',
+        color: SoulHouses.outcomeColor(h.lastOutcome)
+      },
+      geometry: { type: 'Point', coordinates: [h.lng, h.lat] }
+    };
+  });
+}
+
+function renderHousePins() {
+  if (soulMap) soulMap.setHouses(houseFeatures());
+}
+
+function loadHouses() {
+  if (!auth.currentUser) return;
+  houseUnsubs.forEach(function (u) { try { u(); } catch (e) {} });
+  houseUnsubs = [];
+  if (canManageTerritories()) {
+    houseUnsubs.push(db.collection('soulWinningHouses').onSnapshot(function (snap) {
+      houses = [];
+      snap.forEach(function (doc) { houses.push(Object.assign({ id: doc.id }, doc.data())); });
+      renderHousePins();
+      if (currentHouseId) refreshOpenHouse();
+    }, function (err) { console.warn('houses', err); }));
+    return;
+  }
+  var uid = auth.currentUser.uid;
+  var mine = territories.filter(function (t) { return (t.assignedUids || []).indexOf(uid) !== -1; });
+  if (!mine.length) {
+    houses = [];
+    renderHousePins();
+    return;
+  }
+  var byId = {};
+  mine.forEach(function (t) {
+    houseUnsubs.push(db.collection('soulWinningHouses').where('territoryIds', 'array-contains', t.id).onSnapshot(function (snap) {
+      snap.forEach(function (doc) { byId[doc.id] = Object.assign({ id: doc.id }, doc.data()); });
+      houses = Object.keys(byId).map(function (k) { return byId[k]; });
+      renderHousePins();
+      if (currentHouseId) refreshOpenHouse();
+    }, function (err) { console.warn('houses', err); }));
+  });
+}
+
+function findHouseByKey(key) {
+  return houses.find(function (h) { return h.id === key || h.addressKey === key; }) || null;
+}
+
+async function openHouseById(id) {
+  var h = houses.find(function (x) { return x.id === id; });
+  if (!h) {
+    try {
+      var snap = await db.collection('soulWinningHouses').doc(id).get();
+      if (snap.exists) h = Object.assign({ id: snap.id }, snap.data());
+    } catch (e) {
+      showToast('Could not open that house');
+      return;
+    }
+  }
+  if (!h) return;
+  currentHouseId = h.id;
+  houseHistoryOpen = false;
+  await loadHouseVisits(h.id);
+  renderHouseSheet(h);
+}
+
+async function openHouseAt(lat, lng, opts) {
+  opts = opts || {};
+  var address = (opts.address || '').trim();
+  var key = SoulHouses.addressKey(address, lat, lng);
+  var existing = findHouseByKey(key);
+  if (!existing) {
+    existing = houses.find(function (h) {
+      return h.lat != null && SoulHouses.distanceMeters(lat, lng, h.lat, h.lng) <= 25;
+    }) || null;
+  }
+  if (existing) {
+    await openHouseById(existing.id);
+    return existing;
+  }
+  var territoryIds = SoulHouses.territoryIdsForPoint(lat, lng, territories);
+  var draft = {
+    address: address,
+    normalizedAddress: SoulHouses.normalizeAddress(address),
+    addressKey: key,
+    lat: lat,
+    lng: lng,
+    buildingId: opts.buildingId || null,
+    territoryIds: territoryIds,
+    prayerRequest: false,
+    lastVisitAt: null,
+    lastOutcome: null,
+    lastVisitorNames: [],
+    summaryBullets: ['No visits yet', 'Log the first visit below'],
+    visitCount: 0,
+    legacyLeadIds: []
+  };
+  draft.legacyLeadIds = SoulHouses.matchingLeadIds(draft, leads);
+  try {
+    await db.collection('soulWinningHouses').doc(key).set(Object.assign({}, draft, {
+      createdByUid: auth.currentUser.uid,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    }));
+    currentHouseId = key;
+    houseVisits = [];
+    houseHistoryOpen = false;
+    renderHouseSheet(Object.assign({ id: key }, draft));
+    return draft;
+  } catch (err) {
+    showToast('Could not save house: ' + err.message);
+    return null;
+  }
+}
+
+async function searchHouseAddress() {
+  var input = document.getElementById('houseAddressSearch');
+  var address = input ? input.value.trim() : '';
+  if (!address) { showToast('Enter an address first'); return; }
+  showToast('Finding address…');
+  var loc = await geocodeAddress(address);
+  if (!loc) { showToast('Could not find that address'); return; }
+  if (soulMap) soulMap.setViewLatLng(loc.lat, loc.lng, 17);
+  await openHouseAt(loc.lat, loc.lng, { address: address });
+}
+
+async function loadHouseVisits(houseId) {
+  try {
+    var snap = await db.collection('soulWinningHouses').doc(houseId).collection('visits').orderBy('createdAt', 'desc').get();
+    houseVisits = [];
+    snap.forEach(function (doc) { houseVisits.push(Object.assign({ id: doc.id }, doc.data())); });
+  } catch (e) {
+    houseVisits = [];
+    console.warn('visits', e);
+  }
+}
+
+function refreshOpenHouse() {
+  var h = houses.find(function (x) { return x.id === currentHouseId; });
+  if (h) renderHouseSheet(h);
+}
+
+function closeHouseSheet() {
+  currentHouseId = null;
+  houseVisits = [];
+  houseHistoryOpen = false;
+  var sheet = document.getElementById('houseSheet');
+  if (sheet) sheet.classList.remove('open');
+}
+
+function toggleHouseHistory() {
+  houseHistoryOpen = !houseHistoryOpen;
+  refreshOpenHouse();
+}
+
+function renderHouseSheet(house) {
+  var sheet = document.getElementById('houseSheet');
+  if (!sheet || !house) return;
+  var summary = (house.summaryBullets && house.summaryBullets.length)
+    ? house.summaryBullets
+    : SoulHouses.summaryFromVisits(houseVisits).summaryBullets;
+  var visitors = (house.lastVisitorNames || []).join(', ') || '—';
+  var historyHtml = SoulHouses.sortedVisits(houseVisits).map(function (v) {
+    return '<div class="visit-item" data-outcome="' + escapeHtml(v.outcome || '') + '">' +
+      '<strong>' + escapeHtml(SoulHouses.outcomeLabel(v.outcome)) + '</strong>' +
+      '<div>' + escapeHtml(SoulHouses.formatWhen(v.createdAt) || '') +
+      ' · ' + escapeHtml((v.visitorNames || []).join(', ')) + '</div>' +
+      (v.notes ? '<p>' + escapeHtml(v.notes) + '</p>' : '') +
+      '</div>';
+  }).join('') || '<div class="empty-state">No visits yet.</div>';
+  var outcomeBtns = SoulHouses.OUTCOMES.map(function (o) {
+    return '<button type="button" class="outcome-btn outcome-' + o + '" data-outcome="' + o + '" onclick="logHouseVisit(\'' + o + '\')">' +
+      escapeHtml(SoulHouses.outcomeLabel(o)) + '</button>';
+  }).join('');
+  sheet.innerHTML =
+    '<div class="house-sheet-card">' +
+    '<div class="house-sheet-head">' +
+    '<h3>' + escapeHtml(house.address || 'House') + '</h3>' +
+    '<button type="button" class="btn-secondary menu-btn" onclick="closeHouseSheet()">Close</button>' +
+    '</div>' +
+    '<div class="house-summary" id="houseSummary">' +
+    '<p class="house-bullet" id="houseBullet1">' + escapeHtml(summary[0] || '') + '</p>' +
+    '<p class="house-bullet" id="houseBullet2">' + escapeHtml(summary[1] || '') + '</p>' +
+    '<p class="house-visitors">Last visitors: ' + escapeHtml(visitors) + '</p>' +
+    '</div>' +
+    '<div class="log-visit" id="logVisitForm">' +
+    '<p class="map-hint">Log visit</p>' +
+    '<div class="outcome-grid">' + outcomeBtns + '</div>' +
+    '<label for="visitNotes">Note (optional)</label>' +
+    '<textarea id="visitNotes" placeholder="What happened at the door…"></textarea>' +
+    '</div>' +
+    '<button type="button" class="btn-secondary menu-btn" id="toggleHistoryBtn" onclick="toggleHouseHistory()">' +
+    (houseHistoryOpen ? 'Hide history' : 'Visit history') + '</button>' +
+    '<div id="houseHistory" class="house-history"' + (houseHistoryOpen ? '' : ' hidden') + '>' + historyHtml + '</div>' +
+    '</div>';
+  sheet.classList.add('open');
+}
+
+async function logHouseVisit(outcome) {
+  if (!currentHouseId || SoulHouses.OUTCOMES.indexOf(outcome) === -1) return;
+  var notesEl = document.getElementById('visitNotes');
+  var notes = notesEl ? notesEl.value.trim() : '';
+  var house = houses.find(function (h) { return h.id === currentHouseId; }) || { id: currentHouseId };
+  var visitorName = (currentProfile && (currentProfile.name || currentProfile.email)) || 'Member';
+  var visit = {
+    outcome: outcome,
+    notes: notes,
+    visitorUids: [auth.currentUser.uid],
+    visitorNames: [visitorName],
+    outingId: null,
+    createdByUid: auth.currentUser.uid,
+    createdAt: firebase.firestore.FieldValue.serverTimestamp()
+  };
+  var nextVisits = [{ outcome: outcome, notes: notes, visitorNames: [visitorName], createdAt: new Date() }].concat(houseVisits);
+  var summary = SoulHouses.summaryFromVisits(nextVisits);
+  var legacy = SoulHouses.matchingLeadIds(house, leads);
+  var mergedLeads = (house.legacyLeadIds || []).slice();
+  legacy.forEach(function (id) { if (mergedLeads.indexOf(id) === -1) mergedLeads.push(id); });
+  try {
+    var houseRef = db.collection('soulWinningHouses').doc(currentHouseId);
+    var visitRef = houseRef.collection('visits').doc();
+    var batch = db.batch();
+    batch.set(visitRef, visit);
+    batch.update(houseRef, {
+      lastVisitAt: firebase.firestore.FieldValue.serverTimestamp(),
+      lastOutcome: summary.lastOutcome,
+      lastVisitorNames: summary.lastVisitorNames,
+      summaryBullets: summary.summaryBullets,
+      visitCount: summary.visitCount,
+      legacyLeadIds: mergedLeads,
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+    await batch.commit();
+    houseVisits = nextVisits;
+    houseHistoryOpen = true;
+    var updated = Object.assign({}, house, {
+      lastOutcome: summary.lastOutcome,
+      lastVisitorNames: summary.lastVisitorNames,
+      summaryBullets: summary.summaryBullets,
+      visitCount: summary.visitCount,
+      legacyLeadIds: mergedLeads
+    });
+    renderHouseSheet(updated);
+    showToast('Visit logged');
+  } catch (err) {
+    showToast('Could not log visit: ' + err.message);
+  }
 }
 
 document.addEventListener('DOMContentLoaded', function () {

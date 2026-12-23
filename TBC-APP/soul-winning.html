@@ -68,6 +68,28 @@
         .soul-lead-pin { width: 18px; height: 18px; border-radius: 50% 50% 50% 0; background: #c0392b; border: 2px solid #fff; transform: rotate(-45deg); box-shadow: 0 1px 4px rgba(0,0,0,0.35); }
         .soul-map-popup { font-size: 0.9rem; line-height: 1.35; color: #1f2933; }
         .maplibregl-popup-content { color: #1f2933; }
+        .house-search-row { display: flex; gap: 8px; margin: 0 0 10px; }
+        .house-search-row input { margin: 0; flex: 1; }
+        .house-search-row button { margin: 0; width: auto; padding: 12px 14px; }
+        #houseSheet { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 2600; align-items: flex-end; justify-content: center; }
+        #houseSheet.open { display: flex; }
+        .house-sheet-card { background: var(--surface); border-radius: 16px 16px 0 0; padding: 16px; width: 100%; max-width: 520px; max-height: 88vh; overflow-y: auto; }
+        .house-sheet-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+        .house-sheet-head h3 { margin: 0; color: var(--text); font-size: 1.05rem; }
+        .house-sheet-head button { width: auto; margin: 0; }
+        .house-summary { background: var(--chip-bg, #eef3f8); border-radius: 12px; padding: 12px; margin: 12px 0; }
+        .house-bullet { margin: 0 0 6px; font-weight: 600; color: var(--text); }
+        .house-visitors { margin: 0; font-size: 0.9rem; color: var(--muted); }
+        .outcome-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 10px; }
+        .outcome-btn { min-height: 52px; margin: 0; border: none; border-radius: 12px; font-weight: 700; font-size: 1rem; color: #fff; cursor: pointer; }
+        .outcome-no_contact { background: #7a8fac; }
+        .outcome-left_flyer { background: #4f7394; }
+        .outcome-talked_good { background: #27ae60; }
+        .outcome-talked_bad { background: #c0392b; }
+        .outcome-follow_up { background: #e67e22; grid-column: 1 / -1; }
+        .visit-item { border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin: 8px 0; }
+        .visit-item p { margin: 6px 0 0; }
+        #toggleHistoryBtn { width: 100%; }
     </style>
 </head>
 <body>
@@ -129,7 +151,11 @@
                 <button type="button" id="filterAll" class="active" onclick="setTerritoryFilter('all')">All areas</button>
                 <button type="button" id="filterMine" onclick="setTerritoryFilter('mine')">My areas</button>
             </div>
-            <p class="map-hint" id="mapHint">Lead pins show on the map. Assigned areas appear as shaded regions. Tap a building or street for details.</p>
+            <p class="map-hint" id="mapHint">Lead pins stay on the map. House pins are colored by the last visit. Tap a building, tap the map, or search an address to open a house.</p>
+            <div class="house-search-row">
+                <input type="text" id="houseAddressSearch" placeholder="Search address to open a house">
+                <button type="button" class="menu-btn" onclick="searchHouseAddress()">Open house</button>
+            </div>
             <div class="map-style-row" id="mapStyleRow">
                 <button type="button" id="mapStyleLight" class="active" onclick="setSoulMapStyle('light')">Light map</button>
                 <button type="button" id="mapStyleDark" onclick="setSoulMapStyle('dark')">Dark map</button>
@@ -206,12 +232,15 @@
         <a href="profile.html">Profile</a>
     </div>
 
+    <div id="houseSheet" role="dialog" aria-label="House visit"></div>
+
     <div class="toast" id="toast"></div>
 
     <script src="vendor/maplibre-gl/maplibre-gl.js"></script>
     <script src="vendor/pmtiles/pmtiles.js"></script>
     <script src="soul-map-config.js"></script>
     <script src="soul-map.js"></script>
+    <script src="soul-houses.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
