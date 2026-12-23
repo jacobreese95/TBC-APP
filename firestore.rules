@@ -851,7 +851,12 @@ service cloud.firestore {
       return d.keys().hasOnly(soulResearchKeys()) &&
         d.get('houseId', '') is string && d.houseId.size() > 0 && d.houseId.size() <= 180 &&
         exists(soulHousePath(d.houseId)) &&
-        (!(('personMetId') in d) || d.personMetId == null || (d.personMetId is string && d.personMetId.size() > 0 && d.personMetId.size() <= 180)) &&
+        (!(('personMetId') in d) || d.personMetId == null || (
+          d.personMetId is string && d.personMetId.size() > 0 && d.personMetId.size() <= 180 &&
+          exists(/databases/$(database)/documents/soulWinningPeopleMet/$(d.personMetId)) &&
+          get(/databases/$(database)/documents/soulWinningPeopleMet/$(d.personMetId)).data.get('homeHouseId', '') == d.houseId &&
+          get(/databases/$(database)/documents/soulWinningPeopleMet/$(d.personMetId)).data.get('approxAgeGroup', '') != 'teen'
+        )) &&
         d.get('territoryIds', []) is list && d.territoryIds.size() > 0 && d.territoryIds.size() <= 4 &&
         d.territoryIds.toSet() == get(soulHousePath(d.houseId)).data.get('territoryIds', []).toSet() &&
         d.get('requestedByUid', '') is string &&

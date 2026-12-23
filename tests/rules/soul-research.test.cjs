@@ -54,6 +54,21 @@ async function seed() {
       prayerRequest: false, visitCount: 0, createdByUid: 'assigned',
       createdAt: Timestamp.fromMillis(1000), updatedAt: Timestamp.fromMillis(1000),
     });
+    await setDoc(doc(db, 'soulWinningPeopleMet/LOADTEST-person-adult'), {
+      houseId: HOUSE, homeHouseId: HOUSE, territoryIds: ['LOADTEST-area-1'], assignedUids: ['assigned'],
+      firstName: 'LOADTEST', lastName: 'Adult', approxAgeGroup: 'adult', createdByUid: 'assigned',
+      createdAt: Timestamp.fromMillis(1500), updatedAt: Timestamp.fromMillis(1500),
+    });
+    await setDoc(doc(db, 'soulWinningPeopleMet/LOADTEST-person-teen'), {
+      houseId: HOUSE, homeHouseId: HOUSE, territoryIds: ['LOADTEST-area-1'], assignedUids: ['assigned'],
+      firstName: 'LOADTEST', lastName: 'Teen', approxAgeGroup: 'teen', createdByUid: 'assigned',
+      createdAt: Timestamp.fromMillis(1500), updatedAt: Timestamp.fromMillis(1500),
+    });
+    await setDoc(doc(db, 'soulWinningPeopleMet/LOADTEST-person-other'), {
+      houseId: 'LOADTEST-other-house', homeHouseId: 'LOADTEST-other-house', territoryIds: ['LOADTEST-area-1'], assignedUids: ['assigned'],
+      firstName: 'LOADTEST', lastName: 'Other', approxAgeGroup: 'adult', createdByUid: 'assigned',
+      createdAt: Timestamp.fromMillis(1500), updatedAt: Timestamp.fromMillis(1500),
+    });
     await setDoc(doc(db, 'soulWinningResearchRequests/LOADTEST-research-1'), {
       houseId: HOUSE, personMetId: null, territoryIds: ['LOADTEST-area-1'],
       requestedByUid: 'swlead', createdAt: Timestamp.fromMillis(2000), status: 'queued',
@@ -98,6 +113,18 @@ async function main() {
   await t('leader cannot change research houseId', () => deny(updateDoc(doc(lead, 'soulWinningResearchRequests/LOADTEST-research-1'), {
     houseId: 'LOADTEST-other', updatedAt: serverTimestamp(),
   })));
+  await t('research request may name an adult at that house', () => allow(setDoc(doc(lead, 'soulWinningResearchRequests/LOADTEST-research-adult'), requestDoc({
+    personMetId: 'LOADTEST-person-adult',
+  }))));
+  await t('research request refuses a teen personMetId', () => deny(setDoc(doc(lead, 'soulWinningResearchRequests/LOADTEST-research-teen'), requestDoc({
+    personMetId: 'LOADTEST-person-teen',
+  }))));
+  await t('research request refuses a person from another house', () => deny(setDoc(doc(lead, 'soulWinningResearchRequests/LOADTEST-research-other'), requestDoc({
+    personMetId: 'LOADTEST-person-other',
+  }))));
+  await t('research request refuses a missing personMetId', () => deny(setDoc(doc(lead, 'soulWinningResearchRequests/LOADTEST-research-missing'), requestDoc({
+    personMetId: 'LOADTEST-person-missing',
+  }))));
 
   const failed = results.filter((x) => !x).length;
   console.log('soul-research rules: ' + (results.length - failed) + '/' + results.length + ' passed');
