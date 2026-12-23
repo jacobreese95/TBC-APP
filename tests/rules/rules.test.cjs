@@ -2,7 +2,7 @@
 const fs = require('fs');
 const { initializeTestEnvironment, assertSucceeds, assertFails } =
   require('@firebase/rules-unit-testing');
-const { doc, getDoc, setDoc, updateDoc, deleteDoc, deleteField, collection, getDocs, query, where, addDoc } =
+const { doc, getDoc, setDoc, updateDoc, deleteDoc, deleteField, collection, getDocs, query, where, addDoc, serverTimestamp, Timestamp } =
   require('firebase/firestore');
 const { ref, uploadBytes, getBytes, deleteObject, listAll } = require('firebase/storage');
 
@@ -179,7 +179,7 @@ async function main() {
 
   console.log('\n== Ministry chats');
   await t('nursery member reads Nursery room', () => allow(getDocs(collection(nursery, 'chats/Nursery/messages'))));
-  await t('nursery member posts in Nursery room', () => allow(addDoc(collection(nursery, 'chats/Nursery/messages'), { text: 'hello', uid: 'nursery', name: 'n', isPrayer: false, createdAt: new Date() })));
+  await t('nursery member posts in Nursery room', () => allow(addDoc(collection(nursery, 'chats/Nursery/messages'), { text: 'hello', uid: 'nursery', name: 'n', isPrayer: false, createdAt: serverTimestamp() })));
   await t('music member CANNOT read Nursery room', () => deny(getDocs(collection(music, 'chats/Nursery/messages'))));
   await t('music member CANNOT post in Nursery room', () => deny(addDoc(collection(music, 'chats/Nursery/messages'), { text: 'x', uid: 'music', name: 'm', isPrayer: false, createdAt: new Date() })));
   await t('music member can read Whole Church', () => allow(getDocs(collection(music, 'chats/Whole Church/messages'))));
@@ -327,7 +327,7 @@ async function main() {
   await t('admin cannot read others conversation (privacy)', () => deny(getDoc(doc(admin, 'conversations/music__nursery'))));
   await t('participant reads DM messages', () => allow(getDocs(collection(nursery, 'conversations/music__nursery/messages'))));
   await t('non-participant cannot read DM messages', () => deny(getDocs(collection(leader, 'conversations/music__nursery/messages'))));
-  await t('participant sends DM', () => allow(setDoc(doc(nursery, 'conversations/music__nursery/messages/d2'), { senderId: 'nursery', text: 'reply', createdAt: new Date() })));
+  await t('participant sends DM', () => allow(setDoc(doc(nursery, 'conversations/music__nursery/messages/d2'), { senderId: 'nursery', text: 'reply', createdAt: serverTimestamp() })));
   await t('participant cannot spoof senderId', () => deny(setDoc(doc(nursery, 'conversations/music__nursery/messages/d3'), { senderId: 'music', text: 'fake' })));
   await t('create conversation with correct id', () => allow(setDoc(doc(music, 'conversations/leader__music'), { participants: ['leader', 'music'], lastMessage: 'hi' })));
   await t('cannot create conversation with mismatched id', () => deny(setDoc(doc(music, 'conversations/wrongid'), { participants: ['leader', 'music'] })));
@@ -353,7 +353,7 @@ async function main() {
   await t('compat DM list by non-participant denied', () => deny(getDocs(collection(leader, 'messages'))));
   await t('compat DM query participants array-contains me allowed', () => allow(getDocs(query(collection(music, 'messages'), where('participants', 'array-contains', 'music')))));
   await t('compat DM query for someone else denied', () => deny(getDocs(query(collection(leader, 'messages'), where('participants', 'array-contains', 'music')))));
-  await t('compat DM create by sender participant', () => allow(setDoc(doc(music, 'messages/dm2'), { kind: 'dm', cid: 'music__nursery', participants: ['music', 'nursery'], senderId: 'music', recipientId: 'nursery', text: 'hi' })));
+  await t('compat DM create by sender participant', () => allow(setDoc(doc(music, 'messages/dm2'), { kind: 'dm', cid: 'music__nursery', participants: ['music', 'nursery'], senderId: 'music', recipientId: 'nursery', text: 'hi', createdAt: serverTimestamp() })));
   await t('compat DM create spoofing sender denied', () => deny(setDoc(doc(nursery, 'messages/dm3'), { kind: 'dm', participants: ['music', 'nursery'], senderId: 'music', recipientId: 'nursery', text: 'hi' })));
   await t('compat DM create by outsider denied', () => deny(setDoc(doc(leader, 'messages/dm4'), { kind: 'dm', participants: ['music', 'nursery'], senderId: 'leader', recipientId: 'nursery', text: 'hi' })));
 
@@ -458,6 +458,104 @@ async function main() {
   await t('status rules unchanged: assignedUids member still cannot change assignmentStatus', () => deny(updateDoc(doc(music2, 'events/grp'), { assignmentStatus: 'available' })));
   await t('status rules unchanged: Music leader can change assignmentStatus on Music event', () => allow(updateDoc(doc(leader, 'events/grp'), { assignmentStatus: 'available' })));
   await t('status rules unchanged: Nursery leader cannot change assignmentStatus on Music event', () => deny(updateDoc(doc(nurlead, 'events/grp'), { assignmentStatus: 'available' })));
+
+  console.log('\n== Push review: users/{uid}/fcmTokens approved-only writes + shape; legacy map');
+  {
+    const { serverTimestamp } = require('firebase/firestore');
+    const tokDoc = (extra) => ({ token: 'fcm-token-abc', platform: 'Mozilla/5.0', userAgent: 'Mozilla/5.0', lastSeen: serverTimestamp(), updatedAt: serverTimestamp(), ...extra });
+    // seed an existing token doc for the pending user and one for nursery
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'users/pend2/fcmTokens/old'), { token: 'pending-old' });
+      await setDoc(doc(db, 'users/nursery/fcmTokens/keep'), tokDoc({}));
+    });
+    // pending owner
+    await t('[push] pending owner cannot create own fcmTokens doc', () => deny(setDoc(doc(pend2, 'users/pend2/fcmTokens/new1'), tokDoc({}))));
+    await t('[push] pending owner cannot update own existing fcmTokens doc', () => deny(updateDoc(doc(pend2, 'users/pend2/fcmTokens/old'), { lastSeen: serverTimestamp() })));
+    await t('[push] pending owner can read own fcmTokens doc', () => allow(getDoc(doc(pend2, 'users/pend2/fcmTokens/old'))));
+    await t('[push] pending owner can delete own fcmTokens doc', () => allow(deleteDoc(doc(pend2, 'users/pend2/fcmTokens/old'))));
+    await t('[push] unapproved (suspended) owner cannot create own fcmTokens doc', () => deny(setDoc(doc(unappr, 'users/unappr/fcmTokens/new1'), tokDoc({}))));
+    // approved owner
+    await t('[push] approved owner can create own fcmTokens doc (client shape)', () => allow(setDoc(doc(music, 'users/music/fcmTokens/t9'), tokDoc({ createdAt: serverTimestamp() }))));
+    await t('[push] approved owner can merge-update own fcmTokens doc (re-enable)', () => allow(setDoc(doc(music, 'users/music/fcmTokens/t9'), tokDoc({}), { merge: true })));
+    await t('[push] approved owner can touch lastSeen only (daily refresh)', () => allow(setDoc(doc(nursery, 'users/nursery/fcmTokens/keep'), { lastSeen: serverTimestamp() }, { merge: true })));
+    await t('[push] approved owner can read own fcmTokens', () => allow(getDocs(collection(nursery, 'users/nursery/fcmTokens'))));
+    await t('[push] approved owner can delete own fcmTokens doc', () => allow(deleteDoc(doc(music, 'users/music/fcmTokens/t9'))));
+    await t('[push] admin can write own fcmTokens doc', () => allow(setDoc(doc(admin, 'users/admin/fcmTokens/a1'), tokDoc({}))));
+    // nobody else
+    await t('[push] other member cannot read another user fcmTokens doc', () => deny(getDoc(doc(music, 'users/nursery/fcmTokens/keep'))));
+    await t('[push] other member cannot update another user fcmTokens doc', () => deny(updateDoc(doc(music, 'users/nursery/fcmTokens/keep'), { lastSeen: serverTimestamp() })));
+    await t('[push] other member cannot delete another user fcmTokens doc', () => deny(deleteDoc(doc(music, 'users/nursery/fcmTokens/keep'))));
+    await t('[push] admin cannot write another user fcmTokens doc', () => deny(setDoc(doc(admin, 'users/nursery/fcmTokens/a2'), tokDoc({}))));
+    await t('[push] pending user cannot read another user fcmTokens', () => deny(getDocs(collection(pend2, 'users/nursery/fcmTokens'))));
+    await t('[push] anon cannot read fcmTokens', () => deny(getDocs(collection(anon, 'users/nursery/fcmTokens'))));
+    await t('[push] anon cannot write fcmTokens', () => deny(setDoc(doc(anon, 'users/nursery/fcmTokens/x'), tokDoc({}))));
+    // shape
+    await t('[push] shape: unknown field rejected', () => deny(setDoc(doc(music, 'users/music/fcmTokens/s1'), tokDoc({ note: 'x' }))));
+    await t('[push] shape: missing token rejected', () => deny(setDoc(doc(music, 'users/music/fcmTokens/s2'), { platform: 'p', lastSeen: serverTimestamp() })));
+    await t('[push] shape: non-string token rejected', () => deny(setDoc(doc(music, 'users/music/fcmTokens/s3'), tokDoc({ token: 12345 }))));
+    await t('[push] shape: empty token rejected', () => deny(setDoc(doc(music, 'users/music/fcmTokens/s4'), tokDoc({ token: '' }))));
+    await t('[push] shape: token over 4096 chars rejected', () => deny(setDoc(doc(music, 'users/music/fcmTokens/s5'), tokDoc({ token: 'x'.repeat(4097) }))));
+    await t('[push] shape: userAgent over 200 chars rejected', () => deny(setDoc(doc(music, 'users/music/fcmTokens/s6'), tokDoc({ userAgent: 'u'.repeat(201) }))));
+    await t('[push] shape: platform over 120 chars rejected', () => deny(setDoc(doc(music, 'users/music/fcmTokens/s7'), tokDoc({ platform: 'p'.repeat(121) }))));
+    await t('[push] shape: non-timestamp lastSeen rejected', () => deny(setDoc(doc(music, 'users/music/fcmTokens/s8'), tokDoc({ lastSeen: 'yesterday' }))));
+    await t('[push] shape: update adding unknown field rejected', () => deny(updateDoc(doc(nursery, 'users/nursery/fcmTokens/keep'), { role: 'admin' })));
+    await t('[push] shape: minimal doc with only token accepted', () => allow(setDoc(doc(music, 'users/music/fcmTokens/s9'), { token: 'only-token' })));
+    // legacy map on the profile (readable by every approved member)
+    await t('[push] approved owner cannot write legacy users/{uid}.fcmTokens map', () => deny(updateDoc(doc(music, 'users/music'), { fcmTokens: { a: { token: 'x' } } })));
+    await t('[push] pending owner cannot write legacy users/{uid}.fcmTokens map', () => deny(updateDoc(doc(pend2, 'users/pend2'), { fcmTokens: { a: { token: 'x' } } })));
+    await t('[push] approved owner can still edit own name (allowlist otherwise unchanged)', () => allow(updateDoc(doc(music, 'users/music'), { theme: 'dark' })));
+  }
+
+
+  console.log('\n== createdAt gap: message creates must use server time; createdAt immutable on update');
+  {
+    const future = new Date(Date.now() + 7 * 24 * 3600 * 1000);
+    const past = new Date(Date.now() - 7 * 24 * 3600 * 1000);
+    const chat = (extra) => ({ text: 'hello', uid: 'nursery', name: 'n', isPrayer: false, ...extra });
+    const dm = (extra) => ({ senderId: 'nursery', senderName: 'nursery', text: 'reply', clientId: 'c1', ...extra });
+    const legacy = (extra) => ({ kind: 'dm', cid: 'music__nursery', participants: ['music', 'nursery'], senderId: 'music', recipientId: 'nursery', senderName: 'music', text: 'hi', clientId: 'c2', ...extra });
+    const CHAT = 'chats/Nursery/messages';
+    const DM = 'conversations/music__nursery/messages';
+
+    // chats/{room}/messages
+    await t('[createdAt] chat: create with serverTimestamp allowed', () => allow(addDoc(collection(nursery, CHAT), chat({ createdAt: serverTimestamp() }))));
+    await t('[createdAt] chat: create with client future date denied', () => deny(addDoc(collection(nursery, CHAT), chat({ createdAt: future }))));
+    await t('[createdAt] chat: create with client past date denied', () => deny(addDoc(collection(nursery, CHAT), chat({ createdAt: past }))));
+    await t('[createdAt] chat: create with missing createdAt denied', () => deny(addDoc(collection(nursery, CHAT), chat({}))));
+    await t('[createdAt] chat: create with createdAt string denied', () => deny(addDoc(collection(nursery, CHAT), chat({ createdAt: future.toISOString() }))));
+    await t('[createdAt] chat: admin create with future date denied too', () => deny(addDoc(collection(admin, CHAT), { ...chat({ createdAt: future }), uid: 'admin' })));
+
+    // conversations/{cid}/messages
+    await t('[createdAt] DM: create with serverTimestamp allowed', () => allow(setDoc(doc(nursery, DM + '/ca_dm_ok'), dm({ createdAt: serverTimestamp() }))));
+    await t('[createdAt] DM: create with client future date denied', () => deny(setDoc(doc(nursery, DM + '/ca_dm_fut'), dm({ createdAt: future }))));
+    await t('[createdAt] DM: create with client past date denied', () => deny(setDoc(doc(nursery, DM + '/ca_dm_past'), dm({ createdAt: past }))));
+    await t('[createdAt] DM: create with missing createdAt denied', () => deny(setDoc(doc(nursery, DM + '/ca_dm_none'), dm({}))));
+
+    // top-level messages (legacy compat DMs)
+    await t('[createdAt] legacy DM: create with serverTimestamp allowed', () => allow(setDoc(doc(music, 'messages/ca_lg_ok'), legacy({ createdAt: serverTimestamp() }))));
+    await t('[createdAt] legacy DM: create with client future date denied', () => deny(setDoc(doc(music, 'messages/ca_lg_fut'), legacy({ createdAt: future }))));
+    await t('[createdAt] legacy DM: create with client past date denied', () => deny(setDoc(doc(music, 'messages/ca_lg_past'), legacy({ createdAt: past }))));
+    await t('[createdAt] legacy DM: create with missing createdAt denied', () => deny(setDoc(doc(music, 'messages/ca_lg_none'), legacy({}))));
+
+    // updates: seed messages with a known createdAt (rules disabled)
+    const seededAt = Timestamp.fromDate(past);
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, CHAT, 'ca_upd_chat'), chat({ createdAt: seededAt }));
+      await setDoc(doc(db, DM, 'ca_upd_dm'), dm({ createdAt: seededAt }));
+      await setDoc(doc(db, 'messages', 'ca_upd_lg'), legacy({ createdAt: seededAt }));
+    });
+    await t('[createdAt] chat: admin update changing createdAt to now denied', () => deny(updateDoc(doc(admin, CHAT + '/ca_upd_chat'), { createdAt: serverTimestamp() })));
+    await t('[createdAt] chat: admin update changing createdAt to future denied', () => deny(updateDoc(doc(admin, CHAT + '/ca_upd_chat'), { createdAt: future })));
+    await t('[createdAt] chat: admin update removing createdAt denied', () => deny(updateDoc(doc(admin, CHAT + '/ca_upd_chat'), { createdAt: deleteField() })));
+    await t('[createdAt] chat: admin update of text keeping createdAt allowed', () => allow(updateDoc(doc(admin, CHAT + '/ca_upd_chat'), { text: 'edited' })));
+    await t('[createdAt] chat: author cannot update own message createdAt', () => deny(updateDoc(doc(nursery, CHAT + '/ca_upd_chat'), { createdAt: serverTimestamp() })));
+    await t('[createdAt] DM: sender update changing createdAt denied', () => deny(updateDoc(doc(music, DM + '/ca_upd_dm'), { createdAt: serverTimestamp() })));
+    await t('[createdAt] DM: admin update changing createdAt denied', () => deny(updateDoc(doc(admin, DM + '/ca_upd_dm'), { createdAt: serverTimestamp() })));
+    await t('[createdAt] legacy DM: sender update changing createdAt denied', () => deny(updateDoc(doc(music, 'messages/ca_upd_lg'), { createdAt: serverTimestamp() })));
+    await t('[createdAt] legacy DM: admin update changing createdAt denied', () => deny(updateDoc(doc(admin, 'messages/ca_upd_lg'), { createdAt: serverTimestamp() })));
+  }
 
   const pass = results.filter(r => r.ok).length, fail = results.length - pass;
   console.log('\nTOTAL', results.length, 'PASS', pass, 'FAIL', fail);
