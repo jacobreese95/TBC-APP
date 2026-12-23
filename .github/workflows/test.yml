@@ -45,16 +45,33 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}-wk1
 
       # Cache hit: browsers are restored, only the OS libraries are needed.
+      # Retry up to 3 times with a per-attempt timeout so a stalled apt mirror doesn't burn the whole step.
       - name: Install Playwright system dependencies (cache hit)
         if: steps.playwright-cache.outputs.cache-hit == 'true'
-        timeout-minutes: 10
-        run: npx playwright install-deps chromium webkit
+        timeout-minutes: 13
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          for attempt in 1 2 3; do
+            if timeout 240 npx playwright install-deps chromium webkit; then exit 0; fi
+            echo "Playwright install-deps attempt $attempt failed; retrying..." >&2
+            sleep 10
+          done
+          exit 1
 
-      # Cache miss (or stale restore): download Chromium and its OS libraries.
+      # Cache miss (or stale restore): download Chromium/WebKit and their OS libraries.
       - name: Install Playwright Chromium (cache miss)
         if: steps.playwright-cache.outputs.cache-hit != 'true'
-        timeout-minutes: 10
-        run: npx playwright install --with-deps chromium webkit
+        timeout-minutes: 13
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          for attempt in 1 2 3; do
+            if timeout 240 npx playwright install --with-deps chromium webkit; then exit 0; fi
+            echo "Playwright install --with-deps attempt $attempt failed; retrying..." >&2
+            sleep 10
+          done
+          exit 1
 
       # WebKit (tests/header-overlap.spec.js, tests/ios-date-input-sizing.spec.js) is installed
       # together with Chromium above, so it is saved in the Playwright browser cache. It used to
