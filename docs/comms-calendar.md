@@ -205,3 +205,13 @@ When one occurrence of a series was moved to another date and later cancelled ("
 - `calendar-recurrence-ui.js`: new `requestForOccurrence(r, occ, cur)`. Requests that carry `occurrenceDate` (series copies) match when `occurrenceDate === occ`, whatever their current `date`. Requests without it (the first occurrence's originals, legacy docs) match when `date` is the original date `occ` or the occurrence's current date `cur`. A request from another occurrence that was moved onto this date is not removed.
 - Service worker cache name `tbc-app-v45` -> `tbc-app-v47` (v46 is reserved for `feat/public-feed-occurrences`).
 - Tests: `tests/unit/recurrence-moved-cancel.test.mjs` (5 tests; all fail on main).
+
+## Recurrence parity test (branch `test/recurrence-parity`, Dec 22, 2026)
+
+`worker.js` embeds a copy of `calendar-recurrence.js` for the reminder cron (and the public feed). `tests/unit/recurrence-parity.test.mjs` (4 tests, runs in `npm test`) fails if the copies drift:
+- source text is identical (ignoring trailing whitespace and line endings);
+- both expose the same API;
+- `normalizeRule`, `occurrenceDates`, `lastPossibleDate` and `describe` agree on 70 sample start/rule combinations;
+- `expandEvent` and `expandAll` agree across 3 ranges, with cancelled and moved occurrences.
+
+Checked: changing `calendar-recurrence.js` alone makes 3 of the 4 tests fail. Tests only; no service worker bump.
