@@ -1003,8 +1003,16 @@ function publicSafeEvent(ev) {
 }
 // Matches firestore.rules isPublicEvent(): only an explicit public == true is public.
 // Legacy Whole Church events without the flag stay private until an admin marks them public.
+// Also exclude QA/loadtest fixtures (explicit loadtest field or LOADTEST title prefix) so test
+// events never leak onto the public website calendar before or after launch.
+function isLoadtestEvent(ev) {
+  if (!ev) return false;
+  if (ev.loadtest) return true;
+  if (typeof ev.title === 'string' && /^LOADTEST\b/i.test(ev.title.trim())) return true;
+  return false;
+}
 function isPublicEvent(ev) {
-  return ev.public === true;
+  return ev.public === true && !isLoadtestEvent(ev);
 }
 
 // ?view=series: one entry per stored event doc (series are NOT expanded; clients such as
