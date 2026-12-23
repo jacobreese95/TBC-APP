@@ -58,6 +58,6 @@ test('D-3: TBC-APP/_headers sets CSP, HSTS, nosniff, Referrer-Policy, Permission
   assert.match(headersFile, /Strict-Transport-Security:\s*max-age=31536000/);
   assert.match(headersFile, /X-Content-Type-Options:\s*nosniff/);
   assert.match(headersFile, /Referrer-Policy:\s*strict-origin-when-cross-origin/);
-  assert.match(headersFile, /Permissions-Policy:\s*camera=\(\), microphone=\(\), geolocation=\(\), payment=\(\), usb=\(\)/);
+  assert.match(headersFile, /Permissions-Policy:\s*camera=\(\), microphone=\(\), geolocation=\(self\), payment=\(\), usb=\(\)/);
   assert.match(headersFile, /X-Frame-Options:\s*DENY/);
 });
