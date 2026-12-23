@@ -47,7 +47,7 @@ function showDayPreview(date) {
   eventsEl.innerHTML = '';
   const events = getEventsForDate(dateStr);
   if (events.length === 0) {
-    eventsEl.innerHTML = '<p style="color:#666;">No events scheduled for this day.</p>';
+    eventsEl.innerHTML = '<p style="color:var(--muted);">No events scheduled for this day.</p>';
   } else {
     events.forEach(ev => {
       const div = document.createElement('div');
@@ -211,12 +211,15 @@ function scheduleMarkChatRead() {
 
 async function loadMessages() {
   const container = document.getElementById('chat-messages');
+  if (container && !container.dataset.rendered && window.TBCListState) TBCListState.loading(container, 'Loading messages…');
   try {
     const snapshot = await db.collection('chats').doc(room).collection('messages').orderBy('createdAt').get();
     await renderMessages(snapshot.docs);
+    if (container && !snapshot.docs.length && window.TBCListState) TBCListState.empty(container, 'No messages yet. Say hello!');
   } catch (e) {
-    if (container) container.innerHTML = '<p style="color:#666;text-align:center;">Could not load messages.</p>';
     console.warn(e);
+    if (container && window.TBCListState) TBCListState.error(container, 'Could not load messages right now. Check your connection and try again.', loadMessages);
+    else if (container) container.innerHTML = '<p style="color:var(--muted);text-align:center;">Could not load messages right now.</p>';
   }
 }
 
@@ -224,9 +227,18 @@ function sendMessage(isPrayer) {
   if (isSending) return;
   const input = document.getElementById('message-input');
   const text = input.value.trim();
-  if (!text) return;
+  const F = window.TBCForm;
+  if (F) F.clearStatus('composer-status');
+  if (!text) {
+    if (F) F.status('composer-status', isPrayer ? 'Type your prayer request before sending.' : 'Type a message before sending.', 'error');
+    input.focus();
+    return;
+  }
   if (!currentUser) return;
   isSending = true;
+  const sendBtn = document.getElementById('sendBtn');
+  const prayerBtn = document.getElementById('prayerBtn');
+  if (F) { F.setBusy(sendBtn, true, 'Sending…'); if (prayerBtn) prayerBtn.disabled = true; }
   input.value = '';
   input.focus();
   db.collection('chats').doc(room).collection('messages').add({
@@ -235,22 +247,67 @@ function sendMessage(isPrayer) {
     uid: currentUser.uid,
     isPrayer: !!isPrayer,
     createdAt: firebase.firestore.FieldValue.serverTimestamp()
-  }).then(function () {
+  }).then(function (docRef) {
     isSending = false;
+    if (F) { F.setBusy(sendBtn, false); if (prayerBtn) prayerBtn.disabled = false; }
+    if (F && isPrayer) F.status('composer-status', 'Prayer request sent.', 'success');
     input.focus();
-    if (window.TBCComms) window.TBCComms.notifyPush({ kind: 'chat', room: room, prayer: !!isPrayer });
+    if (window.TBCComms) window.TBCComms.notifyPush({ kind: 'chat', room: room, prayer: !!isPrayer, messageId: docRef && docRef.id });
   }).catch(function (e) {
     isSending = false;
-    alert('Error sending: ' + e.message);
+    if (F) { F.setBusy(sendBtn, false); if (prayerBtn) prayerBtn.disabled = false; }
+    console.error('sendMessage', e);
+    if (F) F.status('composer-status', F.friendlyError(e, 'Could not send your message. Your text is back in the box; please try again.'), 'error');
+    else alert('Error sending: ' + e.message);
     input.value = text;
     input.focus();
   });
 }
 
+/* Readable room name in the header and page title (perf/first-load chat-name fix).
+   Ministry rooms keep their names ("Whole Church"). A slug such as "whole-church" maps to its
+   ministry name; a group room uses the display name stored on its Firestore room doc
+   (chats/{room}, or musicGroups/{room}: name, displayName or title); otherwise the slug is title-cased. */
+var ROOM_MINISTRY_NAMES = ['Whole Church', 'Music Ministry', 'Sentry', 'Nursery', 'Media'];
+function roomSlug(s) { return String(s || '').trim().toLowerCase().replace(/[\s_]+/g, '-'); }
+function titleCaseSlug(s) {
+  return String(s || '').split(/[-_\s]+/).filter(Boolean).map(function (w) { return w.charAt(0).toUpperCase() + w.slice(1); }).join(' ');
+}
+function roomDisplayFallback(r) {
+  if (ROOM_MINISTRY_NAMES.indexOf(r) !== -1) return r;
+  var slug = roomSlug(r);
+  for (var i = 0; i < ROOM_MINISTRY_NAMES.length; i++) {
+    if (roomSlug(ROOM_MINISTRY_NAMES[i]) === slug) return ROOM_MINISTRY_NAMES[i];
+  }
+  return /[-_]/.test(r) || r === slug ? titleCaseSlug(r) : r;
+}
+function setRoomTitle(name) {
+  var el = document.getElementById('room-title');
+  if (el) el.textContent = name;
+  document.title = name + ' Chat - TBC Church App';
+}
+async function resolveRoomTitle() {
+  var fallback = roomDisplayFallback(room);
+  if (ROOM_MINISTRY_NAMES.indexOf(fallback) !== -1) return;
+  try {
+    var snap = await db.collection('chats').doc(room).get();
+    var d = (snap && snap.exists && snap.data()) || {};
+    var name = [d.name, d.displayName, d.title].find(function (v) { return typeof v === 'string' && v.trim(); });
+    if (name) { setRoomTitle(name.trim()); return; }
+  } catch (e) { console.warn('room name', e); }
+  // Fall back to a saved music group's name when the room id is the group id.
+  try {
+    var g = await db.collection('musicGroups').doc(room).get();
+    var gd = (g && g.exists && g.data()) || {};
+    if (typeof gd.name === 'string' && gd.name.trim()) setRoomTitle(gd.name.trim());
+  } catch (e) { /* not a group id, or no access: keep the fallback */ }
+}
+
 async function init() {
-  document.getElementById('room-title').textContent = room;
+  setRoomTitle(roomDisplayFallback(room));
   const profile = await requireApprovedUser();
   if (!profile) return;
+  resolveRoomTitle();
   currentUser = auth.currentUser;
   displayName = profile.name || profile.email || 'Member';
   myPhotoURL = profile.photoURL || '';
@@ -291,10 +348,15 @@ async function init() {
   db.collection('chats').doc(room).collection('messages')
     .orderBy('createdAt')
     .onSnapshot(function (snap) {
-      renderMessages(snap.docs);
+      renderMessages(snap.docs).then(function () {
+        var c = document.getElementById('chat-messages');
+        if (c && !snap.docs.length && window.TBCListState) TBCListState.empty(c, 'No messages yet. Say hello!');
+      });
       scheduleMarkChatRead();
     }, function (err) {
       console.warn(err);
+      var c = document.getElementById('chat-messages');
+      if (c && window.TBCListState && !c.dataset.rendered) TBCListState.error(c, 'Could not load messages right now. Check your connection and try again.', function () { window.location.reload(); });
     });
 }
 

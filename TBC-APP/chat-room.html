@@ -32,10 +32,11 @@
             flex-shrink: 0;
             width: 100%;
             box-sizing: border-box;
-            padding-left: 56px !important;
-            padding-right: 56px !important;
-            position: relative;
-            z-index: 10;
+            padding-left: 66px !important;
+            padding-right: 118px !important;
+            position: sticky;
+            top: 0;
+            z-index: 1000;
         }
         .container {
             flex: 1;
@@ -65,22 +66,22 @@
             min-width: 72px;
             text-align: center;
             padding: 8px 4px;
-            border: 1px solid #ddd;
+            border: 1px solid var(--border);
             border-radius: 10px;
-            background: white;
+            background: var(--surface);
             cursor: pointer;
             display: flex;
             flex-direction: column;
             min-height: 90px;
         }
         .week-day.today {
-            border-color: #7bafdd;
+            border-color: var(--sky);
             border-width: 2px;
-            background: #f0f7fc;
+            background: var(--today-soft-bg);
         }
         .week-day-name {
             font-size: 0.7rem;
-            opacity: 0.7;
+            color: var(--muted);
             text-transform: uppercase;
             letter-spacing: 0.3px;
         }
@@ -88,7 +89,7 @@
             font-weight: bold;
             font-size: 1.05rem;
             margin: 2px 0 6px;
-            color: #404040;
+            color: var(--text);
         }
         .week-day-events {
             flex: 1;
@@ -99,8 +100,8 @@
         }
         .week-event {
             font-size: 0.65rem;
-            background: #4cb8b9;
-            color: white;
+            background: var(--blue-strong);
+            color: var(--on-color);
             padding: 2px 4px;
             border-radius: 4px;
             white-space: nowrap;
@@ -109,7 +110,7 @@
             line-height: 1.2;
         }
         .week-event.church { background: #7bafdd; }
-        .week-event-more { font-size: 0.6rem; color: #666; margin-top: 1px; }
+        .week-event-more { font-size: 0.6rem; color: var(--muted); margin-top: 1px; }
         .chat-messages {
             flex: 1 1 auto;
             height: 0;
@@ -118,7 +119,7 @@
             -webkit-overflow-scrolling: touch;
             overscroll-behavior-y: contain;
             padding: 12px;
-            background: #f9f9f9;
+            background: var(--chat-bg);
             border-radius: 12px;
             margin-bottom: 10px;
             width: 100%;
@@ -137,27 +138,27 @@
             gap: 10px;
             align-items: flex-start;
         }
-        .message.sent { background: #4cb8b9; color: white; margin-left: auto; }
-        .message.received { background: white; border: 1px solid #ddd; }
-        .message.prayer { background: #f3e8ff; border: 2px solid #8845a5; color: #404040; }
-        .message.prayer strong { color: #8845a5; }
+        .message.sent { background: var(--blue-strong); color: var(--on-color); margin-left: auto; }
+        .message.received { background: var(--msg-received-bg); border: 1px solid var(--border); color: var(--text); }
+        .message.prayer { background: var(--prayer-bg); border: 2px solid #8845a5; color: var(--text); }
+        .message.prayer strong { color: var(--purple-text); }
         .msg-avatar {
             width: 36px; height: 36px; border-radius: 50%; object-fit: cover; flex-shrink: 0;
             background: #dedcd0; border: 2px solid rgba(255,255,255,0.5);
         }
-        .message.received .msg-avatar { border-color: #4cb8b9; }
+        .message.received .msg-avatar { border-color: var(--accent); }
         .message.prayer .msg-avatar { border-color: #8845a5; }
         .msg-avatar-ph {
             width: 36px; height: 36px; border-radius: 50%; flex-shrink: 0; background: #dedcd0;
-            display: flex; align-items: center; justify-content: center; font-size: 1rem; color: #7a8fac; border: 2px solid #ccc;
+            display: flex; align-items: center; justify-content: center; font-size: 1rem; color: var(--muted); border: 2px solid var(--border);
         }
-        .message.sent .msg-avatar-ph { border-color: rgba(255,255,255,0.6); color: #fff; background: rgba(255,255,255,0.25); }
+        .message.sent .msg-avatar-ph { border-color: rgba(255,255,255,0.6); color: var(--on-color); background: rgba(255,255,255,0.25); }
         .msg-content { flex: 1; min-width: 0; }
         .msg-content strong { display: block; margin-bottom: 2px; }
-        .prayer-tag { display: inline-block; margin-top: 4px; font-size: 0.8rem; color: #8845a5; font-weight: bold; }
+        .prayer-tag { display: inline-block; margin-top: 4px; font-size: 0.8rem; color: var(--purple-text); font-weight: bold; }
         .composer {
             flex-shrink: 0;
-            background: #fff;
+            background: var(--surface);
             padding: 10px 0 14px;
             display: flex;
             flex-direction: row;
@@ -178,7 +179,7 @@
             max-height: 44px !important;
             padding: 0 14px !important;
             margin: 0 !important;
-            border: 1px solid #ddd;
+            border: 1px solid var(--border);
             border-radius: 22px;
             font-size: 16px;
             line-height: 44px;
@@ -189,7 +190,7 @@
             user-select: text;
             position: relative;
             z-index: 51;
-            background: #fff;
+            background: var(--input-bg);
             vertical-align: middle;
         }
         .composer-actions {
@@ -207,8 +208,8 @@
             padding: 0 14px !important;
             margin: 0 !important;
             border-radius: 22px !important;
-            background: #4cb8b9 !important;
-            color: white !important;
+            background: var(--blue-strong) !important;
+            color: var(--on-color) !important;
             border: none !important;
             font-weight: 700 !important;
             font-size: 0.85rem !important;
@@ -232,22 +233,27 @@
         }
         .day-modal {
             position: fixed; top: 0; left: 0; right: 0; bottom: 0;
-            background: rgba(0,0,0,0.5); display: none; align-items: center; justify-content: center; z-index: 100;
+            background: rgba(0,0,0,0.5); display: none; align-items: center; justify-content: center; z-index: 2500;
         }
         .day-modal.open { display: flex; }
         .day-modal-content {
-            background: white; border-radius: 16px; padding: 20px; width: 90%; max-width: 400px; max-height: 70vh; overflow-y: auto;
+            background: var(--surface); border-radius: 16px; padding: 20px; width: 90%; max-width: 400px; max-height: 70vh; overflow-y: auto;
         }
-        .day-modal h3 { margin-top: 0; color: #404040; }
-        .day-event { padding: 12px; border: 1px solid #ddd; border-radius: 12px; margin-bottom: 10px; }
+        .day-modal h3 { margin-top: 0; color: var(--text); }
+        .day-event { padding: 12px; border: 1px solid var(--border); border-radius: 12px; margin-bottom: 10px; }
         .day-event .ministry-tag {
             display: inline-block; font-size: 0.75rem; background: #e8f4f4; color: #2a7a7b; padding: 2px 8px; border-radius: 10px; margin-top: 6px;
         }
     </style>
     <link rel="stylesheet" href="img-fallback.css">
     <script src="img-fallback.js"></script>
+<link rel="stylesheet" href="form-feedback.css">
+<script src="form-feedback.js"></script>
+<link rel="stylesheet" href="list-state.css">
+<link rel="stylesheet" href="mobile-polish.css">
+<script src="list-state.js"></script>
 </head>
-<body>
+<body class="chat-room-page">
     <header>
         <h1 id="room-title">Chat</h1>
         <button class="hamburger" onclick="toggleDrawer()" aria-label="Open menu">
@@ -261,17 +267,18 @@
         <div class="chat-messages" id="chat-messages"></div>
 
         <div class="composer" id="composer">
-            <textarea id="message-input" placeholder="Type a message..." rows="1"></textarea>
+            <textarea id="message-input" placeholder="Type a message..." rows="1" aria-label="Message" aria-describedby="composer-status"></textarea>
             <div class="composer-actions">
                 <button type="button" id="sendBtn" title="Send">Send</button>
-                <button type="button" id="prayerBtn" class="prayer-btn" style="display:none;" title="Prayer request">🙏</button>
+                <button type="button" id="prayerBtn" class="prayer-btn" style="display:none;" title="Prayer request" aria-label="Send as prayer request">🙏</button>
             </div>
         </div>
+        <p id="composer-status" class="tbc-form-status composer-status" role="status" aria-live="polite" style="display:none"></p>
     </div>
 
     <div class="nav-overlay" id="overlay" onclick="toggleDrawer()"></div>
     <div class="nav-drawer" id="drawer">
-        <h3 style="margin-top:0; color:#404040;">Menu</h3>
+        <h3 style="margin-top:0; color:var(--text);">Menu</h3>
         <a href="index.html">Home</a>
         <a href="about.html">About Us</a>
         <a href="chat.html">Ministry Chats</a>
@@ -279,7 +286,7 @@
         <a href="sermons.html">Sermons</a>
         <a href="give.html">Give</a>
         <a href="profile.html">Profile</a>
-        <a href="#" onclick="logoutUser(); return false;" style="color:#8845a5; font-weight:bold; margin-top:20px;">Logout</a>
+        <a href="#" onclick="logoutUser(); return false;" style="color:var(--purple-text); font-weight:bold; margin-top:20px;">Logout</a>
     </div>
 
     <div class="day-modal" id="day-modal" onclick="if (event.target.id === 'day-modal') closeDayModal()">

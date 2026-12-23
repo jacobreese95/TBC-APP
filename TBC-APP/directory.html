@@ -14,17 +14,19 @@
 <style>
 .search-bar{width:100%;padding:14px 16px;border:2px solid var(--slate,#7a8fac);border-radius:12px;font-size:16px;box-sizing:border-box;margin:12px 0 16px;background:var(--input-bg,#fff);color:var(--text,#404040)}
 .dir-list{display:flex;flex-direction:column;gap:12px}
-.dir-card{background:var(--surface,#fff);border:1px solid var(--border,rgba(122,143,172,.35));border-radius:14px;padding:16px;box-shadow:var(--shadow,0 2px 10px rgba(0,0,0,.08));display:flex;gap:14px;align-items:flex-start}
-.dir-avatar{width:64px;height:64px;border-radius:50%;object-fit:cover;background:var(--cream,#dedcd0);border:2px solid var(--teal,#4cb8b9);flex-shrink:0}
+.dir-card{background:var(--surface,#fff);border:1px solid var(--border,rgba(122,143,172,.35));border-radius:var(--radius);padding:16px;box-shadow:var(--shadow,0 2px 10px rgba(0,0,0,.08));display:flex;gap:14px;align-items:flex-start}
+.dir-avatar{width:64px;height:64px;border-radius:50%;object-fit:cover;background:var(--cream,#dedcd0);border:2px solid var(--accent,#4f7394);flex-shrink:0}
 .dir-avatar-ph{width:64px;height:64px;border-radius:50%;background:var(--cream,#dedcd0);border:2px solid var(--slate,#7a8fac);display:flex;align-items:center;justify-content:center;font-size:1.8rem;flex-shrink:0;color:var(--muted,#7a8fac)}
 .dir-body{flex:1;min-width:0}
 .dir-name{font-weight:700;font-size:1.1rem;color:var(--text,#404040);margin:0 0 4px}
 .dir-meta{font-size:.9rem;color:var(--muted,#555);line-height:1.45;margin:2px 0;word-break:break-word}
-.dir-meta a{color:var(--teal,#4cb8b9);text-decoration:none;font-weight:600}
-.dir-age{display:inline-block;background:var(--input-bg,#eef8f8);color:var(--teal,#4cb8b9);font-size:.75rem;font-weight:700;padding:2px 8px;border-radius:999px;margin-left:6px}
+.dir-meta a{color:var(--accent,#4f7394);text-decoration:none;font-weight:600}
+.dir-age{display:inline-block;background:var(--input-bg,#eef2f6);color:var(--accent,#4f7394);font-size:.75rem;font-weight:700;padding:2px 8px;border-radius:var(--btn-radius);margin-left:6px}
 .empty{text-align:center;color:var(--muted,#7a8fac);padding:40px 16px}
 .count{font-size:.85rem;color:var(--muted,#7a8fac);margin:0 0 8px}
 </style>
+<link rel="stylesheet" href="list-state.css">
+<script src="list-state.js"></script>
 </head>
 <body>
 <header>
@@ -50,7 +52,7 @@
 <p style="text-align:center;font-size:.85rem;color:var(--muted,#7a8fac);margin:0 0 8px">Approved members only · Tap phone or email to contact</p>
 <input type="search" id="search" class="search-bar" placeholder="Search by name, phone, email…" autocomplete="off">
 <p class="count" id="count"></p>
-<div class="dir-list" id="list"><p class="empty">Loading…</p></div>
+<div class="dir-list" id="list"></div>
 </div>
 
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
@@ -124,7 +126,9 @@ function renderList(filter){
   });
   countEl.textContent = filtered.length + ' member' + (filtered.length === 1 ? '' : 's');
   if(!filtered.length){
-    list.innerHTML = '<p class="empty">No members match your search.</p>';
+    if(!allMembers.length && window.TBCListState) TBCListState.empty(list, 'No members yet.');
+    else if(window.TBCListState) TBCListState.empty(list, 'No members match your search.');
+    else list.innerHTML = '<p class="empty">No members match your search.</p>';
     return;
   }
   list.innerHTML = filtered.map(function(m){
@@ -155,16 +159,9 @@ function renderList(filter){
   }).join('');
 }
 
-requireApprovedUser().then(async function(profile){
-  if(!profile) return;
-  if (profile.role === 'admin') {
-    var adminLink = document.getElementById('drawer-admin');
-    if (adminLink) adminLink.style.display = 'block';
-  }
-  try{
-    var snap;
-    // Rules: approved members may only query approved == true (listing all users is admin-only).
-    snap = await db.collection('users').where('approved','==',true).get();
+function loadDirectory(){
+  if(window.TBCListState) TBCListState.loading('list', 'Loading directory…', { skeleton: true });
+  return db.collection('users').where('approved','==',true).get().then(function(snap){
     allMembers = [];
     snap.forEach(function(doc){
       var d = doc.data();
@@ -183,13 +180,26 @@ requireApprovedUser().then(async function(profile){
     });
     allMembers.sort(function(a,b){ return (a.name||'').localeCompare(b.name||''); });
     renderList('');
+  }).catch(function(err){
+    console.error(err);
+    if(window.TBCListState) TBCListState.error('list', 'Could not load the directory right now. Check your connection and try again.', loadDirectory);
+    else document.getElementById('list').innerHTML = '<p class="empty">Could not load the directory right now.</p>';
+  });
+}
+var dirSearchBound = false;
+requireApprovedUser().then(async function(profile){
+  if(!profile) return;
+  if (profile.role === 'admin') {
+    var adminLink = document.getElementById('drawer-admin');
+    if (adminLink) adminLink.style.display = 'block';
+  }
+  if (!dirSearchBound) {
+    dirSearchBound = true;
     document.getElementById('search').addEventListener('input', function(){
       renderList(this.value);
     });
-  }catch(err){
-    console.error(err);
-    document.getElementById('list').innerHTML = '<p class="empty">Could not load directory. Check Firestore rules allow approved users to read user profiles.</p>';
   }
+  loadDirectory();
 });
 </script>
 <script src="nav-back.js"></script>

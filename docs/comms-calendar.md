@@ -167,3 +167,62 @@ Jacob's decision (Dec 22): older Whole Church events with no public flag must NO
 - Unchanged: new events still default the checkbox to checked for Whole Church (and no ministry) and unchecked for other ministries. The saved value is always an explicit boolean, so this is a form default, not an inference at read time.
 - `firestore.rules` already allows anonymous reads only when `'public' in d && d.public == true`. No rules change is needed.
 - Tests: `node --test tests/public-events/public-events.test.mjs` runs the real Worker with a mocked fetch (no live Firebase).
+
+## Event push notifications (branch `feat/event-push`, Dec 22, 2026)
+
+- `push-config.js` now holds the public Web Push (VAPID) key, so the profile's "Enable push notifications" button works.
+- Permission is requested only inside `enable()`, which runs from the Enable button click. Nothing asks on page load.
+- iPhone/iPad in Safari (not installed to the Home Screen) shows an "Add to Home Screen" explanation instead of Enable.
+- Pending users: `enable()` refuses unless `users/{uid}.approved === true`, and the profile hides Enable. Rules still let pending owners write their own token docs; see `/workspace/tbc-orchestrator/reports/push-rules-proposal.md` (rules not edited).
+- Token docs `users/{uid}/fcmTokens/{hash(token)}`: `token`, `platform`, `userAgent`, `createdAt` (first write only), `lastSeen` (refreshed at most daily), `updatedAt`.
+- "Turn off on this device" deletes the token doc and calls `deleteToken()`.
+- Worker `POST /api/push/send` `{kind:'event', eventId, action?: 'created'|'updated'}`: verifies the Firebase ID token; sender must be approved and an admin or a leader of the event's ministry (`leaderOf`). The old "creator may announce" allowance is removed.
+- Audience: approved members whose `ministries` include the event's ministry; every approved member for Whole Church (or missing ministry). The sender is skipped.
+- Rate limits (per isolate memory): 10 event announcements per sender per 10 minutes; one per event+action per minute. Over the limit returns 429.
+- Tokens are deduplicated across users. Tokens FCM reports as gone (404 / NOT_FOUND / UNREGISTERED) are pruned after event, DM, chat and reminder sends.
+- Client: new events are announced as before (`tbcOnEventCreated`); edits in `calendar-app-part2.js` now send `action:'updated'`.
+- Shared logic is in `TBC-APP/push-core.js` (imported by `worker.js`).
+- Tests: `tests/unit/event-push.test.mjs`, `tests/push-permission.spec.js`.
+
+## Public events feed: upcoming occurrences (branch `feat/public-feed-occurrences`, Dec 22, 2026)
+
+The main church website's Events page reads `/api/public-events` but does not expand recurring series, so it showed a series only on its start date (often in the past). The feed now does the expansion.
+
+- **Default** `GET /api/public-events`: one entry per upcoming **occurrence**, from today through today + 90 days, by America/Chicago calendar date. Response: `{ ok, configured, view: "occurrences", from, to, days: 90, events }`.
+  - One-off events: included when `from <= date <= to`. Past one-off events are dropped (they were returned before).
+  - Recurring series: expanded with the embedded recurrence module (same code as the reminder cron). Cancelled occurrences are omitted. Moved occurrences appear on their new date with their title/time/description overrides; an occurrence moved into the window from an earlier original date is included.
+  - Occurrence entry fields: `id` (`<seriesId>@<originalDate>`), `seriesId`, `occurrenceDate`, `isRecurring: true`, `isException: true` when changed, plus `title, date, time, allDay, ministry, description, public: true` and optional `location/start/end/endTime`. **No `recurrence`, `exceptions` or `recurEnd`**, so a client that expands series itself treats them as plain events.
+  - Unchanged: only `public === true` (series flag only), same-doc-id dedupe, time normalization, sort (date, untimed first, time, title, id), `public, max-age=60`, generic 502s, and the unauthenticated runQuery fallback, which expands the same way.
+- **`GET /api/public-events?view=series`**: the previous format, one entry per stored doc with `recurrence`/`exceptions`/`recurEnd`, including past events. Response adds `view: "series"`.
+- `events.html`: expands only entries that still carry a `recurrence` rule; occurrence entries are shown as they are (filtered to the next 90 days). No double expansion.
+- Service worker cache name `tbc-app-v45` -> `tbc-app-v46`.
+- `npm test` now also runs `node --test tests/public-events/*.test.mjs` (QA approved). Playwright: `tests/public-events-occurrences.spec.js` (390px and 1280px).
+
+## Recurring events: cancelling a moved occurrence (branch `fix/recurrence-moved-cancel-requests`, Dec 22, 2026)
+
+When one occurrence of a series was moved to another date and later cancelled ("Only this occurrence"), its volunteer `scheduleRequests` were left behind: moving changed each request's `date`, but the cancel cleanup matched requests on `date === occurrenceDate` (the original date).
+
+- `calendar-recurrence-ui.js`: new `requestForOccurrence(r, occ, cur)`. Requests that carry `occurrenceDate` (series copies) match when `occurrenceDate === occ`, whatever their current `date`. Requests without it (the first occurrence's originals, legacy docs) match when `date` is the original date `occ` or the occurrence's current date `cur`. A request from another occurrence that was moved onto this date is not removed.
+- Service worker cache name `tbc-app-v45` -> `tbc-app-v47` (v46 is reserved for `feat/public-feed-occurrences`).
+- Tests: `tests/unit/recurrence-moved-cancel.test.mjs` (5 tests; all fail on main).
+
+## Recurrence parity test (branch `test/recurrence-parity`, Dec 22, 2026)
+
+`worker.js` embeds a copy of `calendar-recurrence.js` for the reminder cron (and the public feed). `tests/unit/recurrence-parity.test.mjs` (4 tests, runs in `npm test`) fails if the copies drift:
+- source text is identical (ignoring trailing whitespace and line endings);
+- both expose the same API;
+- `normalizeRule`, `occurrenceDates`, `lastPossibleDate` and `describe` agree on 70 sample start/rule combinations;
+- `expandEvent` and `expandAll` agree across 3 ranges, with cancelled and moved occurrences.
+
+Checked: changing `calendar-recurrence.js` alone makes 3 of the 4 tests fail. Tests only; no service worker bump.
+
+## Direct messages: delete ("unsend") your own message (branch feat/dm-unsend, Dec 22, 2026)
+
+- In a DM thread, each of **your own** sent messages shows a small "⋯" options button (aria-label "Message options: delete your message"). The Delete menu also opens with a long-press on touch, a right-click on desktop, or the keyboard (focus the message and press Shift+F10, the ContextMenu key, Delete or Backspace). Other people's messages and messages still showing "Sending…" get no control.
+- Choosing **Delete** asks "Delete this message for everyone?" (alertdialog) with Cancel / Delete. Cancel or Escape keeps the message and returns focus to the "⋯" button. The Delete menu is a compact dark pill ("🗑 Delete", dark-theme surface colors in both themes) placed below the bubble and right-aligned under it, not inside it. If it would be cut off at the bottom of the thread (last message, near the composer), it flips above the bubble.
+- Delete removes the message doc at conversations/{cid}/messages/{clientId}. The existing thread and conversation-list listeners remove it for both participants, so the list preview, unread counts and "Seen"/"Delivered" (shown under your latest remaining message) follow the remaining messages. Messages can't be edited.
+- If the conversation doc's lastMessage still describes the deleted message, TBCComms.deleteDM moves lastMessage / lastSenderId / lastMessageAt back to the newest remaining message, or clears them ('', '', null) if none remain. This runs in a transaction that re-checks the preview, so a newer send is not overwritten. The current rules allow this: a participant may update conversations/{cid} while participants stays the same and lastMessage is a string of at most 200 characters. Since #56 the other participant must also still be approved; if they are not, the preview update is refused, which is ignored, and the message itself is still deleted. The message delete rule allows the sender or an admin. No rules change was needed; firestore.rules is untouched.
+- If the delete fails, an inline role=alert error appears under the message and the message stays.
+- Not covered: a push notification already delivered to the recipient's device can't be recalled.
+- Service worker cache name tbc-app-v50 (main 017cef6) -> tbc-app-v52 (v51 is taken by the header-overlap fix branch).
+- Tests: tests/dm-unsend.spec.js (Playwright, stubbed Firebase, 390 and 1280 px) and tests/rules/dm-unsend.test.cjs (emulator rules checks; not wired into the rules test script, which QA owns).

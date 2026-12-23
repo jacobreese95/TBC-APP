@@ -1,0 +1,104 @@
+/* Bible search (feat/bible-search): results, filters and states. Uses the shared theme tokens. */
+.bible-search-label {
+  display: block;
+  font-weight: 600;
+  font-size: 1rem;
+  margin: 4px 0 2px;
+  color: var(--text);
+}
+#refSearch { font-size: 16px; min-height: 48px; margin-bottom: 6px; }
+#refSearch:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.search-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 6px 0 8px;
+}
+.search-filters button,
+.search-filters select {
+  min-height: 44px;
+  font-size: 16px;
+  font-family: inherit;
+  border-radius: 22px;
+  border: 2px solid var(--slate);
+  background: var(--surface);
+  color: var(--text);
+  padding: 6px 14px;
+  margin: 0;
+  cursor: pointer;
+  width: auto;
+}
+.search-filters button.on {
+  background: var(--blue-strong);
+  border-color: var(--blue-strong);
+  color: var(--on-color);
+}
+.search-filters select { max-width: 100%; flex: 1 1 150px; border-radius: var(--radius); background: var(--input-bg); }
+.search-filters button:focus-visible,
+.search-filters select:focus-visible,
+.search-more:focus-visible,
+.search-link:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.search-status { min-height: 1.4em; font-size: 0.95rem; color: var(--muted); margin: 4px 2px 6px; }
+
+.search-results { list-style: none; padding: 0; margin: 0; }
+.search-results li[role="option"] { margin: 0 0 10px; }
+.search-link {
+  display: block;
+  min-height: 44px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+  box-shadow: 0 2px 8px rgba(64, 64, 64, 0.06);
+}
+.search-link:hover { background: var(--hover-bg); }
+.search-results li.active .search-link { outline: 3px solid var(--accent); outline-offset: 1px; }
+.search-ref { display: block; font-weight: 700; color: var(--accent); margin-bottom: 4px; font-size: 1rem; }
+.search-text { display: block; font-size: 1rem; line-height: 1.5; }
+.search-text mark {
+  background: rgba(176, 220, 119, 0.55);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 1px;
+}
+[data-theme="dark"] .search-text mark { background: rgba(176, 220, 119, 0.35); color: var(--text); }
+.search-jump .search-link { border: 2px solid var(--accent); }
+.search-jump-note { display: block; color: var(--muted); font-size: 0.95rem; }
+
+.search-message {
+  padding: 16px 14px;
+  border-radius: var(--radius);
+  background: var(--panel-bg);
+  color: var(--text);
+  border: 1px dashed var(--slate);
+  font-size: 1rem;
+  line-height: 1.5;
+}
+.search-message.error { border-style: solid; }
+
+.search-more {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  margin: 6px 0 12px;
+  font-size: 16px;
+  font-weight: 700;
+}
+.search-more[hidden], .search-filters[hidden], .search-panel[hidden] { display: none; }
+.bible-search-submit {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+  padding: 0;
+  margin: -1px;
+}
+#bibleSearchForm { position: relative; }

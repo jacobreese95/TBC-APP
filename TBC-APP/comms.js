@@ -158,6 +158,72 @@
     });
   }
 
+  function previewMatches(c, m) {
+    return String(c.lastMessage || '') === String(m.text || '').slice(0, 200) &&
+      (!c.lastSenderId || !m.senderId || c.lastSenderId === m.senderId);
+  }
+
+  /* Delete ("unsend") one of my own DM messages. Messages can't be edited.
+   * Rules: conversations/{cid}/messages delete is allowed for the sender (or an admin).
+   * If the conversation preview (lastMessage) described the deleted message, it is moved
+   * back to the newest remaining message, or cleared when nothing is left. The conversation
+   * update rule lets a participant change those fields as long as participants stay the
+   * same and lastMessage is a string of <= 200 chars.
+   * opts: { cid, clientId, toUid }. Resolves { deleted, previewUpdated }. */
+  function deleteDM(opts) {
+    var user = me();
+    if (!user) return Promise.reject(new Error('Not signed in'));
+    var cid = opts.cid || (opts.toUid ? conversationId(user.uid, opts.toUid) : '');
+    var clientId = opts.clientId;
+    if (!cid || !clientId) return Promise.reject(new Error('Missing message'));
+    var convRef = fdb().collection('conversations').doc(cid);
+    var msgsRef = convRef.collection('messages');
+    var msgRef = msgsRef.doc(clientId);
+    var deletedMsg = null;
+    return msgRef.get().then(function (snap) {
+      if (!snap.exists) return null; // already gone
+      var d = snap.data() || {};
+      if (d.senderId !== user.uid) {
+        var e = new Error('You can only delete your own messages.'); e.code = 'not-own-message';
+        throw e;
+      }
+      deletedMsg = d;
+      return msgRef.delete();
+    }).then(function () {
+      if (!deletedMsg) return { deleted: true, previewUpdated: false };
+      return refreshConversationPreview(convRef, msgsRef, deletedMsg).then(
+        function (updated) { return { deleted: true, previewUpdated: !!updated }; },
+        function (e) { console.warn('dm preview refresh', e && e.code); return { deleted: true, previewUpdated: false }; }
+      );
+    });
+  }
+
+  /* After deleting a message: if the conversation preview still describes that message,
+     point it at the newest remaining message (or clear it). A preview written by a newer
+     send no longer matches the deleted message, so it is left alone. */
+  function refreshConversationPreview(convRef, msgsRef, deletedMsg) {
+    return convRef.get().then(function (conv) {
+      if (!conv.exists || !previewMatches(conv.data() || {}, deletedMsg)) return false;
+      return msgsRef.orderBy('createdAt', 'desc').limit(1).get().then(function (top) {
+        var prev = top.empty ? null : (top.docs[0].data() || {});
+        return fdb().runTransaction(function (tx) {
+          return tx.get(convRef).then(function (c2) {
+            if (!c2.exists) return false;
+            var c = c2.data() || {};
+            // Re-check inside the transaction: a concurrent send may have moved the preview on.
+            if (!previewMatches(c, deletedMsg)) return false;
+            if (prev) {
+              tx.update(convRef, { lastMessage: String(prev.text || '').slice(0, 200), lastSenderId: prev.senderId || '', lastMessageAt: prev.createdAt || null });
+            } else {
+              tx.update(convRef, { lastMessage: '', lastSenderId: '', lastMessageAt: null });
+            }
+            return true;
+          });
+        });
+      });
+    });
+  }
+
   /* Listen to every DM that involves me. cb(messages[]) with normalized msgs (+cid, recipientId). */
   function listenMyDMs(cb, errCb) {
     var user = me();
@@ -463,6 +529,7 @@
     loadDirectory: loadDirectory,
     listenThread: listenThread,
     sendDM: sendDM,
+    deleteDM: deleteDM,
     listenMyDMs: listenMyDMs,
     listenDMReads: listenDMReads,
     markDMRead: markDMRead,

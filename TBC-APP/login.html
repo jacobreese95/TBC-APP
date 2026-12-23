@@ -9,6 +9,8 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="form-feedback.css">
+<script src="form-feedback.js" defer></script>
 </head>
 <body class="auth-page">
     <button class="hamburger" onclick="toggleMenu()" aria-label="Open menu">
@@ -33,10 +35,13 @@
 <a class="back-link" data-nav-back href="index.html">← Back to Home</a>
         <a class="auth-logo" href="index.html" aria-label="Temple Baptist Church home"><img src="tbc-logo-clear.png" alt="Temple Baptist Church" width="1889" height="508"></a>
         <h2 class="auth-title">Login</h2>
-        <input type="email" id="email" placeholder="Email">
-        <input type="password" id="password" placeholder="Password" autocomplete="current-password">
-        <button class="menu-btn" onclick="login()">Login</button>
+        <label class="auth-label" for="email">Email <span class="tbc-req" aria-hidden="true">*</span></label>
+        <input type="email" id="email" placeholder="Email" required aria-required="true" autocomplete="email">
+        <label class="auth-label" for="password">Password <span class="tbc-req" aria-hidden="true">*</span></label>
+        <input type="password" id="password" placeholder="Password" required aria-required="true" autocomplete="current-password">
+        <button type="button" class="menu-btn" id="loginBtn" onclick="login()">Login</button>
         <p class="auth-alt">New here? <a href="signup.html">Create an account</a></p>
+        <p class="auth-alt signed-out-links">Just visiting? <a href="events.html">See public events</a> · <a href="https://tbc-website.jacobreese95.workers.dev/" target="_blank" rel="noopener">Visit the church website</a></p>
         <p id="error" class="auth-error" role="alert" style="display:none;"></p>
     </div>
 
@@ -50,18 +55,36 @@
         document.getElementById('navOverlay').classList.toggle('open');
       }
       async function login() {
-        const email = document.getElementById('email').value;
-        const pass = document.getElementById('password').value;
+        const F = window.TBCForm;
+        const btn = document.getElementById('loginBtn');
+        if (F && F.isBusy(btn)) return; // no double-submits
+        const emailEl = document.getElementById('email');
+        const passEl = document.getElementById('password');
+        const email = emailEl.value.trim();
+        const pass = passEl.value;
         const errEl = document.getElementById('error');
         errEl.style.display = 'none';
-        try {
-          await signInUser(email, pass);
-          window.location.href = 'index.html';
-        } catch (e) {
-          errEl.textContent = authErrorMessage(e);
-          errEl.style.display = 'block';
-        }
+        if (F) { F.clearField(emailEl); F.clearField(passEl); }
+        let bad = null;
+        if (!email) bad = F ? (F.fieldError(emailEl, 'Enter your email.'), emailEl) : emailEl;
+        else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) bad = F ? (F.fieldError(emailEl, 'Enter a valid email address.'), emailEl) : emailEl;
+        if (!pass) { if (F) F.fieldError(passEl, 'Enter your password.', { focus: !bad }); bad = bad || passEl; }
+        if (bad) { if (!F) { errEl.textContent = 'Enter your email and password.'; errEl.style.display = 'block'; } return; }
+        const run = async function () {
+          try {
+            await signInUser(email, pass);
+            window.location.href = 'index.html';
+            await new Promise(function () {}); // stay busy until the next page loads
+          } catch (e) {
+            errEl.textContent = authErrorMessage(e);
+            errEl.style.display = 'block';
+          }
+        };
+        if (F) await F.guard(btn, 'Logging in…', run); else await run();
       }
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && (e.target.id === 'email' || e.target.id === 'password')) { e.preventDefault(); login(); }
+      });
     </script>
 <script src="nav-back.js"></script>
 </body>

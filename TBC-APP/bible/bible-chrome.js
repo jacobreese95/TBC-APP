@@ -8,18 +8,8 @@
     if (document.body) document.body.setAttribute('data-theme', theme);
   } catch (e) {}
 
-  // Ensure logo styles exist even if page CSS is missing them
-  if (!document.getElementById('home-logo-style')) {
-    var logoStyle = document.createElement('style');
-    logoStyle.id = 'home-logo-style';
-    logoStyle.textContent =
-      '.home-logo-btn{position:fixed;top:10px;left:12px;z-index:3000;display:block;' +
-      'width:44px;height:44px;border-radius:50%;overflow:hidden;box-shadow:0 4px 14px rgba(64,64,64,0.18);' +
-      'background:var(--surface,#fff);padding:2px;text-decoration:none;}' +
-      '.home-logo-btn img{width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;}' +
-      '.home-logo-btn:active{transform:scale(0.92);}';
-    document.head.appendChild(logoStyle);
-  }
+  // Logo button styles come from home-logo.css (imported by bible/style.css), the same
+  // stylesheet the rest of the app uses.
 
   function getRootPrefix() {
     var path = (window.location.pathname || '').replace(/\\/g, '/');
@@ -41,7 +31,8 @@
   }
 
   function injectHomeLogo() {
-    if (document.getElementById('home-logo-btn')) return;
+    // Some Bible pages have the logo without an id; match by class so it is not duplicated.
+    if (document.querySelector('.home-logo-btn')) return;
     var prefix = getRootPrefix();
     var a = document.createElement('a');
     a.id = 'home-logo-btn';
@@ -57,7 +48,7 @@
     img.onerror = function () {
       a.textContent = 'Home';
       a.style.cssText =
-        'position:fixed;top:12px;left:12px;z-index:3000;background:#4cb8b9;color:#fff;' +
+        'position:fixed;top:12px;left:12px;z-index:3000;background:var(--blue-strong);color:var(--on-color);' +
         'padding:10px 12px;border-radius:20px;font-weight:700;text-decoration:none;font-size:0.85rem;';
     };
     a.appendChild(img);
@@ -79,9 +70,9 @@
     var style = document.createElement('style');
     style.textContent =
       '.chapter-bottom-nav{display:flex;gap:12px;margin:28px 0 20px;width:100%;}' +
-      '.chapter-nav-btn{flex:1;padding:14px 12px;border:none;border-radius:999px;min-height:44px;' +
-      'font-size:1rem;font-weight:600;cursor:pointer;color:#fff;' +
-      'background:var(--btn-primary-bg,#267071);' +
+      '.chapter-nav-btn{flex:1;padding:14px 12px;border:none;border-radius:var(--btn-radius);min-height:44px;' +
+      'font-size:1rem;font-weight:600;cursor:pointer;color:var(--on-color);' +
+      'background:var(--btn-primary-bg, #4f7394);' +
       'box-shadow:0 4px 14px rgba(64,64,64,0.12);}' +
       '.chapter-nav-btn:disabled{opacity:0.4;cursor:not-allowed;filter:grayscale(0.3);}' +
       '.chapter-nav-btn:not(:disabled):active{transform:translateY(1px);}';

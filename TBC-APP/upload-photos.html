@@ -12,41 +12,43 @@
 <script src="img-fallback.js"></script>
 <style>
 .tabs{display:flex;gap:6px;margin:12px 0 18px}
-.tab-btn{flex:1;padding:12px 8px;border:none;border-radius:12px;font-weight:600;font-size:.95rem;cursor:pointer;background:#e8eef2;color:#404040;box-shadow:none;margin:0}
-.tab-btn.active{background:var(--btn-primary-bg,#267071);color:#fff}
+.tab-btn{flex:1;padding:12px 8px;border:none;border-radius:12px;font-weight:600;font-size:.95rem;cursor:pointer;background:var(--tab-bg);color:var(--text);box-shadow:none;margin:0}
+.tab-btn.active{background:var(--btn-primary-bg, #4f7394);color:var(--on-color)}
 .panel{display:none}.panel.active{display:block}
-.upload-card{background:#fff;border:1px solid rgba(122,143,172,.35);border-radius:14px;padding:16px;margin:12px 0;box-shadow:0 2px 8px rgba(64,64,64,.06)}
-.drop-zone{border:2px dashed #7a8fac;border-radius:14px;padding:28px 16px;text-align:center;background:#f7fafb;cursor:default}
-.drop-zone.dragover{border-color:#4cb8b9;background:#eef8f8}
+.upload-card{background:var(--surface);border:1px solid rgba(122,143,172,.35);border-radius:var(--radius);padding:16px;margin:12px 0;box-shadow:0 2px 8px rgba(64,64,64,.06)}
+.drop-zone{border:2px dashed var(--slate);border-radius:var(--radius);padding:28px 16px;text-align:center;background:var(--drop-bg);cursor:default}
+.drop-zone.dragover{border-color:var(--accent);background:var(--chip-bg)}
 .drop-icon{font-size:2.4rem;margin-bottom:8px}
 .preview-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
 .preview-item{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:#dedcd0}
 .preview-item img{width:100%;height:100%;object-fit:cover;display:block}
-.preview-item .remove-btn{position:absolute;top:4px;right:4px;width:28px;height:28px;border-radius:50%;border:none;background:rgba(198,40,40,.9);color:#fff;font-size:1rem;font-weight:700;cursor:pointer;padding:0;margin:0;line-height:28px;box-shadow:none}
+.preview-item .remove-btn{position:absolute;top:4px;right:4px;width:28px;height:28px;border-radius:50%;border:none;background:rgba(198,40,40,.9);color:var(--on-color);font-size:1rem;font-weight:700;cursor:pointer;padding:0;margin:0;line-height:28px;box-shadow:none}
 .progress-wrap{margin-top:12px;display:none}
-.progress-bar-bg{height:10px;background:#e8eef2;border-radius:6px;overflow:hidden}
-.progress-bar{height:100%;width:0%;background:linear-gradient(135deg,#4cb8b9,#7bafdd);transition:width .2s}
-.progress-text{font-size:.85rem;color:#7a8fac;margin-top:6px;text-align:center}
-label{display:block;font-weight:600;font-size:.9rem;color:#404040;margin:12px 0 4px}
-select{width:100%;height:48px;padding:12px 14px;margin:0 0 10px;border:2px solid #7a8fac;border-radius:14px;font-size:1rem;background:#fff;color:#404040}
+.progress-bar-bg{height:10px;background:var(--tab-bg);border-radius:6px;overflow:hidden}
+.progress-bar{height:100%;width:0%;background:linear-gradient(135deg,var(--blue-strong),#7bafdd);transition:width .2s}
+.progress-text{font-size:.85rem;color:var(--muted);margin-top:6px;text-align:center}
+label{display:block;font-weight:600;font-size:.9rem;color:var(--text);margin:12px 0 4px}
+select{width:100%;height:48px;padding:12px 14px;margin:0 0 10px;border:2px solid var(--slate);border-radius:var(--radius);font-size:1rem;background:var(--input-bg);color:var(--text)}
 .gallery-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
 @media(min-width:500px){.gallery-grid{grid-template-columns:repeat(3,1fr)}}
 .gallery-item{position:relative;aspect-ratio:1;border-radius:12px;overflow:hidden;background:#dedcd0;box-shadow:0 2px 8px rgba(64,64,64,.1);cursor:pointer}
 .gallery-item img{width:100%;height:100%;object-fit:cover;display:block}
-.gallery-meta{position:absolute;left:0;right:0;bottom:0;padding:8px 10px;background:linear-gradient(transparent,rgba(0,0,0,.65));color:#fff;font-size:.75rem;line-height:1.3}
-.empty-state{text-align:center;color:#7a8fac;padding:40px 16px}
-.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#404040;color:#fff;padding:12px 20px;border-radius:24px;font-weight:600;z-index:3000;display:none;box-shadow:0 4px 16px rgba(0,0,0,.25);max-width:90%;text-align:center}
+.gallery-meta{position:absolute;left:0;right:0;bottom:0;padding:8px 10px;background:linear-gradient(transparent,rgba(0,0,0,.65));color:var(--on-color);font-size:.75rem;line-height:1.3}
+.empty-state{text-align:center;color:var(--muted);padding:40px 16px}
+.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--toast-bg);color:var(--toast-fg);padding:12px 20px;border-radius:24px;font-weight:600;z-index:3000;display:none;box-shadow:0 4px 16px rgba(0,0,0,.25);max-width:90%;text-align:center}
 #lightbox{display:none;position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:4000;align-items:center;justify-content:center;flex-direction:column;padding:16px}
 #lightbox.open{display:flex}
 #lightbox img{max-width:100%;max-height:70vh;border-radius:10px;object-fit:contain}
-#lightbox .lb-caption{color:#fff;margin-top:14px;text-align:center;max-width:500px}
+#lightbox .lb-caption{color:var(--on-color);margin-top:14px;text-align:center;max-width:500px}
 #lightbox .lb-actions{display:flex;gap:10px;margin-top:16px;width:100%;max-width:360px}
 #lightbox .lb-actions button{flex:1;margin:0}
 #lightbox .lb-nav{display:flex;gap:10px;margin-top:12px;width:100%;max-width:360px}
-#lightbox .lb-nav button{flex:1;margin:0;background:#fff;color:#404040;border:none;padding:12px;border-radius:12px;font-weight:700;cursor:pointer}
+#lightbox .lb-nav button{flex:1;margin:0;background:var(--surface);color:var(--text);border:none;padding:12px;border-radius:12px;font-weight:700;cursor:pointer}
 #lightbox .lb-counter{color:rgba(255,255,255,.85);font-size:.85rem;margin-top:8px}
 .filter-row{margin-bottom:12px}.filter-row select{margin:0}
 </style>
+<link rel="stylesheet" href="list-state.css">
+<script src="list-state.js"></script>
 </head>
 <body>
 <header><h1>Church Photos</h1></header>
@@ -60,12 +62,12 @@ select{width:100%;height:48px;padding:12px 14px;margin:0 0 10px;border:2px solid
 <div class="upload-card">
 <div class="drop-zone" id="dropZone">
 <div class="drop-icon">📷</div>
-<div style="font-weight:600;color:#404040;margin-bottom:12px">Add photos</div>
+<div style="font-weight:600;color:var(--text);margin-bottom:12px">Add photos</div>
 <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
 <button type="button" class="btn-secondary" style="width:auto;margin:0;padding:12px 16px;font-size:.95rem" onclick="event.stopPropagation();document.getElementById('fileInputLibrary').click()">📱 From Photos</button>
 <button type="button" class="btn-secondary" style="width:auto;margin:0;padding:12px 16px;font-size:.95rem" onclick="event.stopPropagation();document.getElementById('fileInputCamera').click()">📸 Take Photo</button>
 </div>
-<div style="font-size:.8rem;color:#7a8fac;margin-top:10px">You can also drag &amp; drop images here</div>
+<div style="font-size:.8rem;color:var(--muted);margin-top:10px">You can also drag &amp; drop images here</div>
 <input type="file" id="fileInputLibrary" accept="image/*" multiple style="display:none">
 <input type="file" id="fileInputCamera" accept="image/*" capture="environment" style="display:none">
 </div>
@@ -90,7 +92,7 @@ select{width:100%;height:48px;padding:12px 14px;margin:0 0 10px;border:2px solid
 </div>
 <button class="menu-btn" id="uploadBtn" onclick="uploadPhotos()" disabled>Upload Photos</button>
 </div>
-<p style="text-align:center;font-size:.85rem;color:#7a8fac;margin-top:8px">Photos are shared with the church family. A date and time is recorded automatically when you submit.</p>
+<p style="text-align:center;font-size:.85rem;color:var(--muted);margin-top:8px">Photos are shared with the church family. A date and time is recorded automatically when you submit.</p>
 </div>
 <div id="panel-gallery" class="panel active">
 <div class="filter-row">
@@ -107,7 +109,7 @@ select{width:100%;height:48px;padding:12px 14px;margin:0 0 10px;border:2px solid
 </select>
 </div>
 <div id="galleryGrid" class="gallery-grid">
-<div class="empty-state" style="grid-column:1/-1">Loading photos…</div>
+
 </div>
 </div>
 </div>
@@ -297,15 +299,20 @@ function uploadOne(file, caption, eventTag, onProgress) {
     );
   });
 }
+var photosUnsub = null;
 function loadPhotos() {
-  db.collection('photos').orderBy('createdAt', 'desc').limit(100).onSnapshot(function (snap) {
+  if (window.TBCListState && !photos.length) TBCListState.loading('galleryGrid', 'Loading photos…');
+  if (photosUnsub) { try { photosUnsub(); } catch (e) {} }
+  photosUnsub = db.collection('photos').orderBy('createdAt', 'desc').limit(100).onSnapshot(function (snap) {
     photos = [];
     snap.forEach(function (doc) { photos.push({ id: doc.id, ...doc.data() }); });
     document.getElementById('photoCount').textContent = photos.length ? '(' + photos.length + ')' : '';
     renderGallery();
   }, function (err) {
     console.error(err);
-    document.getElementById('galleryGrid').innerHTML = '<div class="empty-state" style="grid-column:1/-1">Error loading photos: ' + escapeHtml(err.message || String(err)) + '</div>';
+    var g = document.getElementById('galleryGrid');
+    if (window.TBCListState) TBCListState.error(g, 'Could not load photos right now. Check your connection and try again.', function () { TBCListState.loading(g, 'Loading photos…'); loadPhotos(); });
+    else g.innerHTML = '<div class="empty-state" style="grid-column:1/-1">Could not load photos right now.</div>';
   });
 }
 function renderGallery() {
@@ -313,7 +320,8 @@ function renderGallery() {
   const grid = document.getElementById('galleryGrid');
   const list = filter === 'all' ? photos : photos.filter(p => p.event === filter);
   if (!list.length) {
-    grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1">No photos yet. Be the first to upload!</div>';
+    if (window.TBCListState) TBCListState.empty(grid, filter === 'all' ? 'No photos yet. Be the first to upload!' : 'No photos for this event yet.');
+    else grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1">No photos yet. Be the first to upload!</div>';
     return;
   }
   grid.innerHTML = list.map(function (p) {

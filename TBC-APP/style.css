@@ -1,27 +1,55 @@
+@import url("home-logo.css");
 /* TBC Church App – Global Theme */
 :root,
 [data-theme="light"] {
+  --topbar-h: calc(72px + env(safe-area-inset-top, 0px));
   --slate: #7a8fac;
   --sky: #7bafdd;
   --cream: #dedcd0;
   --charcoal: #404040;
   --lime: #b0dc77;
-  --teal: #4cb8b9;
+  --teal: #4cb8b9; /* brand accent teal, kept as a swatch */
+  --blue-strong: #4f7394; /* church site button fill, white text 5.0:1 */
+  --accent: #45627c; /* church site link blue: accent text/links, 4.6:1 on cream */
   --purple: #8845a5;
   --lilac: #ac8ce6;
   --white: #ffffff;
   --bg: #dedcd0;
   --surface: #ffffff;
   --text: #404040;
-  --muted: #7a8fac;
+  --muted: #516077; /* church site muted text, 4.6:1 on cream */
   --border: rgba(122, 143, 172, 0.35);
   --radius: 14px;
   --shadow: 0 4px 14px rgba(64, 64, 64, 0.12);
+  /* ux/styles-to-tokens: fixed values that must not flip in dark mode */
+  --on-color: #ffffff; /* white text/icons on colored fills (dark --white is #232833) */
+  --chip-bg: #eef2f6; /* light chip / hover background */
+  --blue-strong-a18: rgba(79, 115, 148, 0.18);
+  --blue-strong-a35: rgba(79, 115, 148, 0.35);
+  --blue-strong-a45: rgba(79, 115, 148, 0.45);
+  --shadow-drawer: -4px 0 20px rgba(0,0,0,0.15);
   --shadow-hover: 0 6px 20px rgba(64, 64, 64, 0.18);
   --input-bg: #ffffff;
   --drawer-bg: #ffffff;
   --msg-received-bg: #ffffff;
   --chat-bg: #f9f9f9;
+  /* ux/dark-mode-tokens: leftovers that used fixed light/dark colors */
+  --toast-bg: #404040; /* toast background, white text */
+  --toast-fg: #ffffff;
+  --tab-bg: #e8eef2; /* inactive tab / progress track */
+  --panel-bg: #f8f8f8; /* other-month day cells, word-study blocks */
+  --hover-bg: #f5f5f5; /* list hover */
+  --drop-bg: #f7fafb; /* drop zone, song chip */
+  --today-bg: #e8f7f7;
+  --today-fg: #156e6f; /* 5.46:1 on --today-bg (was #1a8a8b, 3.78:1) */
+  --today-soft-bg: #f0f7fc; /* chat week strip today */
+  --prayer-bg: #f3e8ff;
+  --purple-text: #8845a5;
+  --group-label-bg: #f5eef8;
+  --placeholder: #757575; /* browser default placeholder gray */
+  --faint-text: #6b7280; /* other-month day numbers: 4.55:1 on --panel-bg (was #aaa, 2.19:1) */
+  --bible-heading: #1a3a5c; /* legacy Genesis study pages */
+  --bible-btn: #003087;
 }
 
 [data-theme="dark"] {
@@ -31,6 +59,8 @@
   --charcoal: #e8eaed;
   --lime: #9bc95a;
   --teal: #3da8a9;
+  --blue-strong: #4f7394;
+  --accent: #8cc0ec; /* church site link-on-dark */
   --purple: #a56bc4;
   --lilac: #9b7fd4;
   --white: #232833;
@@ -46,9 +76,32 @@
   --drawer-bg: #1a1e27;
   --msg-received-bg: #2a303c;
   --chat-bg: #161a22;
+  /* ux/dark-mode-tokens */
+  --toast-bg: #e8eaed;
+  --toast-fg: #12141a;
+  --tab-bg: #2a303c;
+  --panel-bg: #161a22;
+  --hover-bg: #2a303c;
+  --drop-bg: #1a1e27;
+  --today-bg: #1c3334;
+  --today-fg: #8fe0e1;
+  --today-soft-bg: #243044;
+  --prayer-bg: #3b2a47;
+  --purple-text: #c9a3ea;
+  --group-label-bg: #3b2a47;
+  --placeholder: #9aa8bc;
+  --faint-text: #9aa8bc;
+  --bible-heading: #8cc0ec;
+  --bible-btn: #003087;
 }
 
 * { box-sizing: border-box; }
+html {
+  scroll-padding-top: calc(var(--topbar-h) + 12px);
+}
+input, select, textarea, button, [tabindex] {
+  scroll-margin-top: calc(var(--topbar-h) + 12px);
+}
 
 body {
   font-family: "Outfit", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -61,12 +114,41 @@ body {
 }
 
 header {
-  background: linear-gradient(135deg, var(--teal) 0%, var(--sky) 55%, var(--lilac) 100%);
-  color: #ffffff;
-  padding: 18px 56px 18px 56px;
+  background: linear-gradient(135deg, var(--blue-strong) 0%, var(--sky) 55%, var(--lilac) 100%);
+  color: var(--on-color);
+  min-height: var(--topbar-h);
+  padding: calc(14px + env(safe-area-inset-top, 0px)) 118px 14px 118px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   text-align: center;
   box-shadow: var(--shadow);
-  position: relative;
+  position: sticky;
+  top: 0;
+  z-index: 1000;
+}
+@media (max-width: 519px) {
+  header {
+    padding-left: 66px;
+    padding-right: 118px;
+  }
+}
+/* Pages without a <header> (home, profile, login, signup, pending): give the fixed
+   top buttons a solid opaque top bar and push page content below it. */
+body:not(:has(> header)) {
+  padding-top: var(--topbar-h);
+}
+body:not(:has(> header))::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--topbar-h);
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  z-index: 1000;
+  pointer-events: none;
 }
 
 header h1 {
@@ -91,8 +173,8 @@ button,
 .soulwinning-btn {
   display: block;
   width: 100%;
-  background: linear-gradient(135deg, var(--teal) 0%, var(--sky) 100%);
-  color: #ffffff;
+  background: linear-gradient(135deg, var(--blue-strong) 0%, var(--sky) 100%);
+  color: var(--on-color);
   border: none;
   padding: 16px 20px;
   margin: 10px 0;
@@ -158,14 +240,105 @@ input:focus,
 select:focus,
 textarea:focus {
   outline: none;
-  border-color: var(--teal);
+  border-color: var(--accent);
+}
+
+/* iOS Safari date/time inputs (fix/ios-date-input-sizing): WebKit gives date and time
+   inputs their own native look (inline-flex, an intrinsic minimum width, extra height and
+   a centered value), so on iPhone the Birthday field rendered wider and taller than the
+   text inputs beside it. Reset them so they match the text inputs. Padding, border,
+   radius, font and colors still come from the shared input rules above and each page. */
+html input[type="date"],
+html input[type="time"],
+html input[type="datetime-local"],
+html input[type="month"],
+html input[type="week"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  box-sizing: border-box;
+  text-align: left;
+  /* WebKit draws the date/time value about 4px taller than a text line, so trim 2px of
+     vertical padding on each side to end up the same height as the text inputs. */
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+html input[type="date"]::-webkit-date-and-time-value,
+html input[type="time"]::-webkit-date-and-time-value,
+html input[type="datetime-local"]::-webkit-date-and-time-value,
+html input[type="month"]::-webkit-date-and-time-value,
+html input[type="week"]::-webkit-date-and-time-value {
+  text-align: left;
+  margin: 0;
+}
+/* Wrappers of date/time inputs may shrink inside flex/grid layouts */
+#eventTimeWrap,
+#recur-options,
+.profile-fields,
+.profile-form {
+  min-width: 0;
+}
+
+/* Selects (fix/select-dark-styling): WebKit draws a native select with its own light
+   background whatever background-color the CSS sets, so in dark mode selects showed as
+   near-white boxes with light text. Drop the native look and draw them like the text
+   inputs, with a custom chevron that follows the theme. */
+:root,
+[data-theme="light"] {
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%23404040' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+[data-theme="dark"] {
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%23e8eaed' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+html:root body select:not([hidden]) {
+  -webkit-appearance: none;
+  appearance: none;
+  background-color: var(--input-bg);
+  color: var(--text);
+  background-image: var(--select-chevron);
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 16px 16px;
+  padding-right: 38px;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  font-family: inherit;
+  cursor: pointer;
+}
+/* Admin Role / Approval Status selects: match the admin text inputs (the shared
+   input[type=text] rule gives those a 2px border, 12px radius and 12px 14px padding,
+   while .role-select gave the selects a 1px border and 8px radius). */
+html:root body select.role-select:not([hidden]) {
+  border: 2px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 38px 12px 14px;
+}
+/* Option lists: dark background and readable text where the browser allows it */
+html select option,
+html select optgroup {
+  background-color: var(--input-bg);
+  color: var(--text);
+}
+html:root body select:focus-visible:not([hidden]) {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+  border-color: var(--accent);
+}
+html:root body select:disabled:not([hidden]) {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .hamburger {
   position: fixed;
-  top: 14px;
+  top: calc(14px + env(safe-area-inset-top, 0px));
   right: 14px;
-  z-index: 2100;
+  z-index: 1010;
   width: 44px;
   height: 44px;
   border-radius: 50%;
@@ -201,7 +374,7 @@ textarea:focus {
   width: 280px;
   height: 100vh;
   background: var(--drawer-bg);
-  box-shadow: -4px 0 20px rgba(0,0,0,0.15);
+  box-shadow: var(--shadow-drawer);
   z-index: 2001;
   transition: right 0.35s cubic-bezier(0.4, 0, 0.2, 1);
   padding: 70px 0 20px;
@@ -222,7 +395,7 @@ textarea:focus {
 
 .nav-drawer a:hover {
   background: var(--input-bg);
-  color: var(--teal);
+  color: var(--accent);
 }
 
 .nav-overlay {
@@ -258,9 +431,9 @@ textarea:focus {
   box-shadow: none;
 }
 .theme-toggle button.active {
-  border-color: var(--teal);
-  background: linear-gradient(135deg, var(--teal) 0%, var(--sky) 100%);
-  color: #fff;
+  border-color: var(--accent);
+  background: linear-gradient(135deg, var(--blue-strong) 0%, var(--sky) 100%);
+  color: var(--on-color);
 }
 
 [data-theme="dark"] .day-cell,
@@ -319,7 +492,7 @@ textarea:focus {
 .home-tile:hover {
   transform: translateY(-2px);
   box-shadow: var(--shadow-hover);
-  border-color: rgba(76, 184, 185, 0.45);
+  border-color: var(--blue-strong-a45);
 }
 .option-tile:active,
 .home-tile:active { transform: scale(0.97); }
@@ -332,8 +505,8 @@ textarea:focus {
   align-items: center;
   justify-content: center;
   font-size: 1.55rem;
-  background: linear-gradient(135deg, rgba(76, 184, 185, 0.18) 0%, rgba(123, 175, 221, 0.22) 100%);
-  color: var(--teal);
+  background: linear-gradient(135deg, var(--blue-strong-a18) 0%, rgba(123, 175, 221, 0.22) 100%);
+  color: var(--accent);
   line-height: 1;
 }
 .option-tile .tile-label,
@@ -346,12 +519,12 @@ textarea:focus {
   letter-spacing: 0.01em;
 }
 .option-tile.active {
-  border-color: var(--teal);
-  box-shadow: 0 0 0 2px rgba(76, 184, 185, 0.35), var(--shadow);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--blue-strong-a35), var(--shadow);
 }
 .option-tile.active .tile-icon {
-  background: linear-gradient(135deg, var(--teal) 0%, var(--sky) 100%);
-  color: #fff;
+  background: linear-gradient(135deg, var(--blue-strong) 0%, var(--sky) 100%);
+  color: var(--on-color);
 }
 .option-grid.compact { gap: 8px; padding-bottom: 12px; }
 .option-grid.compact .option-tile {
@@ -369,7 +542,7 @@ textarea:focus {
 .home-logo-wrap {
   text-align: center;
   /* Top padding clears the fixed bell + menu buttons so the wide wordmark never runs under them on phones. */
-  padding: 64px 16px 6px;
+  padding: 12px 16px 6px;
   margin: 0 auto;
 }
 /* Clear TBC wordmark (tbc-logo-clear.png, white artwork on transparency, same file as the main site).
@@ -390,40 +563,7 @@ textarea:focus {
   opacity: 1;
 }
 
-.home-logo-btn {
-  position: fixed;
-  top: 14px;
-  left: 14px;
-  z-index: 2100;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  overflow: hidden;
-  box-shadow: var(--shadow);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  margin: 0;
-  text-decoration: none;
-  -webkit-tap-highlight-color: transparent;
-}
-/* Small home button: the icon mark cropped from tbc-logo-clear.png (white, transparent). */
-.home-logo-btn img {
-  width: 54%;
-  height: 54%;
-  object-fit: contain;
-  display: block;
-  filter: brightness(0);
-  opacity: .78;
-}
-[data-theme="dark"] .home-logo-btn img {
-  filter: none;
-  opacity: 1;
-}
-.home-logo-btn:active { transform: scale(0.94); }
+/* The top-left home logo button styles live in home-logo.css (shared with the Bible pages). */
 
 button.option-tile,
 button.home-tile,
@@ -448,7 +588,7 @@ button.home-tile:hover,
   background: var(--surface) !important;
   color: var(--text) !important;
   box-shadow: var(--shadow-hover) !important;
-  border-color: rgba(76, 184, 185, 0.45) !important;
+  border-color: var(--blue-strong-a45) !important;
 }
 .option-grid.compact button.option-tile,
 .option-grid.compact .option-tile {
@@ -457,16 +597,16 @@ button.home-tile:hover,
 }
 button.option-tile.active,
 .option-tile.active {
-  border-color: var(--teal) !important;
-  box-shadow: 0 0 0 2px rgba(76, 184, 185, 0.35), var(--shadow) !important;
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 2px var(--blue-strong-a35), var(--shadow) !important;
 }
 
 /* Notification bell (left of hamburger) */
 .notif-bell {
   position: fixed;
-  top: 14px;
+  top: calc(14px + env(safe-area-inset-top, 0px));
   right: 66px;
-  z-index: 2100;
+  z-index: 1010;
   width: 44px;
   height: 44px;
   border-radius: 50%;
@@ -503,9 +643,9 @@ button.option-tile.active,
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
-  border-radius: 999px;
+  border-radius: var(--btn-radius);
   background: #c62828;
-  color: #fff;
+  color: var(--on-color);
   font-size: 0.65rem;
   font-weight: 800;
   display: flex;
@@ -516,7 +656,7 @@ button.option-tile.active,
 }
 .notif-panel {
   position: fixed;
-  top: 64px;
+  top: calc(var(--topbar-h) - 4px);
   right: 12px;
   width: min(360px, calc(100vw - 24px));
   max-height: min(70vh, 480px);
@@ -546,7 +686,7 @@ button.option-tile.active,
   padding: 6px 10px !important;
   font-size: 0.75rem !important;
   background: transparent !important;
-  color: var(--teal) !important;
+  color: var(--accent) !important;
   border: 1px solid var(--border) !important;
   box-shadow: none !important;
   border-radius: 8px !important;
@@ -598,16 +738,19 @@ button.option-tile.active,
   margin-top: 2px;
 }
 
+/* Placeholders: browser default gray fails on dark input backgrounds */
+::placeholder { color: var(--placeholder); opacity: 1; }
+
 /* Song suggestion chips on calendar (override global white button text) */
 .song-chips button {
   border: 1px solid var(--slate, #7a8fac) !important;
-  background: #eef8f8 !important;
+  background: var(--chip-bg) !important;
   background-image: none !important;
-  color: #404040 !important;
+  color: var(--text) !important;
   width: auto !important;
   margin: 0 !important;
   box-shadow: none !important;
-  border-radius: 999px !important;
+  border-radius: var(--btn-radius) !important;
   padding: 6px 12px !important;
   font-size: 0.85rem !important;
   font-weight: 600 !important;
@@ -629,31 +772,31 @@ a[data-admin-only="1"]:not(.is-admin-visible) {
 
 /* ===== Button tokens (ux/buttons-tokens) =====
    Shared primary / secondary / danger buttons, pill shaped like the website's .btn.
-   Primary uses a deeper teal so white labels reach 4.5:1 (white on #4cb8b9 is 2.4:1).
+   Primary uses the church website's --blue-strong so white labels reach 5.0:1.
    Every button keeps a 44px minimum touch target. Tiles, icon buttons, chips and
    segmented controls keep their own look. */
 :root,
 [data-theme="light"] {
-  --btn-primary-bg: #267071;
-  --btn-primary-bg-hover: #1f5d5e;
+  --btn-primary-bg: #4f7394;
+  --btn-primary-bg-hover: #3f5e7a;
   --btn-primary-fg: #ffffff;
   --btn-secondary-bg: var(--surface);
-  --btn-secondary-fg: #1f5d5e;
-  --btn-secondary-border: #267071;
+  --btn-secondary-fg: #45627c;
+  --btn-secondary-border: #4f7394;
   --btn-danger-bg: #b3261e;
   --btn-danger-bg-hover: #8f1e18;
   --btn-danger-fg: #ffffff;
   --btn-radius: 999px;
   --btn-min-height: 44px;
-  --header-bg: linear-gradient(135deg, var(--teal) 0%, var(--sky) 55%, var(--lilac) 100%);
+  --header-bg: linear-gradient(135deg, var(--blue-strong) 0%, var(--sky) 55%, var(--slate) 100%);
 }
 [data-theme="dark"] {
-  --btn-primary-bg: #267071;
-  --btn-primary-bg-hover: #1f5d5e;
+  --btn-primary-bg: #4f7394;
+  --btn-primary-bg-hover: #3f5e7a;
   --btn-primary-fg: #ffffff;
   --btn-secondary-bg: var(--surface);
-  --btn-secondary-fg: #8fd6d7;
-  --btn-secondary-border: #5fb9ba;
+  --btn-secondary-fg: #9fb8d1;
+  --btn-secondary-border: #7b9ab8;
   --btn-danger-bg: #c0392b;
   --btn-danger-bg-hover: #a93226;
   --btn-danger-fg: #ffffff;
@@ -759,7 +902,7 @@ button.back-link {
   background-image: none;
   border: 0;
   box-shadow: none;
-  color: #1f5d5e;
+  color: var(--accent);
   font-size: 0.98rem;
   font-weight: 700;
   text-decoration: none;
@@ -767,7 +910,7 @@ button.back-link {
 }
 a.back-link:hover, button.back-link:hover { text-decoration: underline; background: none; filter: none; }
 [data-theme="dark"] a.back-link,
-[data-theme="dark"] button.back-link { color: #8fd6d7; }
+[data-theme="dark"] button.back-link { color: var(--btn-secondary-fg); }
 
 /* ===== Signed-out home: one sign-in prompt, public tiles only ===== */
 .signed-out-prompt {
@@ -786,7 +929,7 @@ a.back-link:hover, button.back-link:hover { text-decoration: underline; backgrou
 .signed-out-prompt .signed-out-login { display: block; width: 100%; margin: 0; }
 .signed-out-signup { margin: 12px 0 0; font-size: .92rem; color: var(--muted); }
 .signed-out-signup a,
-.auth-alt a { color: var(--teal); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+.auth-alt a { color: var(--accent); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
 /* .home-tile sets display:flex !important, so hiding member-only tiles needs !important too. */
 body.signed-out #homeGrid #btn-upcoming-events,
 body.signed-out #homeGrid #btn-upload,
@@ -809,7 +952,7 @@ body.signed-out #homeGrid #btn-public-events { display: flex !important; }
 /* ===== Login / signup cards ===== */
 .auth-card {
   max-width: 380px;
-  margin: 72px auto 32px;
+  margin: 16px auto 32px;
   padding: 24px 20px 20px;
   background: var(--surface);
   border: 1px solid var(--border);

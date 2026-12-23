@@ -4,8 +4,8 @@
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--teal, #4cb8b9) 0%, var(--slate, #7a8fac) 100%);
-  color: #fff !important;
+  background: linear-gradient(135deg, var(--accent, #4f7394) 0%, var(--slate, #7a8fac) 100%);
+  color: var(--on-color) !important;
   font-weight: 700;
   line-height: 1;
   text-align: center;

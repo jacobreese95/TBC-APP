@@ -2,12 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Upcoming Events - Temple Baptist Church</title>
 <script src="theme.js"></script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+<link rel="preload" href="fonts/outfit-latin.woff" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="fonts/outfit.css">
+<link rel="stylesheet" href="home-logo.css">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="comms.css">
 <style>
@@ -15,16 +16,18 @@
 .pub-sub{text-align:center;color:var(--muted,#7a8fac);font-size:.88rem;margin:0 0 12px}
 .pub-filters{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:8px 0 16px}
 .pub-filters button{border:1px solid var(--border,#ccc);background:var(--surface,#fff);color:var(--text);border-radius:18px;padding:7px 13px;font-weight:700;font-size:.8rem;cursor:pointer;margin:0}
-.pub-filters button.on{background:#4cb8b9;color:#fff;border-color:#4cb8b9}
-.pub-day{margin:14px 0 6px;font-weight:800;color:var(--teal,#4cb8b9);font-size:.9rem;text-transform:uppercase;letter-spacing:.03em}
+.pub-filters button.on{background:var(--blue-strong);color:var(--on-color);border-color:var(--blue-strong)}
+.pub-day{margin:14px 0 6px;font-weight:800;color:var(--accent,#4f7394);font-size:.9rem;text-transform:uppercase;letter-spacing:.03em}
 .pub-event{background:var(--surface,#fff);border:1px solid var(--border,#ddd);border-left:5px solid #7bafdd;border-radius:12px;padding:10px 12px;margin:6px 0}
 .pub-event h3{margin:0 0 3px;font-size:1rem;color:var(--text)}
 .pub-meta{font-size:.82rem;color:var(--muted,#7a8fac)}
 .pub-desc{margin-top:5px;font-size:.9rem;color:var(--text);white-space:pre-wrap}
 .pub-empty{text-align:center;color:var(--muted,#7a8fac);padding:24px 0}
 .pub-links{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:22px 0}
-.pub-links a{color:#4cb8b9;font-weight:700;text-decoration:none}
+.pub-links a{color:var(--accent);font-weight:700;text-decoration:none}
 </style>
+<link rel="stylesheet" href="list-state.css">
+<link rel="stylesheet" href="mobile-polish.css">
 </head>
 <body>
 <header><h1>Upcoming Events</h1></header>
@@ -33,12 +36,13 @@
 <p class="pub-head" style="font-weight:700">Temple Baptist Church</p>
 <p class="pub-sub">Public events for the next 90 days · no login needed</p>
 <div class="pub-filters" id="pub-filters" role="group" aria-label="Filter by ministry"></div>
-<div id="pub-list"><p class="pub-empty">Loading events…</p></div>
+<div id="pub-list"></div>
 <div class="pub-links">
 <a href="https://tbcwichita.com" rel="noopener">Church website</a>
 <a href="index.html">Member app</a>
 </div>
 </div>
+<script src="list-state.js"></script>
 <script src="calendar-recurrence.js"></script>
 <script>
 (function () {
@@ -71,6 +75,24 @@
     return (h % 12 === 0 ? 12 : h % 12) + ':' + (p[1] || '00') + ' ' + (h >= 12 ? 'PM' : 'AM');
   }
 
+  var SITE_URL = 'https://tbc-website.jacobreese95.workers.dev/';
+  // Regular service times, copied from the About page and the site footer (Wednesday 7:00 PM, Jacob Dec 21).
+  var SERVICE_TIMES = ['Sunday School — 9:45 AM', 'Sunday Morning Service — 11:00 AM', 'Sunday Evening — 5:00 PM', 'Wednesday Evening — 7:00 PM'];
+  var FETCH_TIMEOUT_MS = 15000;
+
+  function showNoPublicEvents(list) {
+    var opts = {
+      lines: ['Our regular service times:'].concat(SERVICE_TIMES),
+      actions: [
+        { label: 'Visit the church website', href: SITE_URL },
+        { label: 'Sign in', href: 'login.html' }
+      ]
+    };
+    var msg = 'No public events are listed for the next 90 days, but you are always welcome to worship with us!';
+    if (window.TBCListState) TBCListState.empty(list, msg, opts);
+    else { var p = document.createElement('p'); p.className = 'pub-empty'; p.textContent = msg; list.appendChild(p); }
+  }
+
   function renderFilters() {
     var box = document.getElementById('pub-filters');
     box.textContent = '';
@@ -94,8 +116,20 @@
     list.textContent = '';
     var shown = instances.filter(function (e) { return selected.has(e.ministry || 'Whole Church'); });
     if (!shown.length) {
-      var p = document.createElement('p'); p.className = 'pub-empty'; p.textContent = 'No upcoming public events.';
-      list.appendChild(p); return;
+      if (!instances.length) { showNoPublicEvents(list); return; }
+      // Events exist, but the ministry filters hide all of them.
+      var fmsg = 'No public events match the ministries you picked.';
+      var fopts = { actions: [{ label: 'Show all ministries', href: '#pub-filters' }] };
+      if (window.TBCListState) {
+        TBCListState.empty(list, fmsg, fopts);
+        var all = list.querySelector('.list-state-action');
+        if (all) all.addEventListener('click', function (e) {
+          e.preventDefault();
+          MINISTRIES.forEach(function (x) { selected.add(x); });
+          renderFilters(); renderList();
+        });
+      } else { var fp = document.createElement('p'); fp.className = 'pub-empty'; fp.textContent = fmsg; list.appendChild(fp); }
+      return;
     }
     var day = '';
     shown.forEach(function (e) {
@@ -122,34 +156,52 @@
     // public-safe fields (no names, uids, assignments or notes). Direct Firestore reads of
     // public event docs would expose assignee names, and the legacy ministry=='Whole Church'
     // query is refused for signed-out users by the new rules.
-    var res = await fetch('/api/public-events', { cache: 'no-cache' });
+    var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, FETCH_TIMEOUT_MS) : null;
+    var res;
+    try {
+      res = await fetch('/api/public-events', { cache: 'no-cache', signal: ctrl ? ctrl.signal : undefined });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
     if (!res.ok) throw new Error('public events ' + res.status);
     var j = await res.json().catch(function () { return {}; });
     return { source: 'worker', configured: j.configured !== false, events: Array.isArray(j.events) ? j.events : [] };
   }
 
+  function loadPublicEvents() {
+  if (window.TBCListState) TBCListState.loading('pub-list', 'Loading events…', { skeleton: true });
   loadRaw().then(function (r) {
     var today = new Date(); today.setHours(0, 0, 0, 0);
     var end = new Date(today); end.setDate(end.getDate() + 90);
     var raw = (r.events || []).filter(isPublic).map(function (e) {
       // keep only public-safe fields client-side too
-      return { id: e.id, title: e.title || e.groupName || 'Church event', date: e.date, time: e.time || null, ministry: e.ministry || 'Whole Church', description: e.description || '', recurrence: e.recurrence || null, exceptions: safeExceptions(e.exceptions), public: e.public };
+      return { id: e.id, title: e.title || e.groupName || 'Church event', date: e.date, time: e.time || null, ministry: e.ministry || 'Whole Church', description: e.description || '', recurrence: e.recurrence || null, exceptions: safeExceptions(e.exceptions), public: e.public,
+        // Occurrence entries from the feed say they belong to a series, so the "repeats" label still shows.
+        isRecurring: e.isRecurring === true };
     });
-    instances = window.TBCRecurrence.expandAll(raw, key(today), key(end));
+    // The feed's default response is already one entry per upcoming occurrence (each carries
+    // occurrenceDate and no recurrence). Expand only entries that still carry a series rule
+    // (?view=series responses or older cached responses), so nothing is expanded twice.
+    var plain = [], series = [];
+    raw.forEach(function (e) { (e.recurrence ? series : plain).push(e); });
+    var lo = key(today), hi = key(end);
+    instances = plain.filter(function (e) { return e.date && e.date >= lo && e.date <= hi; })
+      .concat(window.TBCRecurrence ? window.TBCRecurrence.expandAll(series, lo, hi) : series);
+    instances.sort(function (a, b) { return String(a.date).localeCompare(String(b.date)) || String(a.time || '').localeCompare(String(b.time || '')); });
     renderFilters(); renderList();
-    if (!instances.length && r.source === 'worker' && r.configured === false) {
-      var list = document.getElementById('pub-list');
-      var p = document.createElement('p'); p.className = 'pub-empty';
-      p.textContent = 'The public events list is not available yet.';
-      list.appendChild(p);
-    }
-  }).catch(function () {
-    var list = document.getElementById('pub-list'); list.textContent = '';
-    var p = document.createElement('p'); p.className = 'pub-empty'; p.textContent = 'Could not load events right now.';
-    list.appendChild(p);
+    if (!instances.length) showNoPublicEvents(document.getElementById('pub-list'));
+  }).catch(function (err) {
+    console.error(err);
+    var list = document.getElementById('pub-list');
+    var eopts = { actions: [{ label: 'Visit the church website', href: SITE_URL }] };
+    if (window.TBCListState) TBCListState.error(list, 'Could not load events right now. Check your connection and try again.', loadPublicEvents, eopts);
+    else { list.textContent = ''; var p = document.createElement('p'); p.className = 'pub-empty'; p.textContent = 'Could not load events right now.'; list.appendChild(p); }
   });
+  }
+  loadPublicEvents();
 })();
 </script>
-<script src="nav-back.js"></script>
+<script src="nav-back.js" defer></script>
 </body>
 </html>

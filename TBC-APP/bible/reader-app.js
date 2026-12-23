@@ -414,7 +414,7 @@ async function expandVerse(li, book, chapter, verseNum, plainText) {
     panel.innerHTML = '<p class="strongs-loading">' + escapeHtml(err.message || 'Could not load Strong’s') + '</p>';
   }
 }
-function renderVerses(book, chapter, verses, highlightVerse) {
+function renderVerses(book, chapter, verses, highlightVerse, highlightVerseEnd) {
   var list = document.createElement('ul');
   list.className = 'verse-list';
   verses.forEach(function (v) {
@@ -422,7 +422,8 @@ function renderVerses(book, chapter, verses, highlightVerse) {
     var ref = verseRef(book, chapter, num);
     var vid = verseId(book, chapter, num);
     var li = document.createElement('li');
-    li.className = 'verse-item' + (hasNote(ref) ? ' has-note' : '') + (highlightVerse && num === highlightVerse ? ' highlight' : '');
+    var inRange = highlightVerse && num >= highlightVerse && num <= (highlightVerseEnd && highlightVerseEnd > highlightVerse ? highlightVerseEnd : highlightVerse);
+    li.className = 'verse-item' + (hasNote(ref) ? ' has-note' : '') + (inRange ? ' highlight' : '');
     li.id = 'v-' + num;
     li.setAttribute('data-ref', ref);
     li.setAttribute('data-vid', vid);
@@ -481,7 +482,7 @@ async function showChapter(book, chapter, highlightVerse) {
       return;
     }
     setUrl(book, chapter, highlightVerse || null);
-    renderVerses(book, chapter, ch.verses, highlightVerse || null);
+    renderVerses(book, chapter, ch.verses, highlightVerse || null, highlightVerse ? (parseInt(qs('verseEnd'), 10) || null) : null);
   } catch (e) {
     console.error(e);
     document.getElementById('content').innerHTML = '<p class="status-msg error">Could not load this book. Check your connection and try again.</p>';

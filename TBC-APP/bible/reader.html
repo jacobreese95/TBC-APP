@@ -14,14 +14,17 @@
     .nav-row { display: flex; gap: 8px; margin: 12px 0 18px; }
     .nav-row.nav-row-bottom { margin: 18px 0 8px; }
     .nav-row button { flex: 1; margin: 0; height: 44px; font-size: 0.95rem; }
-    .nav-row button:disabled { opacity: 0.45; cursor: default; }
+    /* ux/light-contrast: disabled Prev/Next keeps readable text (was opacity 0.45, 2.28:1).
+       Shown as an outlined button so it still reads as unavailable. */
+    .nav-row button:disabled { opacity: 1; cursor: default; background: var(--surface); background-image: none; color: var(--muted); border-color: var(--border); }
+    .nav-row button:disabled:hover { background: var(--surface); }
     .verse-list { margin: 0; padding: 0; list-style: none; }
     .verse-item { display: flex; flex-wrap: wrap; gap: 10px; padding: 10px 8px; border-radius: 10px; cursor: pointer; -webkit-tap-highlight-color: transparent; scroll-margin-top: 80px; }
-    .verse-item:hover, .verse-item:active { background: rgba(76, 184, 185, 0.12); }
+    .verse-item:hover, .verse-item:active { background: rgba(79, 115, 148, 0.12); }
     .verse-item.has-note { background: rgba(136, 69, 165, 0.08); }
     .verse-item.highlight { background: rgba(176, 220, 119, 0.25); outline: 2px solid var(--lime, #b0dc77); }
-    .verse-item.expanded { background: rgba(76, 184, 185, 0.1); outline: 1px solid rgba(76, 184, 185, 0.35); cursor: default; }
-    .verse-num { flex-shrink: 0; min-width: 28px; font-weight: 700; color: var(--teal); font-size: 0.9rem; padding-top: 2px; }
+    .verse-item.expanded { background: rgba(79, 115, 148, 0.1); outline: 1px solid var(--blue-strong-a35); cursor: default; }
+    .verse-num { flex-shrink: 0; min-width: 28px; font-weight: 700; color: var(--accent); font-size: 0.9rem; padding-top: 2px; }
     .verse-text { flex: 1; line-height: 1.55; font-size: 1.05rem; color: var(--text); min-width: 0; }
     .verse-note-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--purple, #8845a5); margin-top: 8px; flex-shrink: 0; }
     .verse-body { flex: 1; min-width: 0; width: calc(100% - 40px); }
@@ -30,13 +33,13 @@
     .verse-item.expanded .verse-plain { display: none; }
     .strongs-words { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: flex-end; line-height: 1.2; }
     .sw { display: inline-flex; flex-direction: column; align-items: center; text-align: center; max-width: 7.5rem; cursor: pointer; padding: 4px 2px; border-radius: 8px; }
-    .sw:active, .sw:hover { background: rgba(76, 184, 185, 0.15); }
+    .sw:active, .sw:hover { background: rgba(79, 115, 148, 0.15); }
     .sw-word { font-size: 0.98rem; color: var(--text); font-weight: 600; }
-    .sw-num { font-size: 0.68rem; color: var(--teal, #4cb8b9); font-weight: 700; margin-top: 2px; letter-spacing: 0.02em; }
+    .sw-num { font-size: 0.68rem; color: var(--accent, #4f7394); font-weight: 700; margin-top: 2px; letter-spacing: 0.02em; }
     .sw-num.empty { color: var(--muted); font-weight: 500; }
     .strongs-actions { display: flex; gap: 8px; margin-top: 12px; }
     .strongs-actions button { flex: 1; margin: 0; height: 42px; font-size: 0.9rem; border-radius: 12px; border: none; font-weight: 700; cursor: pointer; }
-    .btn-note { background: var(--btn-primary-bg, #267071); background-image: none; color: #fff; }
+    .btn-note { background: var(--btn-primary-bg, #4f7394); background-image: none; color: var(--on-color); }
     .btn-collapse { background: var(--input-bg); color: var(--text); border: 2px solid var(--border) !important; }
     .strongs-loading { font-size: 0.85rem; color: var(--muted); padding: 6px 0; }
     .status-msg { text-align: center; color: var(--muted); padding: 28px 12px; }
@@ -52,12 +55,12 @@
     .note-sheet .sheet-actions button, .lex-sheet .sheet-actions button { flex: 1; margin: 0; height: 46px; }
     .chapter-title { text-align: center; font-size: 1.15rem; font-weight: 700; margin: 4px 0 12px; color: var(--text); }
     .hint { text-align: center; font-size: 0.8rem; color: var(--muted); margin: 0 0 10px; }
-    .lex-lemma { font-size: 1.25rem; font-weight: 700; color: var(--teal); margin: 0 0 4px; }
+    .lex-lemma { font-size: 1.25rem; font-weight: 700; color: var(--accent); margin: 0 0 4px; }
     .lex-meta { font-size: 0.85rem; color: var(--muted); margin: 0 0 10px; }
     .lex-body { font-size: 1rem; line-height: 1.5; color: var(--text); }
     .lex-body p { margin: 0 0 8px; }
     .lex-webster { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border, #ddd); }
-    .lex-webster h4 { margin: 0 0 6px; font-size: 0.95rem; color: var(--teal, #4cb8b9); font-weight: 800; }
+    .lex-webster h4 { margin: 0 0 6px; font-size: 0.95rem; color: var(--accent, #4f7394); font-weight: 800; }
     .lex-webster .lex-w-word { font-size: 0.85rem; color: var(--muted); margin: 0 0 8px; }
     .lex-webster .lex-w-body { font-size: 0.95rem; line-height: 1.5; color: var(--text); white-space: pre-wrap; }
     .lex-webster .lex-w-body.muted { color: var(--muted); font-style: italic; white-space: normal; }
@@ -121,7 +124,7 @@
 
   <script src="data/books.js"></script>
   <script src="bible-chrome.js"></script>
-  <script src="reader-app.js?v=5"></script>
+  <script src="reader-app.js?v=6"></script>
 <script src="../nav-back.js"></script>
 </body>
 </html>

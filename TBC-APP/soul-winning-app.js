@@ -106,7 +106,7 @@ function setupDraw() {
         shapeOptions: { color: '#8845a5', weight: 2, fillOpacity: 0.25 }
       },
       rectangle: {
-        shapeOptions: { color: '#4cb8b9', weight: 2, fillOpacity: 0.25 }
+        shapeOptions: { color: '#4f7394', weight: 2, fillOpacity: 0.25 }
       }
     },
     edit: false
@@ -282,7 +282,7 @@ function renderTerritoriesList() {
       : '';
     return '<div class="territory-item">' +
       '<h3>' + escapeHtml(t.name || 'Area') + mine + '</h3>' +
-      '<div style="font-size:0.85rem;color:#7a8fac;margin-bottom:6px">' + statusBadge(t.status || 'open') + '</div>' +
+      '<div style="font-size:0.85rem;color:var(--muted);margin-bottom:6px">' + statusBadge(t.status || 'open') + '</div>' +
       '<div style="font-size:0.9rem;margin-bottom:6px"><strong>Assigned:</strong><br>' + (peopleLine || '—') + '</div>' +
       (t.notes ? '<p style="margin:0;font-size:0.9rem">' + escapeHtml(t.notes) + '</p>' : '') +
       del +
@@ -298,7 +298,7 @@ function renderTerritoriesOnMap() {
     var latlngs = t.points.map(function (p) { return [p.lat, p.lng]; });
     var mine = isAssignedToMe(t);
     var poly = L.polygon(latlngs, {
-      color: mine ? '#8845a5' : '#4cb8b9',
+      color: mine ? '#8845a5' : '#4f7394',
       weight: 2,
       fillOpacity: mine ? 0.35 : 0.2
     });
@@ -357,7 +357,7 @@ function bindTerrPersonSearch() {
         !terrSelected.some(function (s) { return s.uid === p.uid; });
     }).slice(0, 10);
     if (!matches.length) {
-      results.innerHTML = '<div class="person-result-item" style="color:#7a8fac">No matches</div>';
+      results.innerHTML = '<div class="person-result-item" style="color:var(--muted)">No matches</div>';
       results.classList.add('open');
       return;
     }
@@ -479,7 +479,7 @@ function renderMyAssignments() {
   list.innerHTML = myAssignments.map(function (a) {
     return '<div class="req-card">' +
       '<h4 style="margin:0 0 6px">' + escapeHtml(a.territoryName || 'Soul winning area') + '</h4>' +
-      '<div style="font-size:0.85rem;color:#7a8fac;margin-bottom:6px">Assigned by ' + escapeHtml(a.createdByName || 'Leader') + '</div>' +
+      '<div style="font-size:0.85rem;color:var(--muted);margin-bottom:6px">Assigned by ' + escapeHtml(a.createdByName || 'Leader') + '</div>' +
       (a.notes ? '<p style="margin:0 0 8px;font-size:0.9rem">' + escapeHtml(a.notes) + '</p>' : '') +
       '<p style="margin:0 0 8px">Can you cover this area?</p>' +
       '<div class="req-actions">' +
@@ -532,7 +532,7 @@ function renderList() {
     return '<div class="lead-item">' +
       '<h3>' + escapeHtml(l.name) + ' ' + statusBadge(l.status) + '</h3>' +
       (l.phone ? '<div>' + escapeHtml(l.phone) + '</div>' : '') +
-      (l.address ? '<div style="color:#7a8fac;font-size:0.9rem">' + escapeHtml(l.address) + '</div>' : '') +
+      (l.address ? '<div style="color:var(--muted);font-size:0.9rem">' + escapeHtml(l.address) + '</div>' : '') +
       (l.notes ? '<p style="margin:8px 0 0;font-size:0.9rem">' + escapeHtml(l.notes) + '</p>' : '') +
       '<button type="button" class="btn-secondary menu-btn" style="margin-top:8px" onclick="openEdit(\'' + escapeJsSq(l.id) + '\')">Edit</button>' +
       '</div>';

@@ -51,7 +51,7 @@
       '<select id="recur-end" class="form-input"><option value="never">Never (no end date)</option><option value="until">On date</option><option value="count">After a number of times</option></select>' +
       '<input type="date" id="recur-until" class="form-input" style="display:none">' +
       '<input type="number" id="recur-count" class="form-input" min="1" max="500" placeholder="Number of occurrences" style="display:none">' +
-      '<p id="recur-summary" style="font-size:.8rem;color:#7a8fac;margin:6px 0 0"></p>' +
+      '<p id="recur-summary" style="font-size:.8rem;color:var(--muted);margin:6px 0 0"></p>' +
       '</div>' +
       '<label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-weight:600"><input type="checkbox" id="event-public"> Show on the public events page (no login)</label>' +
       '<p id="recur-scope-note" class="recur-badge" style="display:none"></p>';
@@ -165,11 +165,20 @@
 
   /* ---------- load + expand ---------- */
   window.loadEvents = async function () {
+    var statusEl = document.getElementById('calendar-status');
+    var S = window.TBCListState;
+    if (statusEl && S) S.loading(statusEl, 'Loading events…');
+    var failed = false;
     try {
       var snapshot = await db.collection('events').get();
       rawEvents = [];
       snapshot.forEach(function (doc) { rawEvents.push(Object.assign({ id: doc.id }, doc.data())); });
-    } catch (err) { console.error(err); }
+    } catch (err) { console.error(err); failed = true; }
+    if (statusEl && S) {
+      if (failed) S.error(statusEl, 'Could not load events right now. Check your connection and try again.', function () { window.loadEvents(); });
+      else if (!rawEvents.length) S.empty(statusEl, 'No events yet.');
+      else S.clear(statusEl);
+    }
     expandVisible();
     renderCalendar();
   };
@@ -185,6 +194,18 @@
       return r;
     };
   }
+
+  /* Does a volunteer request belong to the occurrence whose ORIGINAL date is occ?
+   * Series copies carry occurrenceDate (the original date). Moving an occurrence changes the
+   * request's date but not occurrenceDate, so match on occurrenceDate when present.
+   * Requests without occurrenceDate (the first occurrence's originals, or legacy docs) match when
+   * their date is the original date, or the occurrence's current (possibly moved) date cur. */
+  function requestForOccurrence(r, occ, cur) {
+    r = r || {};
+    if (r.occurrenceDate) return r.occurrenceDate === occ;
+    return r.date === occ || (!!cur && cur !== occ && r.date === cur);
+  }
+  if (typeof window !== 'undefined') window.TBCRequestForOccurrence = requestForOccurrence;
 
   /* ---------- edit / delete with scope ---------- */
   function findInstance(id) {
@@ -291,7 +312,7 @@
           try {
             var rs2 = await db.collection('scheduleRequests').where('eventId', '==', inst.seriesId).where('ministry', '==', inst.ministry || '').get();
             var b2 = db.batch(), n = 0;
-            rs2.forEach(function (doc) { if ((doc.data() || {}).date === inst.occurrenceDate) { b2.delete(doc.ref); n++; } });
+            rs2.forEach(function (doc) { if (requestForOccurrence(doc.data(), inst.occurrenceDate, inst.date)) { b2.delete(doc.ref); n++; } });
             if (n) await b2.commit();
           } catch (e) { console.warn(e); }
         }
@@ -506,7 +527,7 @@
             var rb = document.createElement('button');
             rb.type = 'button';
             rb.className = 'remind-btn';
-            rb.style.cssText = 'margin-top:6px;padding:6px 10px;border-radius:10px;border:1px solid #4cb8b9;background:transparent;color:#4cb8b9;font-weight:700;cursor:pointer';
+            rb.style.cssText = 'margin-top:6px;padding:6px 10px;border-radius:10px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-weight:700;cursor:pointer';
             var prefs = currentProfile.reminderPrefs || {};
             var on = Array.isArray(prefs.eventIds) && prefs.eventIds.indexOf(sid) !== -1;
             rb.textContent = on ? '🔔 Reminder on' : '🔕 Remind me';
@@ -526,7 +547,7 @@
           }
           if (isPublic(ev.seriesId ? (seriesDoc(ev.seriesId) || ev) : ev) && currentProfile && (currentProfile.role === 'admin' || (currentProfile.leaderOf || []).indexOf(ev.ministry) !== -1)) {
             var p = document.createElement('div');
-            p.style.cssText = 'font-size:.72rem;color:#7a8fac;margin-top:2px';
+            p.style.cssText = 'font-size:.72rem;color:var(--muted);margin-top:2px';
             p.textContent = '🌐 Public';
             kids[i].appendChild(p);
           }

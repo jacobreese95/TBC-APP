@@ -40,15 +40,15 @@ function render() {
         <button onclick="nextMonth()">Next →</button>
       </div>
       <div id="ministry-filters" style="margin-bottom:15px;"></div>
-      <div id="calendar-container" style="max-height:65vh; overflow-y:auto; border:1px solid #ddd; padding:10px;">
+      <div id="calendar-container" style="max-height:65vh; overflow-y:auto; border:1px solid var(--border); padding:10px;">
         <div id="calendar-grid" style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px;"></div>
       </div>
     `;
   } else if (currentPage === 'chat') {
     if (currentChatRoom) {
       content = `
-        <div style="padding:10px; background:#003087; color:white;">
-          <button onclick="backToChatList()" style="color:white;">← Back</button>
+        <div style="padding:10px; background:#003087; color:var(--on-color);">
+          <button onclick="backToChatList()" style="color:var(--on-color);">← Back</button>
           <h2>${currentChatRoom}</h2>
         </div>
         <div style="padding:15px; background:#f0f8ff;">
@@ -56,7 +56,7 @@ function render() {
           <div id="week-calendar" style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align:center;"></div>
         </div>
         <div id="chat-messages" style="height:40vh; overflow-y:scroll; padding:15px;"></div>
-        <div style="position:fixed; bottom:60px; left:0; right:0; background:white; padding:10px; border-top:1px solid #ddd;">
+        <div style="position:fixed; bottom:60px; left:0; right:0; background:var(--surface); padding:10px; border-top:1px solid var(--border);">
           <input type="text" id="chat-input" placeholder="Type message..." style="width:75%; padding:12px;" onkeypress="if(event.key==='Enter') sendMessage()">
           <button onclick="sendMessage()">Send</button>
         </div>
@@ -74,7 +74,7 @@ function render() {
   root.innerHTML = `
     <header><h1>TBC App</h1></header>
     <div class="container">${content}</div>
-    <div style="position:fixed; bottom:0; left:0; right:0; background:white; border-top:1px solid #ddd; display:flex; justify-content:space-around; padding:12px;">
+    <div style="position:fixed; bottom:0; left:0; right:0; background:var(--surface); border-top:1px solid var(--border); display:flex; justify-content:space-around; padding:12px;">
       <button onclick="switchPage('calendar')">📅 Calendar</button>
       <button onclick="switchPage('chat')">💬 Chat</button>
       <button onclick="switchPage('give')">💰 Give</button>
@@ -120,7 +120,7 @@ function renderFilters() {
   const container = document.getElementById('ministry-filters');
   let html = '';
   ministries.forEach(m => {
-    const active = selectedMinistries.includes(m) ? 'background:#003087;color:white;' : 'background:#e0e0e0;';
+    const active = selectedMinistries.includes(m) ? 'background:#003087;color:var(--on-color);' : 'background:var(--tab-bg);';
     html += `<button onclick="toggleFilter('${m}')" style="${active} padding:8px; margin:3px;">${m}</button>`;
   });
   container.innerHTML = html;
@@ -174,7 +174,7 @@ function renderCalendarGrid() {
   let html = '';
 
   const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  days.forEach(d => html += `<div style="text-align:center; font-weight:bold; background:#f0f0f0;">${d}</div>`);
+  days.forEach(d => html += `<div style="text-align:center; font-weight:bold; background:var(--panel-bg);color:var(--text);">${d}</div>`);
 
   for (let i = 1; i <= 31; i++) {
     let dayEvents = events.filter(e => e.day === i && e.month === currentMonth && e.year === currentYear);
@@ -182,7 +182,7 @@ function renderCalendarGrid() {
       dayEvents = dayEvents.filter(e => selectedMinistries.includes(e.ministry));
     }
     const hasEvent = dayEvents.length > 0 ? ' •' : '';
-    html += `<div style="border:1px solid #ddd; padding:8px; min-height:60px;" onclick="alert('Day ${i}')"><strong>${i}</strong>${hasEvent}</div>`;
+    html += `<div style="border:1px solid var(--border); padding:8px; min-height:60px;" onclick="alert('Day ${i}')"><strong>${i}</strong>${hasEvent}</div>`;
   }
   grid.innerHTML = html;
 }

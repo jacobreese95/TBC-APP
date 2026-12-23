@@ -1,25 +1,42 @@
+@import url("../home-logo.css");
 /* TBC Bible section – same church theme as app + dark mode */
 :root,
 [data-theme="light"] {
+  --topbar-h: calc(72px + env(safe-area-inset-top, 0px));
   --slate: #7a8fac;
   --sky: #7bafdd;
   --cream: #dedcd0;
   --charcoal: #404040;
   --lime: #b0dc77;
-  --teal: #4cb8b9;
+  --teal: #4cb8b9; /* brand accent teal, kept as a swatch */
+  --blue-strong: #4f7394; /* church site button fill, white text 5.0:1 */
+  --accent: #45627c; /* church site link blue: accent text/links, 4.6:1 on cream */
   --purple: #8845a5;
   --lilac: #ac8ce6;
   --white: #ffffff;
   --bg: #dedcd0;
   --surface: #ffffff;
   --text: #404040;
-  --muted: #7a8fac;
+  --muted: #516077; /* church site muted text, 4.6:1 on cream */
   --border: rgba(122, 143, 172, 0.35);
   --input-bg: #ffffff;
   --drawer-bg: #ffffff;
   --radius: 14px;
   --shadow: 0 4px 14px rgba(64, 64, 64, 0.12);
+  /* ux/styles-to-tokens: fixed values that must not flip in dark mode */
+  --on-color: #ffffff; /* white text/icons on colored fills (dark --white is #232833) */
+  --chip-bg: #eef2f6; /* light chip / hover background */
+  --blue-strong-a18: rgba(79, 115, 148, 0.18);
+  --blue-strong-a35: rgba(79, 115, 148, 0.35);
+  --blue-strong-a45: rgba(79, 115, 148, 0.45);
+  --shadow-drawer: -4px 0 20px rgba(0,0,0,0.15);
   --shadow-hover: 0 6px 20px rgba(64, 64, 64, 0.18);
+  /* ux/dark-mode-tokens: legacy Genesis study pages */
+  --panel-bg: #f8f8f8;
+  --hover-bg: #f5f5f5;
+  --placeholder: #757575;
+  --bible-heading: #1a3a5c;
+  --bible-btn: #003087;
 }
 
 [data-theme="dark"] {
@@ -29,6 +46,8 @@
   --charcoal: #e8eaed;
   --lime: #9bc95a;
   --teal: #3da8a9;
+  --blue-strong: #4f7394;
+  --accent: #8cc0ec; /* church site link-on-dark */
   --purple: #a56bc4;
   --lilac: #9b7fd4;
   --white: #232833;
@@ -42,9 +61,21 @@
   --radius: 14px;
   --shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
   --shadow-hover: 0 6px 20px rgba(0, 0, 0, 0.45);
+  /* ux/dark-mode-tokens */
+  --panel-bg: #161a22;
+  --hover-bg: #2a303c;
+  --placeholder: #9aa8bc;
+  --bible-heading: #8cc0ec;
+  --bible-btn: #003087;
 }
 
 * { box-sizing: border-box; }
+html {
+  scroll-padding-top: calc(var(--topbar-h) + 12px);
+}
+input, select, textarea, button, [tabindex] {
+  scroll-margin-top: calc(var(--topbar-h) + 12px);
+}
 
 body {
   font-family: "Outfit", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -56,12 +87,41 @@ body {
 }
 
 header {
-  background: linear-gradient(135deg, var(--teal) 0%, var(--sky) 55%, var(--lilac) 100%);
-  color: #ffffff;
-  padding: 18px 56px 18px 56px;
+  background: linear-gradient(135deg, var(--blue-strong) 0%, var(--sky) 55%, var(--lilac) 100%);
+  color: var(--on-color);
+  min-height: var(--topbar-h);
+  padding: calc(14px + env(safe-area-inset-top, 0px)) 118px 14px 118px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   text-align: center;
   box-shadow: var(--shadow);
-  position: relative;
+  position: sticky;
+  top: 0;
+  z-index: 1000;
+}
+@media (max-width: 519px) {
+  header {
+    padding-left: 66px;
+    padding-right: 118px;
+  }
+}
+/* Pages without a <header> (home, profile, login, signup, pending): give the fixed
+   top buttons a solid opaque top bar and push page content below it. */
+body:not(:has(> header)) {
+  padding-top: var(--topbar-h);
+}
+body:not(:has(> header))::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--topbar-h);
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  z-index: 1000;
+  pointer-events: none;
 }
 
 header h1 {
@@ -88,8 +148,8 @@ button,
 .soulwinning-btn {
   display: block;
   width: 100%;
-  background: linear-gradient(135deg, var(--teal) 0%, var(--sky) 100%);
-  color: #ffffff;
+  background: linear-gradient(135deg, var(--blue-strong) 0%, var(--sky) 100%);
+  color: var(--on-color);
   border: none;
   padding: 16px 20px;
   margin: 10px 0;
@@ -160,8 +220,8 @@ textarea {
 .search-bar:focus,
 input:focus,
 textarea:focus {
-  border-color: var(--teal);
-  box-shadow: 0 0 0 3px rgba(76, 184, 185, 0.25);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(79, 115, 148, 0.25);
 }
 
 .section,
@@ -177,7 +237,7 @@ textarea:focus {
 }
 
 .verse { cursor: pointer; }
-.verse:hover { border-color: var(--teal); box-shadow: var(--shadow); }
+.verse:hover { border-color: var(--accent); box-shadow: var(--shadow); }
 .verse strong { color: var(--purple); }
 .verse-text { font-size: 1.1rem; line-height: 1.55; margin: 8px 0 4px; color: var(--text); }
 .verse-menu {
@@ -189,7 +249,7 @@ textarea:focus {
 
 .word-block {
   background: var(--input-bg);
-  border-left: 4px solid var(--teal);
+  border-left: 4px solid var(--accent);
   padding: 12px 14px;
   margin: 10px 0;
   border-radius: 0 10px 10px 0;
@@ -218,55 +278,19 @@ textarea:focus {
 
 mark { background: var(--lime); padding: 0 3px; border-radius: 3px; }
 
-a { color: var(--teal); font-weight: 600; }
+a { color: var(--accent); font-weight: 600; }
 
 a:hover { color: var(--purple); }
 
 h2 { color: var(--text); font-size: 1.2rem; margin: 8px 0 12px; }
 
-.home-logo-btn {
-  position: fixed;
-  top: 10px;
-  left: 12px;
-  z-index: 2000;
-  display: block;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  overflow: hidden;
-  box-shadow: var(--shadow);
-  background: var(--surface);
-  padding: 2px;
-  text-decoration: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: transform 0.15s ease;
-}
-
-.home-logo-btn:active {
-  transform: scale(0.92);
-}
-
-.home-logo-btn img {
-  width: 54%;
-  height: 54%;
-  object-fit: contain;
-  border-radius: 0;
-  display: block;
-  filter: brightness(0);
-  opacity: .78;
-}
-[data-theme="dark"] .home-logo-btn img {
-  filter: none;
-  opacity: 1;
-}
+/* The top-left home logo button styles come from ../home-logo.css (shared with the app). */
 
 .hamburger {
   position: fixed;
-  top: 12px;
+  top: calc(14px + env(safe-area-inset-top, 0px));
   right: 14px;
-  z-index: 2000;
+  z-index: 1010;
   background: var(--surface);
   border: none;
   width: 44px;
@@ -304,7 +328,7 @@ h2 { color: var(--text); font-size: 1.2rem; margin: 8px 0 12px; }
   width: 280px;
   height: 100vh;
   background: var(--drawer-bg);
-  box-shadow: -4px 0 20px rgba(0,0,0,0.15);
+  box-shadow: var(--shadow-drawer);
   z-index: 2001;
   transition: right 0.35s cubic-bezier(0.4, 0, 0.2, 1);
   padding: 70px 0 20px;
@@ -327,7 +351,7 @@ h2 { color: var(--text); font-size: 1.2rem; margin: 8px 0 12px; }
 
 .nav-drawer a:hover {
   background: var(--input-bg);
-  color: var(--teal);
+  color: var(--accent);
 }
 
 .nav-overlay {
@@ -349,31 +373,31 @@ h2 { color: var(--text); font-size: 1.2rem; margin: 8px 0 12px; }
 }
 /* ===== Button tokens (ux/buttons-tokens) =====
    Shared primary / secondary / danger buttons, pill shaped like the website's .btn.
-   Primary uses a deeper teal so white labels reach 4.5:1 (white on #4cb8b9 is 2.4:1).
+   Primary uses the church website's --blue-strong so white labels reach 5.0:1.
    Every button keeps a 44px minimum touch target. Tiles, icon buttons, chips and
    segmented controls keep their own look. */
 :root,
 [data-theme="light"] {
-  --btn-primary-bg: #267071;
-  --btn-primary-bg-hover: #1f5d5e;
+  --btn-primary-bg: #4f7394;
+  --btn-primary-bg-hover: #3f5e7a;
   --btn-primary-fg: #ffffff;
   --btn-secondary-bg: var(--surface);
-  --btn-secondary-fg: #1f5d5e;
-  --btn-secondary-border: #267071;
+  --btn-secondary-fg: #45627c;
+  --btn-secondary-border: #4f7394;
   --btn-danger-bg: #b3261e;
   --btn-danger-bg-hover: #8f1e18;
   --btn-danger-fg: #ffffff;
   --btn-radius: 999px;
   --btn-min-height: 44px;
-  --header-bg: linear-gradient(135deg, var(--teal) 0%, var(--sky) 55%, var(--lilac) 100%);
+  --header-bg: linear-gradient(135deg, var(--blue-strong) 0%, var(--sky) 55%, var(--slate) 100%);
 }
 [data-theme="dark"] {
-  --btn-primary-bg: #267071;
-  --btn-primary-bg-hover: #1f5d5e;
+  --btn-primary-bg: #4f7394;
+  --btn-primary-bg-hover: #3f5e7a;
   --btn-primary-fg: #ffffff;
   --btn-secondary-bg: var(--surface);
-  --btn-secondary-fg: #8fd6d7;
-  --btn-secondary-border: #5fb9ba;
+  --btn-secondary-fg: #9fb8d1;
+  --btn-secondary-border: #7b9ab8;
   --btn-danger-bg: #c0392b;
   --btn-danger-bg-hover: #a93226;
   --btn-danger-fg: #ffffff;
@@ -479,7 +503,7 @@ button.back-link {
   background-image: none;
   border: 0;
   box-shadow: none;
-  color: #1f5d5e;
+  color: var(--accent);
   font-size: 0.98rem;
   font-weight: 700;
   text-decoration: none;
@@ -488,4 +512,62 @@ button.back-link {
 a.back-link:hover, button.back-link:hover { text-decoration: underline; background: none; filter: none; }
 a.back-link:focus-visible, button.back-link:focus-visible { outline: 3px solid var(--sky); outline-offset: 2px; }
 [data-theme="dark"] a.back-link,
-[data-theme="dark"] button.back-link { color: #8fd6d7; }
+[data-theme="dark"] button.back-link { color: var(--btn-secondary-fg); }
+
+/* Placeholders: browser default gray fails on dark input backgrounds */
+::placeholder { color: var(--placeholder); opacity: 1; }
+
+/* ux/dark-mode-tokens: verse references in dark mode (dark --purple #a56bc4 is 4.17:1 on the surface) */
+[data-theme="dark"] .verse strong { color: #c9a3ea; }
+
+
+/* Selects (fix/select-dark-styling; same as /style.css, the Bible pages load this stylesheet): WebKit draws a native select with its own light
+   background whatever background-color the CSS sets, so in dark mode selects showed as
+   near-white boxes with light text. Drop the native look and draw them like the text
+   inputs, with a custom chevron that follows the theme. */
+:root,
+[data-theme="light"] {
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%23404040' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+[data-theme="dark"] {
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%23e8eaed' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+html:root body select:not([hidden]) {
+  -webkit-appearance: none;
+  appearance: none;
+  background-color: var(--input-bg);
+  color: var(--text);
+  background-image: var(--select-chevron);
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 16px 16px;
+  padding-right: 38px;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  font-family: inherit;
+  cursor: pointer;
+}
+/* Admin Role / Approval Status selects: match the admin text inputs (the shared
+   input[type=text] rule gives those a 2px border, 12px radius and 12px 14px padding,
+   while .role-select gave the selects a 1px border and 8px radius). */
+html:root body select.role-select:not([hidden]) {
+  border: 2px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 38px 12px 14px;
+}
+/* Option lists: dark background and readable text where the browser allows it */
+html select option,
+html select optgroup {
+  background-color: var(--input-bg);
+  color: var(--text);
+}
+html:root body select:focus-visible:not([hidden]) {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+  border-color: var(--accent);
+}
+html:root body select:disabled:not([hidden]) {
+  opacity: 0.6;
+  cursor: not-allowed;
+}

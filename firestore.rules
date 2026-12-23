@@ -92,6 +92,10 @@ service cloud.firestore {
     function ownerSafeUpdate() {
       return !changedKeys().hasAny(privilegeKeys()) &&
              (isApproved() || !changedKeys().hasAny(avatarKeys())) &&
+             // Push review (Dec 22): the legacy users/{uid}.fcmTokens map sits on the profile,
+             // which every approved member can read. No client writes it any more (push.js uses
+             // users/{uid}/fcmTokens/{hash}), so owners may no longer add or change it.
+             !changedKeys().hasAny(['fcmTokens']) &&
              changedKeys().hasOnly([
                'name', 'email', 'phone', 'address', 'birthday', 'churchJoinedYear', 'churchJoinedDate',
                'photoURL', 'photoPath', 'photoUpdatedAt', 'theme', 'songs',
@@ -126,8 +130,21 @@ service cloud.firestore {
         allow read, write: if signedIn() && uid() == userId;
       }
       // Push tokens: owner only (never readable by other members).
+      // Push review (Dec 22): only approved members (or admins) may register or refresh a
+      // device token; pending owners may still read and delete their own. Token docs are
+      // limited to the fields push.js writes, with type and size checks.
+      function validFcmTokenDoc() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['token', 'platform', 'userAgent', 'createdAt', 'lastSeen', 'updatedAt']) &&
+               d.get('token', '') is string && d.get('token', '').size() > 0 && d.get('token', '').size() <= 4096 &&
+               optStr(d, 'platform', 120) && optStr(d, 'userAgent', 200) &&
+               (!('createdAt' in d) || d.createdAt is timestamp) &&
+               (!('lastSeen' in d) || d.lastSeen is timestamp) &&
+               (!('updatedAt' in d) || d.updatedAt is timestamp);
+      }
       match /fcmTokens/{tokenId} {
-        allow read, write: if signedIn() && uid() == userId;
+        allow read, delete: if signedIn() && uid() == userId;
+        allow create, update: if signedIn() && uid() == userId && isApproved() && validFcmTokenDoc();
       }
       match /reads/{readId} {
         allow read, write: if signedIn() && uid() == userId;
@@ -135,12 +152,6 @@ service cloud.firestore {
     }
 
     // ---------------- events ----------------
-    function isPublicEvent(d) {
-      // Decision (Jacob, Dec 22, 2026): only an explicit public == true is public.
-      // Safe option: only an explicit public == true is readable without login.
-      // Legacy events without the flag stay private until an admin marks them public.
-      return 'public' in d && d.public == true;
-    }
     // L3 (Security review, Dec 22): every field the app writes on events/{id}.
     function eventFields() {
       return ['date', 'title', 'description', 'ministry', 'time',
@@ -209,7 +220,13 @@ service cloud.firestore {
     }
 
     match /events/{eventId} {
-      allow get, list: if isApproved() || isPublicEvent(resource.data);
+      // Worker-only public events (Dec 22): events are readable only by approved members.
+      // Firestore reads return whole documents, so the old anonymous read of events with
+      // public == true exposed assignee fields (assignedUids, assignedPeople, assignedToUid/Name,
+      // assignmentStatus, songLeadUid/Name, role maps, createdByUid/Name). Signed-out visitors
+      // get public events only from the Worker's /api/public-events, which reads with the
+      // service account (bypasses rules) and returns a public-safe field allowlist.
+      allow get, list: if isApproved();
       allow create: if canManageEvent(request.resource.data) &&
                        request.resource.data.get('createdByUid', '') == uid() &&
                        validEvent(request.resource.data) &&
@@ -259,8 +276,13 @@ service cloud.firestore {
                          request.resource.data.get('text', '').size() > 0 &&
                          optStr(request.resource.data, 'name', 120) &&
                          optBool(request.resource.data, 'isPrayer') &&
-                         request.resource.data.keys().hasOnly(['text', 'name', 'uid', 'isPrayer', 'createdAt']);
-        allow update: if isAdmin();
+                         request.resource.data.keys().hasOnly(['text', 'name', 'uid', 'isPrayer', 'createdAt']) &&
+                         // createdAt gap (Dec 22): the Worker's 5-minute push recency check trusts createdAt,
+                         // so it must be the server time, never a client-chosen (e.g. future) value.
+                         request.resource.data.get('createdAt', null) == request.time;
+        // Admins may edit a message but may not change (or add/remove) createdAt.
+        allow update: if isAdmin() &&
+                         request.resource.data.get('createdAt', null) == resource.data.get('createdAt', null);
         allow delete: if isAdmin() || (canUseRoom(room) && resource.data.get('uid', '') == uid());
       }
       // Read receipts: everyone in the room can see them; only the owner writes their own.
@@ -275,6 +297,19 @@ service cloud.firestore {
     function convParts(cid) {
       return get(/databases/$(database)/documents/conversations/$(cid)).data.get('participants', []);
     }
+    // DM approved-recipient gap (Dec 22): SECURITY-RULES.md says DM participants must be approved.
+    // The recipient's users/{uid} doc must exist and have approved == true. A missing doc or a
+    // missing/non-true approved field denies (get() on a missing doc errors, which denies).
+    function dmUserApproved(u) {
+      return u is string && u.size() > 0 &&
+             get(/databases/$(database)/documents/users/$(u)).data.get('approved', false) == true;
+    }
+    // The participant who is not the caller. participants has exactly 2 distinct sorted uids and
+    // the caller is one of them (checked by validConversation / the message rules).
+    function dmOtherApproved(parts) {
+      return parts is list && parts.size() == 2 &&
+             dmUserApproved(parts[0] == uid() ? parts[1] : parts[0]);
+    }
     function validConversation(cid, d) {
       return d.participants is list && d.participants.size() == 2 &&
              d.participants[0] is string && d.participants[1] is string &&
@@ -285,18 +320,30 @@ service cloud.firestore {
     }
     match /conversations/{cid} {
       allow get, list: if isApproved() && uid() in resource.data.get('participants', []);
-      allow create: if isApproved() && validConversation(cid, request.resource.data);
+      // Both participants must be approved: the creator via isApproved(), the other via dmOtherApproved().
+      allow create: if isApproved() && validConversation(cid, request.resource.data) &&
+                       dmOtherApproved(request.resource.data.participants);
+      // Low (Dec 22): re-check the other participant on update too, so the lastMessage preview
+      // (and lastSenderId / lastMessageAt / participantNames) of a conversation with a pending,
+      // suspended or missing recipient cannot be changed. Applies to every update: the only client
+      // writes to conversations/{cid} are sendDM's merge sets; read markers live in the
+      // conversations/{cid}/reads/{uid} subcollection, which is unaffected.
       allow update: if isApproved() && uid() in resource.data.participants &&
                        request.resource.data.participants == resource.data.participants &&
-                       validConversation(cid, request.resource.data);
+                       validConversation(cid, request.resource.data) &&
+                       dmOtherApproved(resource.data.participants);
       allow delete: if isAdmin();
 
       match /messages/{msgId} {
         allow read: if isApproved() && uid() in convParts(cid);
+        // The recipient (the other participant) must still be approved.
         allow create: if isApproved() && uid() in convParts(cid) &&
+                         dmOtherApproved(convParts(cid)) &&
                          request.resource.data.get('senderId', '') == uid() &&
                          isStr(request.resource.data.get('text', ''), 4000) &&
-                         request.resource.data.text.size() > 0;
+                         request.resource.data.text.size() > 0 &&
+                         // createdAt gap (Dec 22): server time only (Worker DM push recency).
+                         request.resource.data.get('createdAt', null) == request.time;
         allow update: if false;
         allow delete: if isAdmin() || (isApproved() && resource.data.get('senderId', '') == uid());
       }
@@ -318,8 +365,12 @@ service cloud.firestore {
                        uid() in request.resource.data.participants &&
                        request.resource.data.get('recipientId', '') in request.resource.data.participants &&
                        request.resource.data.get('recipientId', '') != uid() &&
+                       // The recipient must be approved.
+                       dmUserApproved(request.resource.data.get('recipientId', '')) &&
                        isStr(request.resource.data.get('text', ''), 4000) &&
-                       request.resource.data.text.size() > 0;
+                       request.resource.data.text.size() > 0 &&
+                       // createdAt gap (Dec 22): server time only (Worker DM push recency, legacy path).
+                       request.resource.data.get('createdAt', null) == request.time;
       allow update: if false;
       allow delete: if isAdmin() || (isApproved() && resource.data.get('senderId', '') == uid());
     }

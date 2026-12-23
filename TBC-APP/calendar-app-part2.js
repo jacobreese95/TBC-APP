@@ -22,8 +22,22 @@ return !!ev.ministry&&(currentProfile.leaderOf||[]).indexOf(ev.ministry)!==-1;
 function tbcIsAnyLeader(){
 return !!currentProfile&&(currentProfile.role==='admin'||(currentProfile.leaderOf||[]).length>0);
 }
+var tbcEventSaving=false;
 async function addEvent(){
 if(!currentProfile)return;
+if(tbcEventSaving)return; // no double-submits
+var F=window.TBCForm;
+var saveBtn=document.getElementById('saveEventBtn');
+tbcEventSaving=true;
+if(F){F.setBusy(saveBtn,true,editingEventId?'Saving…':'Adding…');F.clearStatus('eventFormStatus');}
+try{
+await tbcAddEventInner();
+}finally{
+tbcEventSaving=false;
+if(F)F.setBusy(saveBtn,false);
+}
+}
+async function tbcAddEventInner(){
 const date=document.getElementById('event-date').value;
 const timeEl=document.getElementById('event-time');
 const time=(timeEl&&timeEl.value)?timeEl.value:'';
@@ -34,21 +48,21 @@ const isSchedule=SCHEDULE_MINISTRIES.includes(ministry);
 const isMusic=ministry==='Music Ministry';
 const song=(document.getElementById('event-song')&&document.getElementById('event-song').value||'').trim();
 const groupName=(document.getElementById('event-group-name')&&document.getElementById('event-group-name').value||'').trim();
-if(!date){alert('Please enter a date');return}
+if(!date){if(F)F.fieldError('event-date','Please enter a date.');else alert('Please enter a date');return}
 if(isMusic){
-if(!selectedPeople.length){alert('Please assign at least one person who will sing.');return}
-if(selectedPeople.length>=2&&!groupName){alert('Please enter a group name for this assignment.');return}
+if(!selectedPeople.length){if(F)F.fieldError('personSearch','Please assign at least one person who will sing.');else alert('Please assign at least one person who will sing.');return}
+if(selectedPeople.length>=2&&!groupName){if(F)F.fieldError('event-group-name','Please enter a group name for this assignment.');else alert('Please enter a group name for this assignment.');return}
 if(selectedPeople.length>=2){title=groupName+(song?' — '+song:'');}
 else{title=selectedPeople.map(p=>p.name).join(', ')+(song?' — '+song:'');}
 }else if(ministry==='Media'||ministry==='Nursery'||ministry==='Sentry'){
-}else if(!title){alert('Please enter a date and title');return}
+}else if(!title){if(F)F.fieldError('event-title','Please enter a title.');else alert('Please enter a date and title');return}
 const isAdmin=currentProfile.role==='admin';
 const leaderOf=currentProfile.leaderOf||[];
 if(editingEventId){
 var existing=allEvents.find(function(e){return e.id===editingEventId});
-if(!existing||!canEditEvent(existing)){alert('You cannot edit this event.');return}
-}else if(!isAdmin&&!leaderOf.includes(ministry)){alert('You can only create events for ministries you lead.');return}
-if(isSchedule&&ministry!=='Media'&&ministry!=='Nursery'&&ministry!=='Sentry'&&!selectedPeople.length){alert('Please assign at least one person for this schedule.');return}
+if(!existing||!canEditEvent(existing)){if(F)F.status('eventFormStatus','You cannot edit this event.','error');else alert('You cannot edit this event.');return}
+}else if(!isAdmin&&!leaderOf.includes(ministry)){if(F)F.status('eventFormStatus','You can only create events for ministries you lead.','error');else alert('You can only create events for ministries you lead.');return}
+if(isSchedule&&ministry!=='Media'&&ministry!=='Nursery'&&ministry!=='Sentry'&&!selectedPeople.length){if(F)F.fieldError('personSearch','Please assign at least one person for this schedule.');else alert('Please assign at least one person for this schedule.');return}
 let songMirrorFailed=false;
 try{
 const eventData={date,title,description:isMusic?'':desc,ministry,time:time||null,createdByUid:auth.currentUser.uid,createdByName:currentProfile.name||currentProfile.email||'Leader',createdAt:firebase.firestore.FieldValue.serverTimestamp()};
@@ -99,8 +113,11 @@ if(isSelf||tbcCanMirrorSongs()){try{await db.collection('users').doc(person.uid)
 }
 }
 if(!editingEventId&&typeof window.tbcOnEventCreated==='function'){try{await window.tbcOnEventCreated(eventRef.id);}catch(e){console.warn(e)}}
+// Event edits: tell members of the ministry (Worker checks the sender is a leader/admin; best effort).
+if(editingEventId&&window.TBCComms&&typeof window.TBCComms.notifyPush==='function'){try{window.TBCComms.notifyPush({kind:'event',eventId:editingEventId,action:'updated'});}catch(e){console.warn(e)}}
 var wasEdit=!!editingEventId;
-alert(wasEdit?'Event updated.':(isMusic&&groupName?'Saved group "'+groupName+'" with '+selectedPeople.length+' people.':'Event added!')+(songMirrorFailed?' (The song could not be added to the song lead\'s profile.)':''));
+var doneMsg=wasEdit?'Event updated.':(isMusic&&groupName?'Saved group "'+groupName+'" with '+selectedPeople.length+' people.':'Event added!')+(songMirrorFailed?' (The song could not be added to the song lead\'s profile.)':'');
+if(F)F.status('eventFormStatus',doneMsg,'success');else alert(doneMsg);
 if(typeof cancelEditEvent==='function'){cancelEditEvent();}
 else{
 document.getElementById('event-date').value='';
@@ -111,7 +128,7 @@ if(document.getElementById('event-song'))document.getElementById('event-song').v
 clearSelectedPeople();
 }
 await loadEvents();
-}catch(err){alert('Error: '+err.message)}
+}catch(err){console.error('addEvent',err);var em=F?F.friendlyError(err,'Could not save the event. Please try again.'):('Error: '+err.message);if(F)F.status('eventFormStatus',em,'error');else alert('Error: '+err.message)}
 }
 function loadMyRequests(){
 if(!auth.currentUser)return;
@@ -128,11 +145,11 @@ var isMusic=r.ministry==='Music Ministry';
 var isSongLead=!!r.isSongLead||(isMusic&&!r.groupName);
 var songBlock='';
 if(isMusic&&isSongLead){
-songBlock='<label class="form-label" for="req-song-'+escapeHtml(r.id)+'">Song for this assignment *</label><input type="text" id="req-song-'+escapeHtml(r.id)+'" class="form-input" placeholder="Enter the song" value="'+escapeHtml(r.song||'')+'"><p style="font-size:.8rem;color:#7a8fac;margin:0 0 8px">You are the song lead. Enter the song when you accept.</p>';
+songBlock='<label class="form-label" for="req-song-'+escapeHtml(r.id)+'">Song for this assignment *</label><input type="text" id="req-song-'+escapeHtml(r.id)+'" class="form-input" placeholder="Enter the song" value="'+escapeHtml(r.song||'')+'"><p style="font-size:.8rem;color:var(--muted);margin:0 0 8px">You are the song lead. Enter the song when you accept.</p>';
 }else if(isMusic&&r.groupName){
-songBlock='<p style="font-size:.85rem;color:#7a8fac;margin:0 0 8px">The song lead will choose the song. You only need to confirm availability.</p>';
+songBlock='<p style="font-size:.85rem;color:var(--muted);margin:0 0 8px">The song lead will choose the song. You only need to confirm availability.</p>';
 }
-return '<div class="req-card"><h4>'+escapeHtml(r.groupName||r.title||'Schedule')+(isSongLead&&r.groupName?' <span style="font-size:.75rem;background:#8845a5;color:#fff;border-radius:6px;padding:2px 8px">Song lead</span>':'')+(r.role?' <span style="font-size:.75rem;background:#4cb8b9;color:#fff;border-radius:6px;padding:2px 8px">'+escapeHtml(r.role)+'</span>':'')+'</h4><div style="font-size:.85rem;color:#7a8fac;margin-bottom:8px">'+escapeHtml(r.ministry||'')+' · '+escapeHtml(r.date||'')+(r.role?' · '+escapeHtml(r.role):'')+'</div>'+songBlock+'<p>Are you available?</p><div class="req-actions"><button type="button" class="btn-available" onclick="respondRequest(\''+escapeJsSq(r.id)+'\',\'available\',\''+escapeJsSq(r.eventId||'')+'\',\''+escapeJsSq(r.ministry||'')+'\','+(isSongLead?'true':'false')+')">Available</button><button type="button" class="btn-unavailable" onclick="respondRequest(\''+escapeJsSq(r.id)+'\',\'unavailable\',\''+escapeJsSq(r.eventId||'')+'\',\''+escapeJsSq(r.ministry||'')+'\',false)">Not available</button></div></div>';
+return '<div class="req-card"><h4>'+escapeHtml(r.groupName||r.title||'Schedule')+(isSongLead&&r.groupName?' <span style="font-size:.75rem;background:#8845a5;color:var(--on-color);border-radius:6px;padding:2px 8px">Song lead</span>':'')+(r.role?' <span style="font-size:.75rem;background:var(--blue-strong);color:var(--on-color);border-radius:6px;padding:2px 8px">'+escapeHtml(r.role)+'</span>':'')+'</h4><div style="font-size:.85rem;color:var(--muted);margin-bottom:8px">'+escapeHtml(r.ministry||'')+' · '+escapeHtml(r.date||'')+(r.role?' · '+escapeHtml(r.role):'')+'</div>'+songBlock+'<p>Are you available?</p><div class="req-actions"><button type="button" class="btn-available" onclick="respondRequest(\''+escapeJsSq(r.id)+'\',\'available\',\''+escapeJsSq(r.eventId||'')+'\',\''+escapeJsSq(r.ministry||'')+'\','+(isSongLead?'true':'false')+')">Available</button><button type="button" class="btn-unavailable" onclick="respondRequest(\''+escapeJsSq(r.id)+'\',\'unavailable\',\''+escapeJsSq(r.eventId||'')+'\',\''+escapeJsSq(r.ministry||'')+'\',false)">Not available</button></div></div>';
 }).join('');
 },function(err){console.error(err)});
 }

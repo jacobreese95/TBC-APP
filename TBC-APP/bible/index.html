@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="search/bible-search.css">
   <style>
     .main-buttons { display: flex; flex-direction: column; gap: 12px; margin: 18px 0; }
     .big-btn {
@@ -20,7 +21,7 @@
     .notes-btn {
       width: 100%;
       margin: 8px 0 0;
-      background: var(--btn-primary-bg, #267071) !important;
+      background: var(--btn-primary-bg, #4f7394) !important;
     }
     .search-hint {
       font-size: 0.82rem;
@@ -60,10 +61,28 @@
   <div class="container">
     <a class="back-link" data-nav-back href="../index.html">← Back to Home</a>
 
-    <input type="text" id="refSearch" class="search-bar" placeholder="Go to a verse (e.g. John 3:16)" autocomplete="off">
-    <p class="search-hint">Type a reference and press Go — or browse by testament below</p>
-    <p class="jump-error" id="jumpError">Could not find that reference. Try “John 3:16” or “Genesis 1”.</p>
-    <button type="button" class="big-btn" id="goBtn" style="margin-top:10px">Go to verse</button>
+    <form id="bibleSearchForm" role="search" action="reader.html">
+      <label class="bible-search-label" for="refSearch">Search the Bible</label>
+      <input type="search" id="refSearch" class="search-bar" placeholder="Search words or a verse (e.g. John 3:16)" autocomplete="off" enterkeyhint="search" aria-controls="searchResults" aria-describedby="searchHint">
+      <button type="submit" class="bible-search-submit">Search</button>
+    </form>
+    <p class="search-hint" id="searchHint">Type a reference like “John 3:16” or words you remember, even in modern wording</p>
+
+    <div class="search-filters" id="searchFilters" role="group" aria-label="Limit search to" hidden>
+      <button type="button" data-testament="" aria-pressed="true" class="on">All</button>
+      <button type="button" data-testament="OT" aria-pressed="false" aria-label="Old Testament only">OT</button>
+      <button type="button" data-testament="NT" aria-pressed="false" aria-label="New Testament only">NT</button>
+      <label class="visually-hidden" for="searchBook" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap">Book</label>
+      <select id="searchBook" aria-label="Limit to one book">
+        <option value="">Any book</option>
+      </select>
+    </div>
+
+    <div class="search-panel" id="searchPanel" hidden>
+      <p class="search-status" id="searchStatus" role="status" aria-live="polite"></p>
+      <ul class="search-results" id="searchResults" aria-label="Search results"></ul>
+      <button type="button" class="search-more" id="searchMore" hidden>Load more results</button>
+    </div>
 
     <div class="main-buttons">
       <button class="big-btn" onclick="window.location.href='old-testament/index.html'">Old Testament</button>
@@ -75,37 +94,12 @@
 
   <script src="data/books.js"></script>
   <script src="bible-chrome.js"></script>
+  <script src="search/bible-search-ui.js"></script>
   <script>
     function toggleMenu() {
       document.getElementById('navDrawer').classList.toggle('open');
       document.getElementById('navOverlay').classList.toggle('open');
     }
-
-    function jump() {
-      var q = document.getElementById('refSearch').value.trim();
-      var err = document.getElementById('jumpError');
-      err.style.display = 'none';
-      if (!q) return;
-      var parsed = parseBibleRef(q);
-      if (!parsed) {
-        var bookOnly = findKjvBook(q);
-        if (bookOnly) {
-          window.location.href = 'reader.html?book=' + encodeURIComponent(bookOnly.name) + '&chapter=1';
-          return;
-        }
-        err.style.display = 'block';
-        return;
-      }
-      var url = 'reader.html?book=' + encodeURIComponent(parsed.book.name) +
-        '&chapter=' + parsed.chapter;
-      if (parsed.verse) url += '&verse=' + parsed.verse;
-      window.location.href = url;
-    }
-
-    document.getElementById('goBtn').addEventListener('click', jump);
-    document.getElementById('refSearch').addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') jump();
-    });
   </script>
 <script src="../nav-back.js"></script>
 </body>

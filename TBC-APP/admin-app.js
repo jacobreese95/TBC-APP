@@ -17,6 +17,9 @@ function safeUrl(url) {
   return s;
 }
 
+        var adminSavedNotice = null; // success message to restore after the list re-renders
+        var adminSavingUids = {};
+
         function filterAdminUsers() {
             const container = document.getElementById('users-list');
             const countEl = document.getElementById('adminSearchCount');
@@ -29,7 +32,11 @@ function safeUrl(url) {
                 var email = (user.email || '').toLowerCase();
                 var phone = (user.phone || '').toLowerCase();
                 if (!q || name.indexOf(q) !== -1 || email.indexOf(q) !== -1 || phone.indexOf(q) !== -1) {
-                    container.appendChild(createUserCard(user));
+                    var card = createUserCard(user);
+                    container.appendChild(card);
+                    if (adminSavedNotice && adminSavedNotice.uid === user.uid && window.TBCForm) {
+                        window.TBCForm.status('user-status-' + user.uid, adminSavedNotice.text, 'success');
+                    }
                     shown++;
                 }
             });
@@ -99,6 +106,10 @@ function safeUrl(url) {
         function createUserCard(user) {
             const div = document.createElement('div');
             div.className = 'user-card ' + (user.approved ? 'approved' : 'pending');
+            // ux/admin-readability: status in words (plus the card tint), not color alone.
+            const statusBadge = user.approved
+                ? '<span class="status-badge is-approved"><span class="status-icon" aria-hidden="true">\u2713</span>Approved</span>'
+                : '<span class="status-badge is-pending"><span class="status-icon" aria-hidden="true">\u23f3</span>Pending approval</span>';
             div.dataset.uid = user.uid;
 
             const userMinistries = user.ministries || ['Whole Church'];
@@ -135,7 +146,7 @@ function safeUrl(url) {
 
             let profileHTML = '<div class="profile-fields">';
             profileHTML += '<label class="section-label" style="margin-top:0">Member info (admin can edit)</label>';
-            profileHTML += '<label class="section-label" for="name-' + user.uid + '" style="margin-top:6px;font-weight:500">Name</label>';
+            profileHTML += '<label class="section-label" for="name-' + user.uid + '" style="margin-top:6px;font-weight:500">Name <span class="tbc-req" aria-hidden="true">*</span></label>';
             profileHTML += '<input class="role-select" type="text" id="name-' + user.uid + '" value="' + nameVal + '" placeholder="Full name">';
             profileHTML += '<label class="section-label" for="birthday-' + user.uid + '" style="font-weight:500">Birthday</label>';
             profileHTML += '<input class="role-select" type="date" id="birthday-' + user.uid + '" value="' + birthdayVal + '">';
@@ -159,8 +170,8 @@ function safeUrl(url) {
                 profileHTML += '<img class="admin-avatar" id="avatar-img-' + user.uid + '" src="" alt="Photo" style="display:none">';
             }
             profileHTML += '<div style="flex:1">';
-            profileHTML += '<input type="file" accept="image/*" id="photo-file-' + user.uid + '" onchange="adminUploadPhoto(\'' + user.uid + '\', this)">';
-            profileHTML += '<div class="photo-status" id="photo-status-' + user.uid + '"></div>';
+            profileHTML += '<input type="file" accept="image/*" aria-label="Choose a profile photo for ' + escapeHtml(user.name || 'this member') + '" id="photo-file-' + user.uid + '" onchange="adminUploadPhoto(\'' + user.uid + '\', this)">';
+            profileHTML += '<div class="photo-status" id="photo-status-' + user.uid + '" role="status" aria-live="polite"></div>';
             profileHTML += '<input type="hidden" id="photoURL-' + user.uid + '" value="' + escapeHtml(photoURL) + '">';
             profileHTML += '</div></div>';
 
@@ -183,10 +194,11 @@ function safeUrl(url) {
                     <div>
                         <div class="user-name">${escapeHtml(user.name || 'No name')}${roleBadge}</div>
                         <div class="user-email">${escapeHtml(user.email || '')}</div>
+                        <div class="status-badges">${statusBadge}</div>
                     </div>
-                    <div style="text-align:right;font-size:0.85rem;">
+                    <div class="user-meta">
                         <div><strong>Role:</strong> ${escapeHtml(user.role || 'member')}</div>
-                        ${leaderOf.length ? `<div style="color:#4cb8b9;"><strong>Leads:</strong> ${escapeHtml(leaderOf.join(', '))}</div>` : ''}
+                        ${leaderOf.length ? `<div class="user-leads"><strong>Leads:</strong> ${escapeHtml(leaderOf.join(', '))}</div>` : ''}
                     </div>
                 </div>
 
@@ -216,7 +228,8 @@ function safeUrl(url) {
                 </select>
                 <p class="hint" id="approved-note-${user.uid}" style="display:none;">Promoting a member to Leader or Admin approves them automatically when saved.</p>
 
-                <button class="save-btn" onclick="saveUser('${user.uid}')">Save Changes</button>
+                <button class="save-btn" id="save-user-${user.uid}" onclick="saveUser('${user.uid}')">Save Changes</button>
+                <p class="tbc-form-status" id="user-status-${user.uid}" role="status" aria-live="polite" style="display:none"></p>
             `;
             return div;
         }
@@ -276,8 +289,8 @@ function safeUrl(url) {
             } catch (err) {
                 // Friendly message for Storage/network failures; the real error goes to the console.
                 var msg = (window.TBCImgFallback ? window.TBCImgFallback.friendlyUploadError(err, 'Admin profile photo upload failed') : (console.error(err), 'Photo uploads are temporarily unavailable. Please try again later.'));
-                if (status) status.textContent = msg;
-                alert(msg);
+                if (status) { status.textContent = msg; status.setAttribute('role', 'alert'); }
+                else alert(msg);
                 if (input) input.value = '';
             }
         };
@@ -308,6 +321,11 @@ function safeUrl(url) {
         };
 
         window.saveUser = async function(uid) {
+            const F = window.TBCForm;
+            const saveBtn = document.getElementById('save-user-' + uid);
+            if (adminSavingUids[uid] || (F && F.isBusy(saveBtn))) return; // no double-submits
+            adminSavedNotice = null;
+            if (F) F.clearStatus('user-status-' + uid);
             const role = document.getElementById('role-' + uid).value;
             const approvedEl = document.getElementById('approved-' + uid);
             const approved = approvedEl ? approvedEl.value === 'true' : false;
@@ -339,6 +357,20 @@ function safeUrl(url) {
             const songs = linesToList(songsEl);
             const musicGroupNames = linesToList(groupsEl);
 
+            const joinedVal = joinedEl ? String(joinedEl.value || '').trim() : '';
+            const phoneVal = phoneEl ? phoneEl.value.trim() : '';
+            if (nameEl && !nameEl.value.trim()) {
+                if (F) { F.fieldError(nameEl, 'Name is required.'); return; }
+            }
+            if (joinedEl && joinedVal && (!/^[0-9]{4}$/.test(joinedVal) || +joinedVal < 1900 || +joinedVal > new Date().getFullYear())) {
+                if (F) { F.fieldError(joinedEl, 'Enter a 4-digit year between 1900 and ' + new Date().getFullYear() + '.'); return; }
+            }
+            if (phoneEl && phoneVal && phoneVal.replace(/[^0-9]/g, '').length < 7) {
+                if (F) { F.fieldError(phoneEl, 'Enter a valid phone number, or leave it blank.'); return; }
+            }
+
+            adminSavingUids[uid] = true;
+            if (F) F.setBusy(saveBtn, true, 'Saving…');
             try {
                 const fields = {
                     role: role,
@@ -362,10 +394,22 @@ function safeUrl(url) {
                     ? window.TBCAdminUserUpdate.buildUserUpdate(fields, previousRole)
                     : Object.assign({}, fields, promoted ? { approved: true } : { approved: approved === true });
                 await db.collection('users').doc(uid).set(payload, { merge: true });
-                alert('User updated successfully!');
-                loadUsers();
+                adminSavingUids[uid] = false;
+                if (F) {
+                    adminSavedNotice = { uid: uid, text: 'Saved changes for ' + (fields.name || 'this member') + '.' };
+                    F.status('user-status-' + uid, adminSavedNotice.text, 'success');
+                } else {
+                    alert('User updated successfully!');
+                }
+                await loadUsers();
             } catch (err) {
-                alert('Error saving: ' + err.message);
+                console.error('saveUser', err);
+                const text = F ? F.friendlyError(err, 'Could not save this member. Please try again.') : ('Error saving: ' + err.message);
+                if (F) F.status('user-status-' + uid, text, 'error');
+                else alert('Error saving: ' + err.message);
+            } finally {
+                adminSavingUids[uid] = false;
+                if (F) F.setBusy(saveBtn, false);
             }
         };
 

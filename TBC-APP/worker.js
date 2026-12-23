@@ -1,3 +1,5 @@
+import { eventAudience, canAnnounceEvent, dedupeTokens, isDeadTokenResult, buildServiceAccountJwt, createRateLimiter, canUseRoom, constantTimeEqual, timestampMs } from './push-core.js';
+
 /**
  * Cloudflare Worker: static assets + YouTube API proxy + Webster 1828 proxy
  * Secrets: YOUTUBE_API_KEY, FCM_SERVICE_ACCOUNT (set with wrangler secret / Cloudflare dashboard, not in git)
@@ -16,7 +18,7 @@ export default {
     }
 
     if (url.pathname.startsWith('/api/youtube/')) {
-      return proxyYouTube(url, env);
+      return proxyYouTube(url, env, request);
     }
 
     if (url.pathname === '/api/webster1828' || url.pathname.startsWith('/api/webster1828/')) {
@@ -29,9 +31,12 @@ export default {
     if (url.pathname === '/api/push/run-reminders') {
       if (request.method !== 'POST') return json({ error: 'POST only' }, 405);
       const given = request.headers.get('X-Reminder-Secret') || '';
-      if (!env.REMINDER_TRIGGER_SECRET || given !== env.REMINDER_TRIGGER_SECRET) return json({ error: 'Forbidden' }, 403);
+      // P-7: constant-time comparison. Still fails closed when the secret is not configured.
+      const secretOk = !!env.REMINDER_TRIGGER_SECRET && given !== '' && await constantTimeEqual(given, env.REMINDER_TRIGGER_SECRET);
+      if (!secretOk) return json({ error: 'Forbidden' }, 403);
       try { return json(await runEventReminders(env, Date.now()), 200); }
-      catch (err) { return json({ ok: false, error: err.message }, 502); }
+      // P-8: log only the message; return a generic body.
+      catch (err) { console.error('run reminders failed', err && err.message); return json({ ok: false, error: 'reminders failed' }, 502); }
     }
 
     if (url.pathname === '/api/public-events') {
@@ -89,8 +94,10 @@ async function proxyWebster1828(url) {
       'public, max-age=86400'
     );
   } catch (err) {
+    // F-3: generic error body; details only in the log.
+    console.error('webster proxy failed', err && err.message);
     return json(
-      { word: word, found: false, error: err.message || 'Webster proxy failed' },
+      { word: word, found: false, error: 'Webster proxy failed' },
       502
     );
   }
@@ -138,50 +145,79 @@ function extractWebsterDefinition(html, word) {
   return { title: title, text: text };
 }
 
-async function proxyYouTube(url, env) {
+// YouTube Data API proxy for sermons.html. The API key (env.YOUTUBE_API_KEY) stays on the server.
+// Only the endpoints and query parameters the sermons page uses are allowed through.
+const YT_ALLOWED = {
+  search: ['part', 'channelId', 'eventType', 'type', 'order', 'maxResults'],
+  videos: ['part', 'id'],
+  playlistItems: ['part', 'playlistId', 'maxResults', 'pageToken'],
+  channels: ['part', 'id', 'forHandle', 'forUsername']
+};
+const YT_TIMEOUT_MS = 10000;
+
+function ytError(message, status) {
+  return json({ error: { message } }, status, 'no-store');
+}
+
+async function proxyYouTube(url, env, request) {
+  if (request && request.method !== 'GET') return ytError('GET only', 405);
   const key = env.YOUTUBE_API_KEY;
-  if (!key) {
-    return json(
-      {
-        error: {
-          message:
-            'YouTube API key is not configured on the server. Add YOUTUBE_API_KEY in Cloudflare Worker secrets.'
-        }
-      },
-      500
-    );
+  if (!key) return ytError('Sermons are not configured on the server', 503);
+
+  const rest = url.pathname.replace(/^\/api\/youtube\/?/, '').replace(/\/+$/, '');
+  if (!rest || rest.includes('/') || !Object.prototype.hasOwnProperty.call(YT_ALLOWED, rest)) {
+    return ytError('Invalid YouTube API path', 400);
+  }
+  const allowedParams = YT_ALLOWED[rest];
+  for (const name of url.searchParams.keys()) {
+    // A client-supplied key is ignored; anything else unknown is refused.
+    if (name.toLowerCase() === 'key') continue;
+    if (!allowedParams.includes(name)) return ytError('Unsupported YouTube API parameter', 400);
   }
 
-  const resource = url.pathname.replace(/^\/api\/youtube\/?/, '').split('/')[0];
-  const allowed = new Set(['search', 'videos', 'channels', 'playlistItems']);
-  if (!resource || !allowed.has(resource)) {
-    return json({ error: { message: 'Invalid YouTube API path' } }, 400);
-  }
-
-  const gUrl = new URL('https://www.googleapis.com/youtube/v3/' + resource);
-  url.searchParams.forEach((value, name) => {
-    if (name.toLowerCase() === 'key') return;
-    gUrl.searchParams.set(name, value);
+  const gUrl = new URL('https://www.googleapis.com/youtube/v3/' + rest);
+  const cacheUrl = new URL(url.origin + '/api/youtube/' + rest);
+  allowedParams.forEach((name) => {
+    const v = url.searchParams.get(name);
+    if (v != null) { gUrl.searchParams.set(name, v); cacheUrl.searchParams.set(name, v); }
   });
   gUrl.searchParams.set('key', key);
 
+  // Edge cache (keyed without the API key) so repeat visits don't spend YouTube quota.
+  let cache = null;
+  try { cache = typeof caches !== 'undefined' && caches.default ? caches.default : null; } catch (e) { cache = null; }
+  const cacheKey = new Request(cacheUrl.toString(), { method: 'GET' });
+  if (cache) {
+    const hit = await cache.match(cacheKey).catch(() => null);
+    if (hit) return hit;
+  }
+
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), YT_TIMEOUT_MS) : null;
   try {
-    const res = await fetch(gUrl.toString(), {
-      headers: { Accept: 'application/json' }
-    });
+    const res = await fetch(gUrl.toString(), { headers: { Accept: 'application/json' }, signal: ctrl ? ctrl.signal : undefined });
     const body = await res.text();
-    return new Response(body, {
-      status: res.status,
-      headers: {
-        'Content-Type': 'application/json',
-        'Cache-Control': res.ok ? 'public, max-age=120' : 'no-store'
-      }
+    if (!res.ok) {
+      // Generic body: never forward Google's error payload. Log only the status.
+      console.error('youtube proxy upstream status', res.status, rest);
+      return ytError('YouTube is unavailable right now', res.status >= 500 ? 502 : res.status);
+    }
+    let parsed;
+    try { parsed = JSON.parse(body); } catch (e) { return ytError('YouTube is unavailable right now', 502); }
+    // Live status changes quickly; completed streams and video details can be cached longer.
+    const live = rest === 'search' && url.searchParams.get('eventType') === 'live';
+    const ttl = live ? 60 : 300;
+    const out = new Response(JSON.stringify(parsed), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=' + ttl }
     });
+    if (cache) await cache.put(cacheKey, out.clone()).catch(() => {});
+    return out;
   } catch (err) {
-    return json(
-      { error: { message: err.message || 'YouTube proxy failed' } },
-      502
-    );
+    console.error('youtube proxy failed', err && err.name === 'AbortError' ? 'timeout' : (err && err.message));
+    return ytError('YouTube is unavailable right now', 502);
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 
@@ -280,18 +316,7 @@ async function verifyFirebaseIdToken(token) {
 let saTokenCache = { token: null, exp: 0 };
 async function getServiceAccountToken(sa) {
   if (saTokenCache.token && Date.now() < saTokenCache.exp) return saTokenCache.token;
-  const now = Math.floor(Date.now() / 1000);
-  const header = bytesToB64url(new TextEncoder().encode(JSON.stringify({ alg: 'RS256', typ: 'JWT' })));
-  const claims = bytesToB64url(new TextEncoder().encode(JSON.stringify({
-    iss: sa.client_email,
-    scope: 'https://www.googleapis.com/auth/firebase.messaging https://www.googleapis.com/auth/datastore',
-    aud: 'https://oauth2.googleapis.com/token',
-    iat: now,
-    exp: now + 3600
-  })));
-  const key = await crypto.subtle.importKey('pkcs8', pemToPkcs8(sa.private_key), { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
-  const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(header + '.' + claims));
-  const assertion = header + '.' + claims + '.' + bytesToB64url(sig);
+  const assertion = await buildServiceAccountJwt(sa);
   const res = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -347,13 +372,19 @@ async function fsListAll(path, tok) {
   } while (pageToken);
   return out;
 }
-async function fsRunQuery(structuredQuery, tok) {
-  const res = await fetch(FS_BASE + ':runQuery', {
+async function fsRunQuery(structuredQuery, tok, parentPath) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (tok) headers.Authorization = 'Bearer ' + tok;
+  const res = await fetch(FS_BASE + (parentPath ? '/' + parentPath : '') + ':runQuery', {
     method: 'POST',
-    headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({ structuredQuery })
   });
-  if (!res.ok) throw new Error('Firestore query failed: ' + res.status);
+  if (!res.ok) {
+    const err = new Error('Firestore query failed: ' + res.status);
+    err.status = res.status;
+    throw err;
+  }
   const rows = await res.json();
   return rows.filter(r => r.document).map(r => fsDoc(r.document));
 }
@@ -371,16 +402,18 @@ function roleOf(u) { return String((u && u.role) || '').toLowerCase(); }
 // Push tokens are stored in users/{uid}/fcmTokens/{hash}. Tokens saved earlier in the legacy
 // users/{uid}.fcmTokens map are still read (deduplicated) so existing devices keep receiving pushes.
 async function tokensForUser(uid, tok, compat, userDoc) {
-  const docs = await fsListAll('users/' + uid + '/fcmTokens', tok);
-  const out = docs.map(d => ({ token: d.token, path: 'users/' + uid + '/fcmTokens/' + d.id, uid })).filter(t => t.token);
+  // P-4: encode the uid so it cannot change the Firestore path.
+  const uidPath = 'users/' + encodeURIComponent(String(uid));
+  const docs = await fsListAll(uidPath + '/fcmTokens', tok);
+  const out = docs.map(d => ({ token: d.token, path: uidPath + '/fcmTokens/' + encodeURIComponent(String(d.id)), uid })).filter(t => t.token);
   const seen = new Set(out.map(t => t.token));
-  const u = userDoc || await fsGet('users/' + uid, tok).catch(() => null);
+  const u = userDoc || await fsGet(uidPath, tok).catch(() => null);
   const map = (u && u.fcmTokens) || {};
   Object.keys(map).forEach(id => {
     const t = map[id] && map[id].token;
     if (t && !seen.has(t)) { seen.add(t); out.push({ token: t, path: null, uid, id, legacy: true }); }
   });
-  return out;
+  return dedupeTokens(out);
 }
 
 async function sendFcm(tok, message) {
@@ -392,6 +425,50 @@ async function sendFcm(tok, message) {
   let j = {};
   try { j = await res.json(); } catch (e) {}
   return { ok: res.ok, status: res.status, error: j.error || null };
+}
+
+// Removes a token FCM reported as gone. Subcollection docs are deleted; legacy map entries are cleared.
+async function pruneToken(t, tok, compat) {
+  if (t.path) { await fsDelete(t.path, tok); return true; }
+  if (compat && t.id) {
+    const mask = 'updateMask.fieldPaths=' + encodeURIComponent('fcmTokens.' + t.id);
+    await fetch(FS_BASE + '/users/' + encodeURIComponent(String(t.uid)) + '?' + mask, {
+      method: 'PATCH', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: {} })
+    }).catch(() => {});
+    return true;
+  }
+  return false;
+}
+
+// At most 10 event announcements per leader/admin per 10 minutes, and one per event per action per minute
+// (stops double-sends from a retried save).
+//
+// P-3 (Security review, Dec 22): these limits, and the chat/DM limits below, are kept in Worker
+// memory and are therefore per isolate. Cloudflare runs many isolates across locations and
+// recycles them, so the limits are best effort, not a hard global cap. When a limiter's map
+// passes 5000 keys it now evicts only expired entries (see createRateLimiter in push-core.js),
+// so active counters are kept. A durable counter (Durable Object, KV, or a Firestore doc) would make it exact.
+const eventSendLimit = createRateLimiter(10, 10 * 60000);
+const eventDupLimit = createRateLimiter(1, 60000);
+// P-2: per-sender limits for chat and DM pushes, and one push per chat/DM message.
+const chatSendLimit = createRateLimiter(20, 10 * 60000);
+const dmSendLimit = createRateLimiter(20, 10 * 60000);
+const messageDupLimit = createRateLimiter(1, 10 * 60000);
+// P-1: a chat push must follow a message this sender posted in the room within this window.
+const CHAT_MESSAGE_MAX_AGE_MS = 5 * 60000;
+
+// F-1 (Security review, Dec 22): look the message up directly by the id the client sends, instead of
+// scanning an unordered limit-50 query (which missed new messages once a member had >50 in a room).
+// Returns the message only if it was written by this sender and is at most maxAgeMs old.
+function messageIsRecent(msg, nowMs, maxAgeMs) {
+  const ms = timestampMs(msg && msg.createdAt);
+  return Number.isFinite(ms) && ms <= nowMs + 60000 && nowMs - ms <= maxAgeMs;
+}
+async function chatMessageById(room, messageId, senderUid, tok, nowMs) {
+  const m = await fsGet('chats/' + encodeURIComponent(room) + '/messages/' + encodeURIComponent(messageId), tok);
+  if (!m || m.uid !== senderUid) return null;
+  if (!messageIsRecent(m, nowMs, CHAT_MESSAGE_MAX_AGE_MS)) return null;
+  return m;
 }
 
 async function handlePushSend(request, env) {
@@ -432,50 +509,78 @@ async function handlePushSend(request, env) {
       const toUid = String(body.toUid || '');
       const cid = String(body.cid || '');
       if (!toUid || !cid || cid !== [senderUid, toUid].sort().join('__')) return json({ ok: false, error: 'Bad conversation' }, 400);
+      // F-2: a missing messageId is rejected before any Firestore read.
+      const dmId = typeof body.messageId === 'string' ? body.messageId.trim() : '';
+      if (!dmId) return json({ ok: false, error: 'messageId is required' }, 400);
       // confirm a message from this sender exists in the thread (prevents spoofed pushes)
       // The app writes DMs to conversations/{cid}/messages. Also accept a legacy compat-mode
       // message in top-level messages/{id} so pushes keep working for older clients.
-      let exists = false;
-      const mid = encodeURIComponent(String(body.messageId || ''));
+      let dmMsg = null;
+      const mid = encodeURIComponent(dmId);
       const cm = await fsGet('conversations/' + encodeURIComponent(cid) + '/messages/' + mid, tok);
-      exists = !!cm && cm.senderId === senderUid;
-      if (!exists) {
+      if (cm && cm.senderId === senderUid) dmMsg = cm;
+      if (!dmMsg) {
         const m = await fsGet('messages/' + mid, tok);
-        exists = !!m && m.kind === 'dm' && m.senderId === senderUid && m.cid === cid;
+        if (m && m.kind === 'dm' && m.senderId === senderUid && m.cid === cid) dmMsg = m;
       }
-      if (!exists) return json({ ok: false, error: 'Message not found' }, 404);
-      recipients = [toUid];
+      if (!dmMsg) return json({ ok: false, error: 'Message not found' }, 404);
+      // F-2: same 5-minute max age as chat, so an old DM messageId cannot be replayed later.
+      if (!messageIsRecent(dmMsg, Date.now(), CHAT_MESSAGE_MAX_AGE_MS)) {
+        return json({ ok: false, error: 'Message is not recent' }, 404);
+      }
+      // P-2: one push per DM message, and a per-sender limit.
+      if (!messageDupLimit('dm:' + cid + ':' + dmId)) {
+        return json({ ok: true, configured: true, duplicate: true, sent: 0 }, 200);
+      }
+      if (!dmSendLimit(senderUid)) return json({ ok: false, error: 'Too many message notifications; try again later' }, 429);
+      // P-4: only approved recipients get DM pushes.
+      const recipient = await fsGet('users/' + encodeURIComponent(toUid), tok);
+      recipients = isApproved(recipient) ? [toUid] : [];
       title = senderName;
       text = 'Sent you a message';
       link = '/messages.html?to=' + encodeURIComponent(senderUid);
     } else if (kind === 'chat') {
       const room = String(body.room || '');
       if (!PUSH_ROOMS.includes(room)) return json({ ok: false, error: 'Unknown room' }, 400);
+      // P-1: the sender must be allowed in the room, the same way firestore.rules canUseRoom decides.
+      if (!canUseRoom(sender, room)) return json({ ok: false, error: 'Not a member of this room' }, 403);
+      // F-1: the client sends the id of the message it just saved.
+      const chatId = typeof body.messageId === 'string' ? body.messageId.trim() : '';
+      if (!chatId) return json({ ok: false, error: 'messageId is required' }, 400);
+      // P-1: and that message must be the sender's own and recent (the client calls this right after saving one).
+      const chatMsg = await chatMessageById(room, chatId, senderUid, tok, Date.now());
+      if (!chatMsg) return json({ ok: false, error: 'No recent message from this sender in this room' }, 404);
+      // P-2: one push per chat message (replays and retries are ignored), plus a per-sender limit.
+      if (!messageDupLimit('chat:' + room + ':' + chatMsg.id)) {
+        return json({ ok: true, configured: true, duplicate: true, sent: 0 }, 200);
+      }
+      if (!chatSendLimit(senderUid)) return json({ ok: false, error: 'Too many message notifications; try again later' }, 429);
       const users = await fsRunQuery({ from: [{ collectionId: 'users' }], where: { fieldFilter: { field: { fieldPath: 'approved' }, op: 'EQUAL', value: { booleanValue: true } } } }, tok);
       recipients = users.filter(u => {
         if (u.id === senderUid) return false;
         if (room === 'Whole Church' || roleOf(u) === 'admin') return true;
         return Array.isArray(u.ministries) && u.ministries.includes(room);
       }).map(u => u.id);
-      title = room + (body.prayer ? ' · Prayer request' : '');
-      text = senderName + (body.prayer ? ' posted a prayer request' : ' posted in ' + room);
+      // F-3: use the stored message's prayer flag, not the request body's.
+      const isPrayer = chatMsg.isPrayer === true;
+      title = room + (isPrayer ? ' · Prayer request' : '');
+      text = senderName + (isPrayer ? ' posted a prayer request' : ' posted in ' + room);
       link = '/chat-room.html?room=' + encodeURIComponent(room);
     } else if (kind === 'event') {
       const ev = await fsGet('events/' + encodeURIComponent(String(body.eventId || '')), tok);
       if (!ev) return json({ ok: false, error: 'Event not found' }, 404);
-      const isAdmin = roleOf(sender) === 'admin';
-      const leaderOf = Array.isArray(sender.leaderOf) ? sender.leaderOf : [];
-      if (!isAdmin && !leaderOf.includes(ev.ministry) && ev.createdByUid !== senderUid) {
-        return json({ ok: false, error: 'Not allowed to announce this event' }, 403);
+      // Leaders of this event's ministry, or admins, only (leadership is per group).
+      if (!canAnnounceEvent(sender, ev)) {
+        return json({ ok: false, error: 'Only leaders of this ministry or admins can announce this event' }, 403);
+      }
+      const action = body.action === 'updated' ? 'updated' : 'created';
+      if (!eventSendLimit(senderUid) || !eventDupLimit(ev.id + ':' + action)) {
+        return json({ ok: false, error: 'Too many event notifications; try again later' }, 429);
       }
       const users = await fsRunQuery({ from: [{ collectionId: 'users' }], where: { fieldFilter: { field: { fieldPath: 'approved' }, op: 'EQUAL', value: { booleanValue: true } } } }, tok);
-      recipients = users.filter(u => {
-        if (u.id === senderUid) return false;
-        if (!ev.ministry || ev.ministry === 'Whole Church' || roleOf(u) === 'admin') return true;
-        return Array.isArray(u.ministries) && u.ministries.includes(ev.ministry);
-      }).map(u => u.id);
-      title = 'New event: ' + (ev.title || ev.groupName || 'Church event');
-      text = (ev.ministry || '') + (ev.date ? ' · ' + ev.date : '') + (ev.recurrence ? ' (repeats)' : '');
+      recipients = eventAudience(users, ev, senderUid);
+      title = (action === 'updated' ? 'Event updated: ' : 'New event: ') + (ev.title || ev.groupName || 'Church event');
+      text = (ev.ministry || 'Whole Church') + (ev.date ? ' · ' + ev.date : '') + (ev.time ? ' ' + ev.time : '') + (ev.recurrence ? ' (repeats)' : '');
       link = '/calendar.html';
     }
 
@@ -485,6 +590,10 @@ async function handlePushSend(request, env) {
       const ts = await tokensForUser(uid, tok, compat);
       ts.forEach(t => targets.push(t));
     }
+    // One device signed in as two accounts should still get a single notification.
+    const uniqueTargets = dedupeTokens(targets);
+    targets.length = 0;
+    uniqueTargets.forEach(t => targets.push(t));
     for (const t of targets) {
       const r = await sendFcm(tok, {
         token: t.token,
@@ -495,23 +604,16 @@ async function handlePushSend(request, env) {
       if (r.ok) sent++;
       else {
         failed++;
-        const code = r.error && (r.error.status || '');
-        if (r.status === 404 || code === 'NOT_FOUND' || code === 'UNREGISTERED') {
-          if (t.path) { await fsDelete(t.path, tok); pruned++; }
-          else if (compat && t.id) {
-            // prune dead token from the user's map
-            const mask = 'updateMask.fieldPaths=' + encodeURIComponent('fcmTokens.' + t.id);
-            await fetch(FS_BASE + '/users/' + t.uid + '?' + mask, {
-              method: 'PATCH', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: {} })
-            }).catch(() => {});
-            pruned++;
-          }
+        if (isDeadTokenResult(r)) {
+          if (await pruneToken(t, tok, compat)) pruned++;
         }
       }
     }
     return json({ ok: true, configured: true, recipients: recipients.length, targets: targets.length, sent, failed, pruned }, 200);
   } catch (err) {
-    return json({ ok: false, configured: true, error: err.message || 'push failed' }, 502);
+    // P-8: don't expose upstream error details (paths, status codes) to the caller.
+    console.error('push send failed', err && err.message);
+    return json({ ok: false, configured: true, error: 'push failed' }, 502);
   }
 }
 
@@ -728,13 +830,58 @@ const recurrenceModule = { exports: {} };
 })(recurrenceModule);
 function loadRecurrence() { return recurrenceModule.exports && recurrenceModule.exports.expandEvent ? recurrenceModule.exports : null; }
 
+// Public feed time: the app stores `time` as "HH:MM" (from <input type=time>) or null.
+// Accept a few legacy shapes defensively: "H:MM", "H:MM AM/PM", or a Firestore timestamp /
+// ISO datetime (converted to America/Chicago wall time). Anything else is treated as no time.
+function publicEventTime(ev) {
+  const raw = ev.time;
+  if (typeof raw === 'string') {
+    const s = raw.trim();
+    let m = /^(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp]\.?[Mm]\.?)?$/.exec(s);
+    if (m) {
+      let h = parseInt(m[1], 10);
+      const mi = parseInt(m[2], 10);
+      if (m[3]) {
+        const pm = /^[Pp]/.test(m[3]);
+        if (h < 1 || h > 12) return null;
+        h = (h % 12) + (pm ? 12 : 0);
+      }
+      if (h > 23 || mi > 59) return null;
+      return String(h).padStart(2, '0') + ':' + String(mi).padStart(2, '0');
+    }
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s)) return chicagoHHMM(s);
+    return null;
+  }
+  if (raw && typeof raw === 'object' && typeof raw.toDate === 'function') return chicagoHHMM(raw.toDate().toISOString());
+  // Legacy alternate field names, only used when `time` is absent.
+  if (raw === undefined) {
+    for (const f of ['startTime', 'start']) {
+      if (typeof ev[f] === 'string' && ev[f]) { const t = publicEventTime({ time: ev[f] }); if (t) return t; }
+    }
+  }
+  return null;
+}
+function chicagoHHMM(iso) {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return null;
+  const p = chicagoPartsSafe(d);
+  return p;
+}
+function chicagoPartsSafe(d) {
+  const fmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Chicago', hour: '2-digit', minute: '2-digit', hour12: false });
+  return fmt.format(d).replace(/^24:/, '00:');
+}
+
 function publicSafeEvent(ev) {
   // Only non-personal fields are exposed publicly.
+  const time = publicEventTime(ev);
   const out = {
     id: ev.id,
     title: ev.title || ev.groupName || 'Church event',
     date: ev.date || '',
-    time: ev.time || null,
+    time: time,
+    // No stored time (null or absent) means the event has no set time; the app shows no time for it.
+    allDay: time === null,
     ministry: ev.ministry || 'Whole Church',
     description: ev.description || ''
   };
@@ -771,19 +918,129 @@ function isPublicEvent(ev) {
   return ev.public === true;
 }
 
+// ?view=series: one entry per stored event doc (series are NOT expanded; clients such as
+// events.html used to expand 'recurrence' themselves). Order: date ascending, then untimed (all-day)
+// events first, then time ascending, then title, then id, so the order is stable.
+// Dedupe only removes the same doc id listed twice (e.g. overlapping pages). Separate docs that
+// happen to share a title, date and rule are distinct events and are all kept.
+function publicSeriesFeed(rows) {
+  const seen = new Set();
+  const events = [];
+  rows.filter(isPublicEvent).forEach(ev => {
+    if (seen.has(ev.id)) return;
+    seen.add(ev.id);
+    events.push(publicSafeEvent(ev));
+  });
+  events.sort((a, b) =>
+    String(a.date).localeCompare(String(b.date)) ||
+    String(a.time || '').localeCompare(String(b.time || '')) ||
+    String(a.title).localeCompare(String(b.title)) ||
+    String(a.id).localeCompare(String(b.id)));
+  return events;
+}
+
+// Default feed (Dec 22, 2026, approved by the orchestrator): one entry per upcoming OCCURRENCE from
+// today through today + 90 days, by America/Chicago calendar date. Past one-off events are dropped.
+// Recurring series are expanded with the embedded recurrence module: cancelled occurrences are
+// omitted and moved occurrences appear on their new date with their overrides. Occurrence entries
+// carry no recurrence/exceptions/recurEnd, so a client that expands series itself (events.html)
+// treats them as plain events and cannot expand them twice. Same public === true filter, same
+// same-doc-id dedupe, same time normalization and same sort as the series view.
+const PUBLIC_FEED_DAYS = 90;
+function addDaysKey(key, n) {
+  const [y, m, d] = key.split('-').map(Number);
+  const x = new Date(Date.UTC(y, m - 1, d + n));
+  return x.toISOString().slice(0, 10);
+}
+function chicagoTodayKey(now) {
+  const p = chicagoParts(now || new Date());
+  return p.year + '-' + p.month + '-' + p.day;
+}
+function publicOccurrenceFeed(rows, now) {
+  const from = chicagoTodayKey(now);
+  const to = addDaysKey(from, PUBLIC_FEED_DAYS);
+  const R = loadRecurrence();
+  const seen = new Set();
+  const out = [];
+  rows.filter(isPublicEvent).forEach(ev => {
+    if (seen.has(ev.id)) return;
+    seen.add(ev.id);
+    if (!ev.date) return;
+    const safe = publicSafeEvent(ev);
+    const isSeries = !!(R && ev.recurrence && typeof ev.recurrence === 'object' && R.normalizeRule(ev.recurrence));
+    if (!isSeries) {
+      if (safe.date >= from && safe.date <= to) out.push(safe);
+      return;
+    }
+    // Expand the public-safe copy, so exception overrides pass through the same whitelist.
+    R.expandEvent(Object.assign({}, safe, { id: ev.id }), from, to).forEach(inst => {
+      const o = {
+        id: ev.id + '@' + inst.occurrenceDate,
+        seriesId: ev.id,
+        occurrenceDate: inst.occurrenceDate,
+        isRecurring: true,
+        title: inst.title || ev.groupName || 'Church event',
+        date: inst.date,
+        time: publicEventTime(inst),
+        ministry: inst.ministry || 'Whole Church',
+        description: inst.description || ''
+      };
+      o.allDay = o.time === null;
+      ['location', 'start', 'end', 'endTime'].forEach(f => { if (safe[f] !== undefined) o[f] = safe[f]; });
+      if (inst.isException) o.isException = true;
+      o.public = true;
+      out.push(o);
+    });
+  });
+  out.sort((a, b) =>
+    String(a.date).localeCompare(String(b.date)) ||
+    String(a.time || '').localeCompare(String(b.time || '')) ||
+    String(a.title).localeCompare(String(b.title)) ||
+    String(a.id).localeCompare(String(b.id)));
+  return { events: out, from, to };
+}
+
+function publicFeedResponse(rows, url, now) {
+  if (url && url.searchParams.get('view') === 'series') {
+    return { ok: true, configured: true, view: 'series', events: publicSeriesFeed(rows) };
+  }
+  const r = publicOccurrenceFeed(rows, now);
+  return { ok: true, configured: true, view: 'occurrences', from: r.from, to: r.to, days: PUBLIC_FEED_DAYS, events: r.events };
+}
+
 async function handlePublicEvents(request, env, url) {
   if (!env.FCM_SERVICE_ACCOUNT) {
-    return json({ ok: true, configured: false, events: [], reason: 'Server credentials not configured; public reads need firestore.rules to allow public events' }, 200);
+    try {
+      const rows = await fsRunQuery({
+        from: [{ collectionId: 'events' }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath: 'public' },
+            op: 'EQUAL',
+            value: { booleanValue: true }
+          }
+        }
+      }, null);
+      return json(publicFeedResponse(rows, url), 200, 'public, max-age=60');
+    } catch (err) {
+      if (err && (err.status === 401 || err.status === 403)) {
+        return json({ ok: true, configured: false, events: [], reason: 'Server credentials not configured; public reads need firestore.rules to allow public events' }, 200);
+      }
+      // F-3: generic error body; details only in the log.
+      console.error('public events failed', err && err.message);
+      return json({ ok: false, error: 'public events failed' }, 502);
+    }
   }
   let sa;
   try { sa = JSON.parse(env.FCM_SERVICE_ACCOUNT); } catch (e) { return json({ ok: false, error: 'Server credentials invalid' }, 500); }
   try {
     const tok = await getServiceAccountToken(sa);
     const all = await fsListAll('events', tok);
-    const events = all.filter(isPublicEvent).map(publicSafeEvent);
-    return json({ ok: true, configured: true, events }, 200, 'public, max-age=60');
+    return json(publicFeedResponse(all, url), 200, 'public, max-age=60');
   } catch (err) {
-    return json({ ok: false, error: err.message || 'failed' }, 502);
+    // F-3: generic error body; details only in the log.
+    console.error('public events failed', err && err.message);
+    return json({ ok: false, error: 'public events failed' }, 502);
   }
 }
 
@@ -885,7 +1142,11 @@ async function runEventReminders(env, scheduledTime) {
             data: { link: '/events.html', kind: 'reminder' },
             webpush: { fcm_options: { link: '/events.html' } }
           });
-          if (r.ok) sent++; else failed++;
+          if (r.ok) sent++;
+          else {
+            failed++;
+            if (isDeadTokenResult(r)) await pruneToken(t, tok, compat);
+          }
         }
       }
     }

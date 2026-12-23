@@ -27,21 +27,40 @@ if (!found) {
 console.log(`Using Firestore rules: ${path.relative(root, found) || found}`);
 
 const base = JSON.parse(fs.readFileSync(path.join(root, "firebase.json"), "utf8"));
+
+// Emulator port: RULES_EMULATOR_PORT overrides emulators.firestore.port in firebase.json.
+// Both rules suites read the port of the emulator that `emulators:exec` starts
+// (FIRESTORE_EMULATOR_HOST), so they follow this port, or the port in a --config file.
+const override = process.env.RULES_EMULATOR_PORT;
+if (override && !/^\d+$/.test(override)) {
+  console.error(`RULES_EMULATOR_PORT must be a port number, got: ${override}`);
+  process.exit(1);
+}
+const port = Number(override) || base.emulators?.firestore?.port || 8080;
+const portChanged = port !== (base.emulators?.firestore?.port || 8080);
+
 let configPath = path.join(root, "firebase.json");
 let tmpDir = null;
-if (path.resolve(root, base.firestore.rules) !== found) {
+if (path.resolve(root, base.firestore.rules) !== found || portChanged) {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tbc-rules-"));
   configPath = path.join(tmpDir, "firebase.json");
-  fs.writeFileSync(configPath, JSON.stringify({ ...base, firestore: { rules: found } }, null, 2));
+  const emulators = { ...(base.emulators || {}), firestore: { ...((base.emulators || {}).firestore || {}), port } };
+  // Rules paths inside the config are relative to the config file, so make them absolute.
+  const abs = (rel) => path.resolve(root, rel);
+  const cfg = { ...base, emulators, firestore: { rules: found } };
+  if (base.storage?.rules) cfg.storage = { ...base.storage, rules: abs(base.storage.rules) };
+  fs.writeFileSync(configPath, JSON.stringify(cfg, null, 2));
 }
-
-const port = base.emulators?.firestore?.port || 8080;
+if (portChanged) console.log(`Using Firestore emulator port ${port} (RULES_EMULATOR_PORT)`);
 const firebaseBin = path.join(root, "node_modules", ".bin", "firebase");
 const inner = "node --test --test-reporter=spec tests/rules/firestore.rules.suite.mjs";
 // Also run the visual editor content rules tests (tests/rules/content.test.cjs) against the same emulator.
-const innerAll = inner + " && node tests/rules/content.test.cjs";
+// Also run the DM unsend rules checks (tests/rules/dm-unsend.test.cjs) against the same emulator.
+const innerAll = inner + " && node tests/rules/content.test.cjs && node tests/rules/dm-unsend.test.cjs";
+// Extra firebase args (e.g. `-- --config other.json`) are passed through to emulators:exec.
+const extraArgs = process.argv.slice(2);
 const r = spawnSync(firebaseBin, [
-  "emulators:exec", "--only", "firestore", "--project", "demo-tbc-qa", "--config", configPath, innerAll,
+  "emulators:exec", "--only", "firestore", "--project", "demo-tbc-qa", "--config", configPath, ...extraArgs, innerAll,
 ], {
   cwd: root,
   stdio: "inherit",

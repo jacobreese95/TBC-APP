@@ -1,6 +1,6 @@
 # TBC-APP security rules (draft, not deployed)
 
-Branch `security/firestore-rules`. These files add Firestore and Storage security rules for Firebase project `tbc-app-60125`, plus emulator tests. **Nothing here is deployed.** Deploying is Jacob's manual step (see the end of this file).
+Branch `security/public-events-worker-only`, based on `main`. These files add Firestore and Storage security rules for Firebase project `tbc-app-60125`, plus emulator tests. **Nothing here is deployed.** Deploying is Jacob's manual step (see the end of this file).
 
 ## Admin detection
 `isAdmin()` is true when either:
@@ -23,7 +23,7 @@ Setting claims needs the Admin SDK (a service account) in a trusted local script
   - Update of privilege fields, and delete: admin only.
 - **users/{uid}/savedMusicGroups, fcmTokens, reads:** owner only.
 - **events**
-  - Read: approved members. Without login, only docs with an explicit `public == true`.
+  - Read: approved members only (`allow get, list: if isApproved()`). Signed-out visitors and signed-in but unapproved (pending) users cannot read any event doc, including events with `public == true`. See "Public events" below.
   - Create, edit, delete: admin, or an approved leader whose `leaderOf` includes the event's ministry. `createdByUid` must be the caller on create.
   - Event status (decision b, strict): `assignmentStatus` can be changed only by admins and approved leaders whose `leaderOf` includes the event's ministry. No assignee can change it: not an `assignedUids` member, not `assignedToUid`, not `songLeadUid`. Members record their reply on their own `scheduleRequests` doc instead.
   - Song lead song/title: the approved `songLeadUid` may change `song` and/or `title` only when the write does not change `assignmentStatus`. A write that includes `assignmentStatus` is denied.
@@ -37,11 +37,12 @@ Setting claims needs the Admin SDK (a service account) in a trusted local script
 - **chats/{room}/messages:** read and post only if the room is `Whole Church`, is in your `ministries` or `leaderOf`, or you are an admin. `uid` must be the caller. Text must be 1–4000 characters. Delete: the author or an admin.
 - **chats/{room}/reads/{uid}:** room members can read. Only the owner writes their own receipt.
 - **conversations/{cid}** (DMs)
-  - `cid` must equal the two sorted participant UIDs joined by `__`. Participants must be approved. Only participants can read.
+  - `cid` must equal the two sorted participant UIDs joined by `__`. Both participants must be approved: the creator must be approved (`isApproved()`), and the other participant's `users/{uid}` doc must exist with `approved == true`. Only participants can read.
+  - Updates to an existing conversation (for example the `lastMessage` preview that `comms.js` writes with a merge set) also require the other participant's `users/{uid}` doc to exist with `approved == true`. Read markers are stored in `conversations/{cid}/reads/{uid}`, not on the conversation doc, so marking a thread read is not affected.
   - `participants` cannot change.
-- **conversations/{cid}/messages:** participants only. `senderId` must be the caller. Messages cannot be edited.
+- **conversations/{cid}/messages:** participants only. `senderId` must be the caller. The recipient (the other participant) must be approved, so messages to a participant who is pending or was later suspended are denied. Messages cannot be edited.
 - **conversations/{cid}/reads/{uid}:** participants can read. Only the owner writes.
-- **messages/{id}** (compat-mode DMs): only participants can read. Create requires `kind == 'dm'`, `senderId == caller`, and the caller among the 2 participants.
+- **messages/{id}** (compat-mode DMs): only participants can read. Create requires `kind == 'dm'`, `senderId == caller`, the caller among the 2 participants, `recipientId` equal to the other participant, and that recipient's `users/{uid}.approved == true`.
 - **photos:** approved members read. Create requires `uploadedByUid == caller`. Update and delete: the uploader or an admin.
 - **musicGroups:** approved members read. Only the Music Ministry leader (`leaderOf`) and admins write, including the group's `songs`.
 - **soulWinningLeads:** approved members read and create their own. Update and delete: the creator or a Soul Winning leader/admin.
@@ -78,7 +79,7 @@ The original draft checks cover:
 - admin and claim-admin approval allowed;
 - cross-ministry chat denied;
 - own volunteer reply allowed and others' denied;
-- public events readable without login, private events denied;
+- public events readable without login, private events denied (superseded: see "Public events" below);
 - conversations, reads, and fcmTokens scoped;
 - Storage size, type, and ownership limits.
 
@@ -88,8 +89,8 @@ The original draft checks cover:
 3. **Approving test accounts:** `approve.mjs` has each account write its own `approved`/`role`. It will now fail. Test accounts must be approved by an admin.
 4. **Volunteer replies on events:** every member's write of `assignmentStatus` to an event is denied, including group members, `assignedToUid`, and the song lead. Replies belong on the member's own `scheduleRequests` doc, where the assignee may change `status`, `respondedAt`, and `song`. The committed `fix/rules-compat` `respondRequest()` still syncs status to the event. That sync is denied and its error is caught, while the reply on the request itself saves.
 5. **Song lead song on the event:** allowed only as a `song`/`title` write that does not include `assignmentStatus`, and only when `songLeadUid` is set.
-6. **Public events page** (`events.html`): it queries `where('public','==',true)`, which works without login. Its fallback query `where('ministry','==','Whole Church')` is denied without login. Legacy Whole Church events without a `public` field are not public until they are marked `public: true`.
-7. **Public event documents are returned whole.** Rules cannot hide fields, so a public event exposes `assignedPeople`, `assignedToName`, and similar fields to anonymous readers. Use the Worker's `/api/public-events` (`publicSafeEvent`) for anonymous visitors, or keep personal fields off public events.
+6. **Public events page** (`events.html`): on `fix/public-events-explicit-flag` it reads only the Worker's `/api/public-events` and never reads Firestore directly, so it keeps working with approved-only event reads. It needs the Worker's `FCM_SERVICE_ACCOUNT` secret to be set (see "Public events" below). Older versions of `events.html` that query Firestore `where('public','==',true)` without login stop working.
+7. **Public event documents were returned whole** (fixed on this branch). Rules cannot hide fields, so the old anonymous read of events with `public == true` exposed assignee fields. Event reads are now approved-only.
 8. **Per-occurrence `exceptions.<date>.public`:** rules can only check the series-level `public` flag.
 9. **Compat-mode comms:** the conversations query succeeds (empty is fine), so comms switches to `conversations` mode. Compat reads of other users' top-level `messages` are denied to non-participants, which is intended. Compat push tokens and read receipts stored on the user doc (`fcmTokens`, `dmReads`, `chatReads`) are still readable by approved members who can read that profile.
 10. **Cross-user `songs` update** (`calendar-app-part2.js:67`, which adds a song to the assigned song lead's profile): allowed only for the Music Ministry leader (`leaderOf`) and admins. Leaders of other ministries who schedule music would be denied, and the code already catches that error.
@@ -125,3 +126,103 @@ See `RULES.md`, which has the findings-to-fix table for the Security review of 8
 - Writes need `schemaVersion == 1`, `updatedAt == request.time`, an allowed `site`, and a `version` that starts at 1 and increases by exactly 1.
 - Legacy: `website/home` is public get only, admin-only list, admin create/update, no delete. `users/{uid}.websiteHome` can no longer be written by its owner.
 - Admin means the existing `isAdmin()`.
+
+## Public events: assignee exposure fix (branch `security/public-events-worker-only`)
+**Problem.** The previous rules let anyone read an event doc with `public == true`, without login. A Firestore read always returns the whole document, so an anonymous client got the assignee fields too: `assignedUids`, `assignedPeople` (uid, name, role), `assignedToUid`, `assignedToName`, `assignmentStatus`, `songLeadUid`, `songLeadName`, role maps such as `nurseryRoles`, `groupName`, and `createdByUid` / `createdByName`. `createdByName` falls back to the creator's email when the profile has no name.
+
+**Fix (Worker-only public reads).** `events/{eventId}` read is now `allow get, list: if isApproved();`. Signed-out visitors get public events only through the Worker's `GET /api/public-events`. The Worker reads `events` with the `FCM_SERVICE_ACCOUNT` service-account token, which bypasses rules, keeps only events with `public === true`, and returns the `publicSafeEvent()` allowlist: id, title, date, time, ministry, description, location, start, end, endTime, recurEnd, whitelisted recurrence keys, display-only exception overrides, and `public: true`.
+
+**Why not a `publicEvents` projection or a private subcollection.**
+- A `publicEvents/{eventId}` projection also closes the leak, but it needs a second copy kept in sync. On the Spark plan there are no Cloud Functions, so every create, edit, publish, un-publish, and delete path in the calendar, recurrence, and Nursery/Media/Sentry role scripts would have to write or delete the projection. Missed paths leave stale public entries. The rules can hide a stale projection on single-doc reads by checking the source event, but not on list queries without risking that one stale doc denies the whole list.
+- Moving assignee data to `events/{id}/private/assignments` means rewriting every read and write of assignment fields across the calendar and role scripts, and it still leaves names on the parent (`assignedToName`, `createdByName`, `groupName`).
+
+**Deploy order.**
+1. Set the Worker secret `FCM_SERVICE_ACCOUNT` (a service account with Firestore read access). Until it is set, `/api/public-events` returns `configured: false` and an empty list, and the public page shows "The public events list is not available yet." This is already the case today, before any rules change.
+2. Ship `fix/public-events-explicit-flag` (events.html reads only the Worker).
+3. Deploy these rules.
+
+No data migration is needed.
+
+**Interaction with assignment rules.** None. Event create, update, and delete rules, the leaders-only `assignmentStatus` rule, ministry-scoped leaders, `assignedUids` checks, the song lead's song/title edit, and scheduleRequests rules are unchanged.
+
+**Tests.** 297 tests, 297 passed on `main` at 1d25a27 (the "271" previously written here was stale). That is the previous 256, with 2 anonymous public-event expectations flipped to denied, plus 13 new checks:
+- anonymous and pending users cannot get, query (`public == true`), or list events, including a public event that carries assignee fields;
+- approved members and admins still can;
+- the assignmentStatus rules are unchanged.
+
+## Push notification token rules (branch `security/push-fcmtokens-rules`)
+
+- `users/{uid}/fcmTokens/{tokenId}`: the owner may read and delete. Only the owner who is
+  approved (`isApproved()`, which includes admins) may create or update, and only with the
+  fields `push.js` writes: `token` (non-empty string, max 4096), `platform` (max 120),
+  `userAgent` (max 200), `createdAt`/`lastSeen`/`updatedAt` (timestamps). Other users,
+  admins included, cannot read or write someone else's token docs.
+- The legacy `users/{uid}.fcmTokens` map is no longer writable by the owner (it sits on the
+  profile, which every approved member can read). Existing legacy entries stay readable
+  until an admin removes them.
+- `isPublicEvent()` in `firestore.rules` was unused and annotated as such. It was removed on `security/dm-approved-recipient`; the Worker's own `isPublicEvent()` in `TBC-APP/worker.js` is unchanged.
+- `TBC-APP/worker.js` L1b is already fixed on main (`isApproved` requires `approved === true`).
+
+**Tests.** 328 tests, 328 passed (297 previous + 31 new push-token checks).
+
+## Message createdAt rules (branch `security/message-createdat`)
+
+Built on `main` c1aad21 and includes the `security/push-fcmtokens-rules` changes above, so it
+supersedes that branch.
+
+The Worker accepts a chat or DM push only if the stored message's `createdAt` is at most
+5 minutes old. Before this change the rules did not check `createdAt` on message creates, so a
+client could store a future `createdAt` and replay the push later.
+
+- `chats/{room}/messages`, `conversations/{cid}/messages` and top-level `messages/{id}` (legacy
+  compat DMs): a create must include `createdAt` equal to `request.time` (the server time that
+  `serverTimestamp()` writes). A client-chosen future or past date, a string, or a missing
+  `createdAt` is denied.
+- Chat message updates (admins only) may not change, add or remove `createdAt`. DM and legacy DM
+  messages still cannot be updated at all.
+- The app already writes `createdAt: serverTimestamp()` on all three paths
+  (`chat-room-app.js`, `comms.js`), so no client change is needed.
+
+**Tests.** 351 tests, 351 passed (328 previous + 23 new createdAt checks). Three existing
+allowed-create checks that used a client `new Date()` (or no `createdAt`) now use
+`serverTimestamp()`, matching the app.
+
+## DM approved-recipient rules (branch `security/dm-approved-recipient`)
+
+Built on `main` a133c07 (includes PR #48, ccf3643). Local only; not pushed, merged or deployed.
+
+`SECURITY-RULES.md` said DM participants must be approved, but the rules only required the
+caller to be approved. An approved member could create a conversation with, or send DM messages
+to, a pending, suspended or non-existent user.
+
+- `conversations/{cid}` create: the creator must be approved (unchanged), and the other
+  participant's `users/{uid}` doc must exist with `approved == true`. The other participant is
+  taken from `participants`, the 2-uid sorted list that `comms.js` writes.
+- `conversations/{cid}/messages` create: the recipient (the participant who is not the sender)
+  must be approved, read from the parent conversation's `participants`.
+- Top-level `messages/{id}` create (legacy compat DMs, still allowed by the rules although
+  `comms.js` no longer selects compat mode): `recipientId` must be approved.
+- A missing user doc, a missing `approved` field, or `approved` other than boolean `true` denies.
+- Unchanged: participant membership, `cid`/participants shape, `senderId == caller`,
+  `createdAt == request.time`. Conversation updates are covered by the follow-up below.
+- The unused `isPublicEvent()` function was removed from `firestore.rules`.
+
+Document reads (`get`/`exists`) per request, worst case (limit 10 for a single-document request):
+conversation create 3, conversation update 3, conversation message create 4 (the parent
+conversation is read twice but cached), legacy message create 3.
+
+**Follow-up (Low): conversation updates.** `conversations/{cid}` update now also requires
+`dmOtherApproved(resource.data.participants)`, so the `lastMessage` preview (and `lastSenderId`,
+`lastMessageAt`, `updatedAt`, `participantNames`) of a conversation whose other participant is
+pending, suspended, missing, or not boolean-`true` approved cannot be changed by either side.
+The check applies to every update. The only client writes to the conversation doc are `sendDM`'s
+merge sets (`comms.js`); read/unread markers are written to `conversations/{cid}/reads/{uid}`,
+which keeps its own participant-only rule, so a reader can still mark a thread with a suspended
+sender as read. There is no admin update path (a non-participant admin is denied, as before);
+admin delete is unchanged. Message `createdAt` immutability is unchanged.
+
+**Tests.** 400 tests, 400 passed (381 previous + 19 new conversation-update checks). 7 of the new
+denial checks fail against the previous commit f0f656f. Content rules tests: 136/136.
+
+**Tests.** 381 tests, 381 passed (351 previous + 30 new DM approved-recipient checks). 14 of the
+new denial checks fail against the rules on `main` a133c07, which confirms the gap.

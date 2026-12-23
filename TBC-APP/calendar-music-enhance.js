@@ -37,14 +37,14 @@
       var groupMatches=(savedGroups||[]).filter(function(g){return (g.name||'').toLowerCase().indexOf(q)!==-1}).slice(0,8);
       var html='';
       if(groupMatches.length){
-        html+='<div style="padding:8px 14px;font-size:.75rem;font-weight:700;color:#8845a5;background:#f5eef8">Groups</div>';
-        html+=groupMatches.map(function(g){return '<div class="person-result-item" data-gid="'+escapeHtml(g.id)+'"><strong>'+escapeHtml(g.name)+'</strong> <span style="color:#7a8fac;font-size:.85rem">('+(g.members||g.memberUids||[]).length+' people)</span></div>'}).join('');
+        html+='<div style="padding:8px 14px;font-size:.75rem;font-weight:700;color:var(--purple-text);background:var(--group-label-bg)">Groups</div>';
+        html+=groupMatches.map(function(g){return '<div class="person-result-item" data-gid="'+escapeHtml(g.id)+'"><strong>'+escapeHtml(g.name)+'</strong> <span style="color:var(--muted);font-size:.85rem">('+(g.members||g.memberUids||[]).length+' people)</span></div>'}).join('');
       }
       if(peopleMatches.length){
-        html+='<div style="padding:8px 14px;font-size:.75rem;font-weight:700;color:#4cb8b9;background:#eef8f8">People</div>';
+        html+='<div style="padding:8px 14px;font-size:.75rem;font-weight:700;color:var(--accent);background:var(--chip-bg)">People</div>';
         html+=peopleMatches.map(function(p){return '<div class="person-result-item" data-uid="'+escapeHtml(p.uid)+'">'+escapeHtml(p.name)+'</div>'}).join('');
       }
-      if(!html){var hint=(savedGroups&&savedGroups.length)?('No matches for "'+escapeHtml(q)+'"'):'No saved groups yet — assign 2+ people, type a group name, Add Event';results.innerHTML='<div style="color:#7a8fac;padding:12px">'+hint+'</div>';results.classList.add('open');return}
+      if(!html){var hint=(savedGroups&&savedGroups.length)?('No matches for "'+escapeHtml(q)+'"'):'No saved groups yet — assign 2+ people, type a group name, Add Event';results.innerHTML='<div style="color:var(--muted);padding:12px">'+hint+'</div>';results.classList.add('open');return}
       results.innerHTML=html;
       results.querySelectorAll('.person-result-item[data-uid]').forEach(function(el){
         el.addEventListener('touchstart',function(e){e.preventDefault();selectPerson(el.getAttribute('data-uid'));},{passive:false});

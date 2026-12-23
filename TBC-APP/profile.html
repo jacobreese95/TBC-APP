@@ -30,7 +30,7 @@
             position: relative;
             overflow: hidden;
             background: var(--cream, #dedcd0);
-            border: 3px solid #4cb8b9;
+            border: 3px solid var(--blue-strong);
             box-shadow: 0 2px 10px rgba(0,0,0,.12);
         }
         .profile-pic-wrap img {
@@ -46,7 +46,7 @@
             align-items: center;
             justify-content: center;
             font-size: 3rem;
-            color: #7a8fac;
+            color: var(--muted);
         }
         .pic-actions {
             display: flex;
@@ -65,12 +65,12 @@
             display: none;
             text-align: center;
             font-size: 0.85rem;
-            color: #7a8fac;
+            color: var(--muted);
             margin: -8px 0 14px;
         }
         .pic-progress .bar-bg {
             height: 8px;
-            background: #e8eef2;
+            background: var(--tab-bg);
             border-radius: 6px;
             overflow: hidden;
             margin: 6px 0;
@@ -78,7 +78,7 @@
         .pic-progress .bar {
             height: 100%;
             width: 0%;
-            background: linear-gradient(135deg, #4cb8b9, #7bafdd);
+            background: linear-gradient(135deg, var(--blue-strong), #7bafdd);
             transition: width 0.15s;
         }
         .info-box {
@@ -92,6 +92,8 @@
             font-size: 0.95rem;
         }
     </style>
+<link rel="stylesheet" href="form-feedback.css">
+<script src="form-feedback.js"></script>
 </head>
 <body>
     <button class="hamburger" onclick="toggleMenu()" aria-label="Open menu">
@@ -125,22 +127,22 @@
                 <button type="button" class="menu-btn btn-secondary" onclick="document.getElementById('picLibrary').click()">📱 From Photos</button>
                 <button type="button" class="menu-btn" onclick="document.getElementById('picCamera').click()">📸 Take Photo</button>
             </div>
-            <p id="picLockedNote" style="display:none;text-align:center;color:#7a8fac;font-size:.85rem;margin:6px 0">Photo upload unlocks after an admin approves your account.</p>
+            <p id="picLockedNote" style="display:none;text-align:center;color:var(--muted);font-size:.85rem;margin:6px 0">Photo upload unlocks after an admin approves your account.</p>
             <input type="file" id="picLibrary" accept="image/*" style="display:none">
             <input type="file" id="picCamera" accept="image/*" capture="user" style="display:none">
             <div class="pic-progress" id="picProgress">
                 <div class="bar-bg"><div class="bar" id="picBar"></div></div>
                 <span id="picProgressText">Uploading…</span>
             </div>
-            <p id="picMsg" style="text-align:center;color:#4cb8b9;display:none;margin:0 0 12px;font-size:0.9rem;"></p>
+            <p id="picMsg" style="text-align:center;color:var(--accent);display:none;margin:0 0 12px;font-size:0.9rem;"></p>
 
-            <label>Name</label>
-            <input type="text" id="name" placeholder="Full name">
+            <label for="name">Name <span class="tbc-req" aria-hidden="true">*</span></label>
+            <input type="text" id="name" placeholder="Full name" required aria-required="true" autocomplete="name">
 
             <label>Birthday</label>
             <input type="date" id="birthday">
 
-            <label>Year Joined Church</label>
+            <label for="churchJoinedYear">Year Joined Church</label>
             <input type="number" id="churchJoinedYear" min="1900" max="2100" step="1" placeholder="e.g. 2015" inputmode="numeric">
 
             <label>Phone Number</label>
@@ -164,8 +166,8 @@
             <label>Songs (from groups &amp; solos)</label>
             <div id="songsBox" class="info-box">Loading…</div>
 
-            <button class="menu-btn" onclick="saveProfile()">Save Changes</button>
-            <p id="saveMsg" style="color:#4cb8b9; text-align:center; display:none;">Saved!</p>
+            <button type="button" class="menu-btn" id="saveProfileBtn" onclick="saveProfile()">Save Changes</button>
+            <p id="saveMsg" class="tbc-form-status" role="status" aria-live="polite" style="display:none;"></p>
         </div>
     </div>
 
@@ -231,7 +233,7 @@
         function showPicMsg(text, isError) {
             var el = document.getElementById('picMsg');
             el.textContent = text;
-            el.style.color = isError ? '#c62828' : '#4cb8b9';
+            el.style.color = isError ? '#c62828' : 'var(--accent)';
             el.style.display = 'block';
             setTimeout(function () { el.style.display = 'none'; }, 4000);
         }
@@ -426,6 +428,10 @@
         async function saveProfile() {
             const user = auth.currentUser;
             if (!user) return;
+            const F = window.TBCForm;
+            const btn = document.getElementById('saveProfileBtn');
+            if (F && F.isBusy(btn)) return; // no double-submits
+            if (F) F.clearStatus('saveMsg');
 
             const updates = {
                 name: document.getElementById('name').value.trim(),
@@ -436,10 +442,31 @@
                 theme: (typeof getAppTheme === 'function' ? getAppTheme() : 'light')
             };
 
-            await db.collection('users').doc(user.uid).update(updates);
-            const msg = document.getElementById('saveMsg');
-            msg.style.display = 'block';
-            setTimeout(() => msg.style.display = 'none', 2000);
+            if (!updates.name) {
+                if (F) { F.fieldError('name', 'Name is required.'); return; }
+            }
+            const yr = updates.churchJoinedYear;
+            if (yr && (!/^[0-9]{4}$/.test(yr) || +yr < 1900 || +yr > new Date().getFullYear())) {
+                if (F) { F.fieldError('churchJoinedYear', 'Enter a 4-digit year between 1900 and ' + new Date().getFullYear() + '.'); return; }
+            }
+            if (updates.phone && updates.phone.replace(/[^0-9]/g, '').length < 7) {
+                if (F) { F.fieldError('phone', 'Enter a valid phone number, or leave it blank.'); return; }
+            }
+            const run = async function () {
+                const msg = document.getElementById('saveMsg');
+                try {
+                    await db.collection('users').doc(user.uid).update(updates);
+                    if (F) F.status(msg, 'Profile saved.', 'success');
+                    else { msg.textContent = 'Saved!'; msg.style.display = 'block'; }
+                    setTimeout(() => { if (F) F.clearStatus(msg); else msg.style.display = 'none'; }, 4000);
+                } catch (e) {
+                    console.error('saveProfile', e);
+                    const text = F ? F.friendlyError(e, 'Could not save your profile. Please try again.') : 'Could not save your profile. Please try again.';
+                    if (F) F.status(msg, text, 'error');
+                    else { msg.textContent = text; msg.style.display = 'block'; }
+                }
+            };
+            if (F) await F.guard(btn, 'Saving…', run); else await run();
         }
 
         syncThemeButtons();
