@@ -478,6 +478,451 @@ service cloud.firestore {
                        (isApproved() && uid() in resource.data.get('assignedUids', []) &&
                         changedKeys().hasOnly(['assignedPeople']));
     }
+    function soulHouseOutcomes() {
+      return ['no_contact', 'left_flyer', 'talked_good', 'talked_bad', 'follow_up'];
+    }
+    function soulHousePath(houseId) {
+      return /databases/$(database)/documents/soulWinningHouses/$(houseId);
+    }
+    function territoryAssignedUidSet(tid) {
+      return get(/databases/$(database)/documents/soulWinningTerritories/$(tid)).data.get('assignedUids', []).toSet();
+    }
+    function memberCreateMatchesOneTerritory(d) {
+      return d.get('territoryIds', []) is list && d.territoryIds.size() == 1 &&
+        d.territoryIds[0] is string &&
+        d.get('assignedUids', []) is list &&
+        d.assignedUids.toSet() == territoryAssignedUidSet(d.territoryIds[0]) &&
+        uid() in d.assignedUids;
+    }
+    function canReadSoulHouse(data) {
+      return isSoulWinningManager() ||
+        (isApproved() && uid() in data.get('assignedUids', []));
+    }
+    function soulHouseMemberUpdateKeys() {
+      return ['lastVisitAt', 'lastOutcome', 'lastVisitorNames', 'summaryBullets',
+              'visitCount', 'legacyLeadIds', 'prayerRequest', 'updatedAt'];
+    }
+    function soulHouseKeys() {
+      return ['address', 'normalizedAddress', 'addressKey', 'lat', 'lng', 'buildingId', 'territoryIds',
+              'assignedUids', 'prayerRequest', 'lastVisitAt', 'lastOutcome', 'lastVisitorNames', 'summaryBullets',
+              'visitCount', 'legacyLeadIds', 'createdAt', 'createdByUid', 'updatedAt'];
+    }
+    function validSoulHouseWrite(d) {
+      return d.keys().hasOnly(soulHouseKeys()) &&
+        isStr(d.get('address', ''), 300) &&
+        isStr(d.get('normalizedAddress', ''), 300) &&
+        d.get('addressKey', '') is string && d.addressKey.size() > 0 && d.addressKey.size() <= 180 &&
+        d.lat is number && d.lat >= -90 && d.lat <= 90 &&
+        d.lng is number && d.lng >= -180 && d.lng <= 180 &&
+        optStr(d, 'buildingId', 120) &&
+        d.get('territoryIds', []) is list && d.get('territoryIds', []).size() <= 4 &&
+        d.get('assignedUids', null) is list && d.assignedUids.size() <= 200 &&
+        validSoulPrayerShape(d.get('prayerRequest', null)) &&
+        (!('lastOutcome' in d) || d.lastOutcome == null || d.lastOutcome in soulHouseOutcomes()) &&
+        d.get('visitCount', null) is int && d.visitCount >= 0 && d.visitCount <= 100000 &&
+        (!('lastVisitAt' in d) || d.lastVisitAt == null || (d.lastVisitAt is timestamp && d.lastVisitAt <= request.time)) &&
+        d.get('createdAt', null) is timestamp &&
+        d.get('updatedAt', null) == request.time &&
+        optList(d, 'lastVisitorNames', 20) &&
+        optList(d, 'summaryBullets', 2) &&
+        optList(d, 'legacyLeadIds', 50) &&
+        d.get('createdByUid', '') is string;
+    }
+    function validSoulPrayerShape(v) {
+      return v == null || v is bool || (
+        v is map &&
+        v.keys().hasOnly(['text', 'active', 'updatedAt', 'updatedByUid']) &&
+        v.get('text', '') is string && v.text.size() <= 500 &&
+        v.get('active', null) is bool &&
+        v.get('updatedAt', null) is timestamp &&
+        v.get('updatedByUid', '') is string
+      );
+    }
+    function prayerFreshIfMap(v) {
+      return !(v is map) || (v.get('updatedAt', null) == request.time && v.get('updatedByUid', '') == uid());
+    }
+    function prayerChangeAllowed() {
+      return !changedKeys().hasAny(['prayerRequest']) ||
+        prayerFreshIfMap(request.resource.data.get('prayerRequest', null));
+    }
+    function soulDecisionPath(id) {
+      return /databases/$(database)/documents/soulWinningDecisions/$(id);
+    }
+    function validSoulVisitWrite(d, houseId) {
+      return d.keys().hasOnly(['outcome', 'notes', 'visitorUids', 'visitorNames', 'outingId', 'decision', 'createdAt', 'createdByUid']) &&
+        d.get('createdByUid', '') == uid() &&
+        d.get('outcome', '') in soulHouseOutcomes() &&
+        d.get('createdAt', null) == request.time &&
+        optStr(d, 'notes', 2000) &&
+        optList(d, 'visitorUids', 20) &&
+        uid() in d.get('visitorUids', []) &&
+        optList(d, 'visitorNames', 20) &&
+        (!(('outingId') in d) || d.outingId == null || isStr(d.outingId, 120)) &&
+        (!('decision' in d) || d.decision == null || (
+          d.decision is string && d.decision.size() > 0 && d.decision.size() <= 120 &&
+          get(soulDecisionPath(d.decision)).data.get('houseId', '') == houseId &&
+          (isSoulWinningManager() || get(soulDecisionPath(d.decision)).data.get('createdByUid', '') == uid())
+        ));
+    }
+
+    match /soulWinningHouses/{houseId} {
+      // Houses that have not been backfilled yet have no assignedUids; managers can still read them.
+      allow read: if canReadSoulHouse(resource.data);
+      allow create: if validSoulHouseWrite(request.resource.data) &&
+                       prayerFreshIfMap(request.resource.data.get('prayerRequest', null)) &&
+                       request.resource.data.get('createdByUid', '') == uid() &&
+                       request.resource.data.get('createdAt', null) == request.time &&
+                       request.resource.data.addressKey == houseId &&
+                       (isSoulWinningManager() ||
+                        (isApproved() && memberCreateMatchesOneTerritory(request.resource.data)));
+      allow update: if validSoulHouseWrite(request.resource.data) &&
+                       prayerChangeAllowed() &&
+                       request.resource.data.get('createdByUid', '') == resource.data.get('createdByUid', '') &&
+                       request.resource.data.get('addressKey', '') == resource.data.get('addressKey', '') &&
+                       request.resource.data.get('createdAt', null) == resource.data.get('createdAt', null) &&
+                       (isSoulWinningManager() ||
+                        (canReadSoulHouse(resource.data) &&
+                         changedKeys().hasOnly(soulHouseMemberUpdateKeys())));
+      allow delete: if isSoulWinningManager();
+
+      match /visits/{visitId} {
+        allow read: if exists(soulHousePath(houseId)) &&
+                       canReadSoulHouse(get(soulHousePath(houseId)).data);
+        allow create: if exists(soulHousePath(houseId)) &&
+                         canReadSoulHouse(get(soulHousePath(houseId)).data) &&
+                         validSoulVisitWrite(request.resource.data, houseId);
+        allow update, delete: if isAdmin();
+      }
+    }
+
+    function soulPersonPath(id) {
+      return /databases/$(database)/documents/soulWinningPeopleMet/$(id);
+    }
+    function soulAgeGroups() { return ['adult', 'teen']; }
+    function soulDecisionTypes() {
+      return ['salvation', 'baptism_interest', 'rededication', 'church_visit_interest', 'other'];
+    }
+    function canReadSoulAssigned(data) {
+      return isSoulWinningManager() ||
+        (isApproved() && uid() in data.get('assignedUids', []));
+    }
+    function soulPersonKeys() {
+      return ['firstName', 'lastName', 'approxAgeGroup', 'phone', 'email', 'notes', 'homeHouseId',
+              'lat', 'lng', 'territoryIds', 'assignedUids', 'metAt', 'metByUids', 'metByNames',
+              'followUpWanted', 'prayerRequest', 'createdAt', 'createdByUid', 'updatedAt'];
+    }
+    function validSoulPersonWrite(d) {
+      return d.keys().hasOnly(soulPersonKeys()) &&
+        isStr(d.get('firstName', ''), 80) && d.firstName.size() > 0 &&
+        optStr(d, 'lastName', 80) &&
+        d.get('approxAgeGroup', '') in soulAgeGroups() &&
+        optStr(d, 'phone', 40) &&
+        optStr(d, 'email', 254) &&
+        optStr(d, 'notes', 2000) &&
+        d.get('territoryIds', []) is list && d.territoryIds.size() <= 4 &&
+        (!('lat' in d) || d.lat == null || (d.lat is number && d.lat >= -90 && d.lat <= 90)) &&
+        (!('lng' in d) || d.lng == null || (d.lng is number && d.lng >= -180 && d.lng <= 180)) &&
+        d.get('assignedUids', null) is list && d.assignedUids.size() <= 200 &&
+        d.get('metAt', null) is timestamp && d.metAt <= request.time &&
+        d.get('metByUids', null) is list && d.metByUids.size() > 0 && d.metByUids.size() <= 20 &&
+        optList(d, 'metByNames', 20) &&
+        d.get('followUpWanted', null) is bool &&
+        validSoulPrayerShape(d.get('prayerRequest', null)) &&
+        d.get('createdAt', null) is timestamp &&
+        d.get('updatedAt', null) == request.time &&
+        d.get('createdByUid', '') is string &&
+        (
+          (d.get('homeHouseId', null) is string && d.homeHouseId.size() > 0 && d.homeHouseId.size() <= 180) ||
+          ((!(('homeHouseId') in d) || d.homeHouseId == null) &&
+           d.lat is number && d.lng is number)
+        );
+    }
+    function soulPersonHomeHouseExists(d) {
+      return !(d.get('homeHouseId', null) is string) || exists(soulHousePath(d.homeHouseId));
+    }
+    function soulPersonMemberUpdateKeys() {
+      return ['lastName', 'phone', 'email', 'notes', 'followUpWanted', 'prayerRequest', 'updatedAt'];
+    }
+    function soulDecisionKeys() {
+      return ['personMetId', 'houseId', 'type', 'notes', 'decidedAt', 'recordedByUids', 'recordedByNames',
+              'outingId', 'assignedUids', 'territoryIds', 'createdAt', 'createdByUid'];
+    }
+    function decisionPersonLinkOk(d) {
+      return !(d.get('personMetId', null) is string) || (
+        (isSoulWinningManager() || uid() in get(soulPersonPath(d.personMetId)).data.get('assignedUids', [])) &&
+        (!(d.get('houseId', null) is string) ||
+          get(soulPersonPath(d.personMetId)).data.get('homeHouseId', '') == d.houseId)
+      );
+    }
+    function decisionTerritoryLinkOk(d) {
+      return d.get('territoryIds', null) is list && (
+        (d.get('houseId', null) is string &&
+          d.territoryIds.toSet() == get(soulHousePath(d.houseId)).data.get('territoryIds', []).toSet()) ||
+        ((!(('houseId') in d) || d.houseId == null) &&
+          d.get('personMetId', null) is string &&
+          d.territoryIds.toSet() == get(soulPersonPath(d.personMetId)).data.get('territoryIds', []).toSet())
+      );
+    }
+    function validSoulDecisionWrite(d) {
+      return d.keys().hasOnly(soulDecisionKeys()) &&
+        d.get('type', '') in soulDecisionTypes() &&
+        optStr(d, 'notes', 2000) &&
+        d.get('decidedAt', null) is timestamp && d.decidedAt <= request.time &&
+        d.get('recordedByUids', null) is list && d.recordedByUids.size() > 0 && d.recordedByUids.size() <= 20 &&
+        uid() in d.recordedByUids &&
+        optList(d, 'recordedByNames', 20) &&
+        (!(('outingId') in d) || d.outingId == null || isStr(d.outingId, 120)) &&
+        d.get('assignedUids', null) is list && d.assignedUids.size() <= 200 &&
+        (!(('territoryIds') in d) || (d.territoryIds is list && d.territoryIds.size() <= 4)) &&
+        d.get('createdAt', null) == request.time &&
+        d.get('createdByUid', '') == uid() &&
+        (
+          (d.get('houseId', null) is string && d.houseId.size() > 0 && exists(soulHousePath(d.houseId))) ||
+          (d.get('personMetId', null) is string && d.personMetId.size() > 0 && exists(soulPersonPath(d.personMetId)))
+        ) &&
+        (!(('houseId') in d) || d.houseId == null || (d.houseId is string && exists(soulHousePath(d.houseId)))) &&
+        (!(('personMetId') in d) || d.personMetId == null || (d.personMetId is string && exists(soulPersonPath(d.personMetId))));
+    }
+
+    match /soulWinningPeopleMet/{personId} {
+      allow read: if canReadSoulAssigned(resource.data);
+      allow create: if request.resource.data.get('createdByUid', '') == uid() &&
+                       request.resource.data.get('createdAt', null) == request.time &&
+                       uid() in request.resource.data.get('metByUids', []) &&
+                       validSoulPersonWrite(request.resource.data) &&
+                       soulPersonHomeHouseExists(request.resource.data) &&
+                       prayerFreshIfMap(request.resource.data.get('prayerRequest', null)) &&
+                       (isSoulWinningManager() ||
+                        (isApproved() &&
+                         (
+                           (request.resource.data.get('homeHouseId', null) is string &&
+                            request.resource.data.get('assignedUids', []) is list &&
+                            request.resource.data.assignedUids.toSet() == get(soulHousePath(request.resource.data.homeHouseId)).data.get('assignedUids', []).toSet() &&
+                            request.resource.data.get('territoryIds', []) is list &&
+                            request.resource.data.territoryIds.toSet() == get(soulHousePath(request.resource.data.homeHouseId)).data.get('territoryIds', []).toSet() &&
+                            uid() in request.resource.data.assignedUids) ||
+                           ((!(('homeHouseId') in request.resource.data) || request.resource.data.homeHouseId == null) &&
+                            memberCreateMatchesOneTerritory(request.resource.data))
+                         )));
+      allow update: if prayerChangeAllowed() &&
+                       request.resource.data.get('createdByUid', '') == resource.data.get('createdByUid', '') &&
+                       request.resource.data.get('createdAt', null) == resource.data.get('createdAt', null) &&
+                       request.resource.data.get('updatedAt', null) == request.time &&
+                       (
+                         (isSoulWinningManager() &&
+                          validSoulPersonWrite(request.resource.data) &&
+                          (request.resource.data.get('homeHouseId', null) == resource.data.get('homeHouseId', null) ||
+                           soulPersonHomeHouseExists(request.resource.data))) ||
+                         (canReadSoulAssigned(resource.data) &&
+                          changedKeys().hasOnly(soulPersonMemberUpdateKeys()) &&
+                          optStr(request.resource.data, 'lastName', 80) &&
+                          optStr(request.resource.data, 'phone', 40) &&
+                          optStr(request.resource.data, 'email', 254) &&
+                          optStr(request.resource.data, 'notes', 2000) &&
+                          request.resource.data.get('followUpWanted', null) is bool &&
+                          validSoulPrayerShape(request.resource.data.get('prayerRequest', null)))
+                       );
+      allow delete: if isSoulWinningManager();
+    }
+
+    match /soulWinningDecisions/{decisionId} {
+      allow read: if canReadSoulAssigned(resource.data);
+      allow create: if validSoulDecisionWrite(request.resource.data) &&
+                       decisionPersonLinkOk(request.resource.data) &&
+                       (isSoulWinningManager() ||
+                        (isApproved() &&
+                         decisionTerritoryLinkOk(request.resource.data) &&
+                         request.resource.data.get('assignedUids', []) is list &&
+                         uid() in request.resource.data.assignedUids &&
+                         (
+                           (request.resource.data.get('houseId', null) is string &&
+                            request.resource.data.assignedUids.toSet() == get(soulHousePath(request.resource.data.houseId)).data.get('assignedUids', []).toSet()) ||
+                           ((!(('houseId') in request.resource.data) || request.resource.data.houseId == null) &&
+                            request.resource.data.get('personMetId', null) is string &&
+                            request.resource.data.assignedUids.toSet() == get(soulPersonPath(request.resource.data.personMetId)).data.get('assignedUids', []).toSet())
+                         )));
+      allow update: if isAdmin() ||
+                       (isSoulWinningManager() &&
+                        changedKeys().hasOnly(['assignedUids', 'territoryIds']) &&
+                        request.resource.data.get('assignedUids', null) is list &&
+                        request.resource.data.assignedUids.size() <= 200 &&
+                        (!(('territoryIds') in request.resource.data) ||
+                          (request.resource.data.territoryIds is list && request.resource.data.territoryIds.size() <= 4)));
+      allow delete: if isAdmin();
+    }
+
+    function soulOutingPath(outingId) {
+      return /databases/$(database)/documents/soulWinningOutings/$(outingId);
+    }
+    function soulOutingStatuses() {
+      return ['planned', 'active', 'done', 'canceled'];
+    }
+    function soulOutingKeys() {
+      return ['territoryIds', 'title', 'startAt', 'meetingPoint', 'leaderUids', 'memberUids',
+              'createdByUid', 'createdAt', 'status', 'updatedAt'];
+    }
+    function validMeetingPoint(v) {
+      return v == null || (
+        v is map &&
+        v.keys().hasOnly(['label', 'lat', 'lng']) &&
+        optStr(v, 'label', 200) &&
+        (!('lat' in v) || v.lat == null || (v.lat is number && v.lat >= -90 && v.lat <= 90)) &&
+        (!('lng' in v) || v.lng == null || (v.lng is number && v.lng >= -180 && v.lng <= 180)) &&
+        ((v.get('lat', null) == null && v.get('lng', null) == null) ||
+          (v.lat is number && v.lng is number))
+      );
+    }
+    function validSoulOutingWrite(d) {
+      return d.keys().hasOnly(soulOutingKeys()) &&
+        d.get('territoryIds', []) is list && d.territoryIds.size() > 0 && d.territoryIds.size() <= 4 &&
+        isStr(d.get('title', ''), 120) && d.title.size() > 0 &&
+        d.get('startAt', null) is timestamp &&
+        validMeetingPoint(d.get('meetingPoint', null)) &&
+        d.get('leaderUids', null) is list && d.leaderUids.size() > 0 && d.leaderUids.size() <= 20 &&
+        d.get('memberUids', null) is list && d.memberUids.size() <= 200 &&
+        d.get('status', '') in soulOutingStatuses() &&
+        d.get('createdByUid', '') is string &&
+        d.get('createdAt', null) is timestamp &&
+        (!('updatedAt' in d) || d.updatedAt == null || d.updatedAt == request.time);
+    }
+    function canReadSoulOuting(data) {
+      return isSoulWinningManager() ||
+        (isApproved() && (uid() in data.get('memberUids', []) || uid() in data.get('leaderUids', [])));
+    }
+    function canManageSoulOuting(data) {
+      return isSoulWinningManager() || (isApproved() && uid() in data.get('leaderUids', []));
+    }
+    function canUseSoulOutingChat(outingId) {
+      return exists(soulOutingPath(outingId)) && canReadSoulOuting(get(soulOutingPath(outingId)).data);
+    }
+    function validSoulChatMessage(d) {
+      return d.keys().hasOnly(['senderId', 'senderName', 'text', 'clientId', 'createdAt']) &&
+        d.get('senderId', '') == uid() &&
+        isStr(d.get('text', ''), 4000) && d.text.size() > 0 &&
+        optStr(d, 'senderName', 200) &&
+        optStr(d, 'clientId', 128) &&
+        d.get('createdAt', null) == request.time;
+    }
+
+    match /soulWinningOutings/{outingId} {
+      allow read: if canReadSoulOuting(resource.data);
+      allow create: if isSoulWinningManager() &&
+                       validSoulOutingWrite(request.resource.data) &&
+                       request.resource.data.get('createdByUid', '') == uid() &&
+                       request.resource.data.get('createdAt', null) == request.time &&
+                       uid() in request.resource.data.leaderUids;
+      allow update: if canManageSoulOuting(resource.data) &&
+                       validSoulOutingWrite(request.resource.data) &&
+                       request.resource.data.get('createdByUid', '') == resource.data.get('createdByUid', '') &&
+                       request.resource.data.get('createdAt', null) == resource.data.get('createdAt', null) &&
+                       request.resource.data.get('territoryIds', []) == resource.data.get('territoryIds', []) &&
+                       changedKeys().hasOnly(['title', 'startAt', 'meetingPoint', 'leaderUids', 'memberUids', 'status', 'updatedAt']);
+      allow delete: if canManageSoulOuting(resource.data);
+    }
+
+    match /soulWinningChats/{outingId} {
+      allow read: if canUseSoulOutingChat(outingId);
+      allow write: if false;
+
+      match /messages/{msgId} {
+        allow read: if canUseSoulOutingChat(outingId);
+        allow create: if canUseSoulOutingChat(outingId) && validSoulChatMessage(request.resource.data);
+        allow update: if false;
+        allow delete: if isAdmin() ||
+                         (canUseSoulOutingChat(outingId) && resource.data.get('senderId', '') == uid());
+      }
+      match /reads/{readerId} {
+        allow read: if canUseSoulOutingChat(outingId);
+        allow write: if canUseSoulOutingChat(outingId) && uid() == readerId &&
+                        (request.method == 'delete' ||
+                          (request.resource.data.keys().hasOnly(['uid', 'readAt']) &&
+                           request.resource.data.get('uid', '') == uid() &&
+                           request.resource.data.get('readAt', null) == request.time));
+      }
+    }
+
+    function soulResearchStatuses() {
+      return ['queued', 'in_progress', 'done', 'failed', 'canceled'];
+    }
+    function soulResearchKeys() {
+      return ['houseId', 'personMetId', 'territoryIds', 'requestedByUid', 'createdAt', 'status', 'note', 'updatedAt'];
+    }
+    function validSoulResearchWrite(d) {
+      return d.keys().hasOnly(soulResearchKeys()) &&
+        d.get('houseId', '') is string && d.houseId.size() > 0 && d.houseId.size() <= 180 &&
+        exists(soulHousePath(d.houseId)) &&
+        (!(('personMetId') in d) || d.personMetId == null || (
+          d.personMetId is string && d.personMetId.size() > 0 && d.personMetId.size() <= 180 &&
+          exists(/databases/$(database)/documents/soulWinningPeopleMet/$(d.personMetId)) &&
+          get(/databases/$(database)/documents/soulWinningPeopleMet/$(d.personMetId)).data.get('homeHouseId', '') == d.houseId &&
+          get(/databases/$(database)/documents/soulWinningPeopleMet/$(d.personMetId)).data.get('approxAgeGroup', '') != 'teen'
+        )) &&
+        d.get('territoryIds', []) is list && d.territoryIds.size() > 0 && d.territoryIds.size() <= 4 &&
+        d.territoryIds.toSet() == get(soulHousePath(d.houseId)).data.get('territoryIds', []).toSet() &&
+        d.get('requestedByUid', '') is string &&
+        d.get('createdAt', null) is timestamp &&
+        d.get('status', '') in soulResearchStatuses() &&
+        optStr(d, 'note', 200) &&
+        (!('updatedAt' in d) || d.updatedAt == null || d.updatedAt == request.time);
+    }
+
+    match /soulWinningResearchRequests/{requestId} {
+      allow read: if isSoulWinningManager();
+      allow create: if isSoulWinningManager() &&
+                       validSoulResearchWrite(request.resource.data) &&
+                       request.resource.data.get('requestedByUid', '') == uid() &&
+                       request.resource.data.get('createdAt', null) == request.time &&
+                       request.resource.data.get('status', '') == 'queued';
+      allow update: if isSoulWinningManager() &&
+                       validSoulResearchWrite(request.resource.data) &&
+                       request.resource.data.get('requestedByUid', '') == resource.data.get('requestedByUid', '') &&
+                       request.resource.data.get('createdAt', null) == resource.data.get('createdAt', null) &&
+                       request.resource.data.get('houseId', '') == resource.data.get('houseId', '') &&
+                       request.resource.data.get('territoryIds', []) == resource.data.get('territoryIds', []) &&
+                       changedKeys().hasOnly(['status', 'note', 'updatedAt']);
+      allow delete: if isSoulWinningManager();
+    }
+
+    function soulTeamKeys() {
+      return ['name', 'leaderUids', 'memberUids', 'territoryIds', 'color', 'createdByUid', 'createdAt', 'updatedAt'];
+    }
+    function validHexColor(v) {
+      return v is string && v.matches('^#[0-9A-Fa-f]{6}$');
+    }
+    function validSoulTeamWrite(d) {
+      return d.keys().hasOnly(soulTeamKeys()) &&
+        isStr(d.get('name', ''), 60) && d.name.size() > 0 &&
+        d.get('leaderUids', null) is list && d.leaderUids.size() > 0 && d.leaderUids.size() <= 5 &&
+        d.get('memberUids', null) is list && d.memberUids.size() <= 50 &&
+        (!(('territoryIds') in d) || (d.territoryIds is list && d.territoryIds.size() <= 4)) &&
+        (!(('color') in d) || d.color == null || validHexColor(d.color)) &&
+        d.get('createdByUid', '') is string &&
+        d.get('createdAt', null) is timestamp &&
+        d.get('updatedAt', null) == request.time;
+    }
+    function canReadSoulTeam(data) {
+      return isSoulWinningManager() ||
+        (isApproved() && (uid() in data.get('memberUids', []) || uid() in data.get('leaderUids', [])));
+    }
+
+    match /soulWinningTeams/{teamId} {
+      allow read: if canReadSoulTeam(resource.data);
+      allow create: if isSoulWinningManager() &&
+                       validSoulTeamWrite(request.resource.data) &&
+                       request.resource.data.get('createdByUid', '') == uid() &&
+                       request.resource.data.get('createdAt', null) == request.time;
+      allow update: if validSoulTeamWrite(request.resource.data) &&
+                       request.resource.data.get('createdByUid', '') == resource.data.get('createdByUid', '') &&
+                       request.resource.data.get('createdAt', null) == resource.data.get('createdAt', null) &&
+                       (
+                         (isSoulWinningManager() &&
+                          changedKeys().hasOnly(['name', 'leaderUids', 'memberUids', 'territoryIds', 'color', 'updatedAt'])) ||
+                         (isApproved() && uid() in resource.data.get('leaderUids', []) &&
+                          changedKeys().hasOnly(['name', 'color', 'updatedAt']))
+                       );
+      allow delete: if isSoulWinningManager();
+    }
+
     match /soulWinningAssignments/{aid} {
       allow get, list: if isApproved() && (isSoulWinningManager() ||
                          resource.data.get('assignedToUid', '') == uid() ||
