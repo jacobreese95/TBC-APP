@@ -41,7 +41,7 @@ const LOOKALIKE = {
   '\u1d0b': 'k', '\u029f': 'l', '\u1d0d': 'm', '\u0274': 'n', '\u1d0f': 'o', '\u1d18': 'p', '\u0280': 'r', '\ua731': 's', '\u1d1b': 't',
   '\u1d1c': 'u', '\u1d20': 'v', '\u1d21': 'w', '\u028f': 'y', '\u1d22': 'z',
   '\u0251': 'a', '\u0269': 'i', '\u0131': 'i', '\u028a': 'u', '\u0263': 'y', '\u014b': 'n',
-  '\u01dd': 'e', '\u0259': 'e', '\u0261': 'g', '\u0254': 'o', '\u025b': 'e', '\u0280': 'r',
+  '\u01dd': 'e', '\u0259': 'e', '\u0261': 'g', '\u0254': 'o', '\u025b': 'e',
 };
 const LATIN_LETTER_ALLOW = new Set(['ß', 'æ', 'ø', 'œ', 'đ', 'ł', 'þ', 'ð']);
 const AGE_TOKEN = '(?:1[0-7]|[0-9]|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)';
