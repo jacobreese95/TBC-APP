@@ -183,3 +183,13 @@ Jacob's decision (Dec 22): older Whole Church events with no public flag must NO
 - Client: new events are announced as before (`tbcOnEventCreated`); edits in `calendar-app-part2.js` now send `action:'updated'`.
 - Shared logic is in `TBC-APP/push-core.js` (imported by `worker.js`).
 - Tests: `tests/unit/event-push.test.mjs`, `tests/push-permission.spec.js`.
+
+## Recurrence parity test (branch `test/recurrence-parity`, Dec 22, 2026)
+
+`worker.js` embeds a copy of `calendar-recurrence.js` for the reminder cron (and the public feed). `tests/unit/recurrence-parity.test.mjs` (4 tests, runs in `npm test`) fails if the copies drift:
+- source text is identical (ignoring trailing whitespace and line endings);
+- both expose the same API;
+- `normalizeRule`, `occurrenceDates`, `lastPossibleDate` and `describe` agree on 70 sample start/rule combinations;
+- `expandEvent` and `expandAll` agree across 3 ranges, with cancelled and moved occurrences.
+
+Checked: changing `calendar-recurrence.js` alone makes 3 of the 4 tests fail. Tests only; no service worker bump.
