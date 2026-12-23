@@ -27,10 +27,6 @@ service cloud.firestore {
     function isApproved() {
       return isAdmin() || (hasProfile() && me().get('approved', false) == true);
     }
-    // Leader of a ministry: admin, or approved user whose leaderOf contains it.
-    function leadsMinistry(m) {
-      return isAdmin() || (isApproved() && m is string && m in me().get('leaderOf', []));
-    }
     // Music song/group manager: admin, or approved user who LEADS Music Ministry.
     // (Previously also role=='leader' && 'Music Ministry' in ministries, i.e. a leader of
     // another group who is merely a Music member. Removed per decision 1: leadership is
