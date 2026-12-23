@@ -30,6 +30,20 @@
     });
   }
 
+  // fix/series-edit-assignee: fill the role slots from an existing event when editing.
+  window.tbcPrefillRoleAssignments = (function (prev) {
+    return function (ministry, people) {
+      if (ministry !== 'Nursery') { if (typeof prev === 'function') prev(ministry, people); return; }
+      clearNurseryAssignments();
+      (people || []).forEach(function (p) {
+        var i = NURSERY_ROLES.indexOf(p.role);
+        if (i === -1 || !p.uid) return;
+        nurseryAssignments[p.role] = { uid: p.uid, name: p.name };
+        renderNurseryRoleChip(i, p.role);
+      });
+    };
+  })(window.tbcPrefillRoleAssignments);
+
   function renderNurseryRoleChip(roleIndex, role) {
     var chip = document.getElementById('nurseryRole' + roleIndex + 'Chip');
     if (!chip) return;
