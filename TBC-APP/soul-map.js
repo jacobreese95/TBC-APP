@@ -400,7 +400,31 @@
     this.streetGraph = null;
     this._ready = null;
     this._styleWaiters = [];
+    this._overlayCache = {
+      territories: [],
+      leads: [],
+      houses: [],
+      coverage: [],
+      coverageVisible: false
+    };
   }
+
+  SoulMap.prototype._restoreCachedOverlays = function () {
+    if (!this.map) return;
+    ensureOverlaySources(this.map);
+    var cache = this._overlayCache || {};
+    setGeoJson(this.map, 'soul-territories', { type: 'FeatureCollection', features: cache.territories || [] });
+    setGeoJson(this.map, 'soul-leads', { type: 'FeatureCollection', features: cache.leads || [] });
+    setGeoJson(this.map, 'soul-houses', { type: 'FeatureCollection', features: cache.houses || [] });
+    var prayer = (cache.houses || []).filter(function (f) { return f.properties && f.properties.prayer; });
+    setGeoJson(this.map, 'soul-prayer', { type: 'FeatureCollection', features: prayer });
+    setGeoJson(this.map, 'soul-coverage', { type: 'FeatureCollection', features: cache.coverage || [] });
+    var vis = cache.coverageVisible ? 'visible' : 'none';
+    if (this.map.getLayer('soul-coverage-heat')) this.map.setLayoutProperty('soul-coverage-heat', 'visibility', vis);
+    if (this.map.getLayer('soul-coverage-covered')) this.map.setLayoutProperty('soul-coverage-covered', 'visibility', vis);
+    if (this.map.getLayer('soul-coverage-gap')) this.map.setLayoutProperty('soul-coverage-gap', 'visibility', vis);
+    if (this.drawing || (this.drawPoints && this.drawPoints.length)) this._renderDraw();
+  };
 
   SoulMap.prototype.whenReady = function () {
     return this._ready || Promise.resolve(this);
@@ -600,39 +624,39 @@
 
   SoulMap.prototype.setTerritories = function (features) {
     var self = this;
+    this._overlayCache.territories = features || [];
     this.whenReady().then(function () {
       ensureOverlaySources(self.map);
-      setGeoJson(self.map, 'soul-territories', { type: 'FeatureCollection', features: features || [] });
+      setGeoJson(self.map, 'soul-territories', { type: 'FeatureCollection', features: self._overlayCache.territories });
     });
   };
 
   SoulMap.prototype.setLeads = function (features) {
     var self = this;
+    this._overlayCache.leads = features || [];
     this.whenReady().then(function () {
       ensureOverlaySources(self.map);
-      setGeoJson(self.map, 'soul-leads', { type: 'FeatureCollection', features: features || [] });
+      setGeoJson(self.map, 'soul-leads', { type: 'FeatureCollection', features: self._overlayCache.leads });
     });
   };
 
   SoulMap.prototype.setHouses = function (features) {
     var self = this;
+    this._overlayCache.houses = features || [];
     this.whenReady().then(function () {
       ensureOverlaySources(self.map);
-      setGeoJson(self.map, 'soul-houses', { type: 'FeatureCollection', features: features || [] });
-      var prayer = (features || []).filter(function (f) { return f.properties && f.properties.prayer; });
+      setGeoJson(self.map, 'soul-houses', { type: 'FeatureCollection', features: self._overlayCache.houses });
+      var prayer = self._overlayCache.houses.filter(function (f) { return f.properties && f.properties.prayer; });
       setGeoJson(self.map, 'soul-prayer', { type: 'FeatureCollection', features: prayer });
     });
   };
 
   SoulMap.prototype.setCoverage = function (features, visible) {
     var self = this;
+    this._overlayCache.coverage = features || [];
+    this._overlayCache.coverageVisible = !!visible;
     this.whenReady().then(function () {
-      ensureOverlaySources(self.map);
-      setGeoJson(self.map, 'soul-coverage', { type: 'FeatureCollection', features: features || [] });
-      var vis = visible ? 'visible' : 'none';
-      if (self.map.getLayer('soul-coverage-heat')) self.map.setLayoutProperty('soul-coverage-heat', 'visibility', vis);
-      if (self.map.getLayer('soul-coverage-covered')) self.map.setLayoutProperty('soul-coverage-covered', 'visibility', vis);
-      if (self.map.getLayer('soul-coverage-gap')) self.map.setLayoutProperty('soul-coverage-gap', 'visibility', vis);
+      self._restoreCachedOverlays();
     });
   };
 
@@ -645,7 +669,7 @@
     return loadStyle(name).then(function (style) {
       return new Promise(function (resolve) {
         self.map.once('style.load', function () {
-          ensureOverlaySources(self.map);
+          self._restoreCachedOverlays();
           resolve();
         });
         self.map.setStyle(style);

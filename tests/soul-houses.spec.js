@@ -102,7 +102,21 @@ async function stubFirebase(page) {
             orderBy: function () { return q; },
             limit: function () { return q; },
             doc: function (id) { if (!id) id = 'LOADTEST-' + Math.random().toString(16).slice(2); return docRef(name, id, houseId); },
-            get: function () { return Promise.resolve(listSnap()); },
+            get: function () {
+              if (name !== 'visits') return Promise.resolve(listSnap());
+              window.__LOADTEST_VISIT_INFLIGHT = (window.__LOADTEST_VISIT_INFLIGHT || 0) + 1;
+              window.__LOADTEST_VISIT_MAX = Math.max(window.__LOADTEST_VISIT_MAX || 0, window.__LOADTEST_VISIT_INFLIGHT);
+              window.__LOADTEST_VISIT_GETS = (window.__LOADTEST_VISIT_GETS || 0) + 1;
+              var failIds = window.__LOADTEST_FAIL_VISIT_HOUSES || [];
+              var delay = window.__LOADTEST_VISIT_DELAY || 0;
+              var finish = function () {
+                window.__LOADTEST_VISIT_INFLIGHT -= 1;
+                if (failIds.indexOf(houseId) !== -1) return Promise.reject(new Error('LOADTEST visit read failed'));
+                return listSnap();
+              };
+              if (!delay) return Promise.resolve().then(finish);
+              return new Promise(function (resolve) { setTimeout(resolve, delay); }).then(finish);
+            },
             onSnapshot: function (a, b) {
               var cb = typeof a === 'function' ? a : b;
               var fire = function () { cb(listSnap()); };
@@ -624,6 +638,10 @@ test.describe("soul winning houses and visits", () => {
     await saveShot(page, "soul-coverage-light.png");
     await page.locator("#mapStyleDark").click();
     await page.waitForFunction(() => window.__soulMapTest.soulMap.styleName === "dark");
+    await page.waitForFunction(() => {
+      const map = window.__soulMapTest.soulMap.map;
+      return map.getLayer("soul-coverage-heat") && map.getLayoutProperty("soul-coverage-heat", "visibility") === "visible";
+    }, null, { timeout: 10_000 });
     await page.waitForTimeout(800);
     await saveShot(page, "soul-coverage-dark.png");
     await page.locator("#mapStyleLight").click();
@@ -631,6 +649,75 @@ test.describe("soul winning houses and visits", () => {
     await page.locator("#coveragePanel").scrollIntoViewIfNeeded();
     fs.mkdirSync(ARTIFACTS, { recursive: true });
     await page.locator("#coveragePanel").screenshot({ path: path.join(ARTIFACTS, "soul-coverage-legend.png") });
+  });
+
+  test("coverage loads visits in parallel and stays visible after a style switch", async ({ page }) => {
+    await openMap(page);
+    await page.evaluate(() => {
+      const db = window.__LOADTEST_DB;
+      window.__LOADTEST_VISIT_DELAY = 40;
+      window.__LOADTEST_VISIT_MAX = 0;
+      window.__LOADTEST_VISIT_GETS = 0;
+      window.__LOADTEST_FAIL_VISIT_HOUSES = ["LOADTEST-house-fail"];
+      for (let i = 0; i < 16; i++) {
+        const id = "LOADTEST-house-par-" + i;
+        db.houses[id] = {
+          address: "LOADTEST Parallel " + i,
+          addressKey: id,
+          lat: 37.6860 + i * 0.0001,
+          lng: -97.3300,
+          territoryIds: ["LOADTEST-area-1"],
+          assignedUids: ["qa-admin"],
+          visitCount: 1,
+        };
+        db.visits[id] = [{ id: id + "-visit", outcome: "left_flyer", createdAt: new Date().toISOString() }];
+      }
+      db.houses["LOADTEST-house-fail"] = {
+        address: "LOADTEST Fail House",
+        addressKey: "LOADTEST-house-fail",
+        lat: 37.6850,
+        lng: -97.3310,
+        territoryIds: ["LOADTEST-area-1"],
+        assignedUids: ["qa-admin"],
+        visitCount: 0,
+      };
+      window.houses = Object.keys(db.houses).map((id) => Object.assign({ id }, db.houses[id]));
+      window.coverageVisits = {};
+      window.coverageFailedIds = {};
+      window.renderHousePins();
+    });
+    await page.locator("#coverageToggle").click();
+    await expect(page.locator("#coverageStatus")).toContainText("Loading coverage");
+    await page.waitForFunction(() => {
+      const map = window.__soulMapTest.soulMap.map;
+      return map.getLayer("soul-coverage-heat") && map.getLayoutProperty("soul-coverage-heat", "visibility") === "visible";
+    }, null, { timeout: 15_000 });
+    const stats = await page.evaluate(() => ({
+      max: window.__LOADTEST_VISIT_MAX,
+      gets: window.__LOADTEST_VISIT_GETS,
+      appMax: window.__coverageLoadStats && window.__coverageLoadStats.maxInFlight,
+      failed: window.__coverageLoadStats && window.__coverageLoadStats.failed,
+      status: document.getElementById("coverageStatus").textContent,
+      ids: window.coverageFeatures().map((f) => f.properties.id),
+    }));
+    expect(stats.max).toBeGreaterThan(1);
+    expect(stats.max).toBeLessThanOrEqual(12);
+    expect(stats.appMax).toBeGreaterThan(1);
+    expect(stats.appMax).toBeLessThanOrEqual(12);
+    expect(stats.failed).toBe(1);
+    expect(stats.status).toContain("Skipped 1 house");
+    expect(stats.ids).not.toContain("LOADTEST-house-fail");
+    expect(stats.ids).toContain("LOADTEST-house-par-0");
+    const getsBeforeSwitch = stats.gets;
+    await page.locator("#mapStyleDark").click();
+    await page.waitForFunction(() => {
+      const map = window.__soulMapTest.soulMap.map;
+      return window.__soulMapTest.soulMap.styleName === "dark" &&
+        map.getLayer("soul-coverage-heat") &&
+        map.getLayoutProperty("soul-coverage-heat", "visibility") === "visible";
+    }, null, { timeout: 10_000 });
+    const getsAfterSwitch = await page.evaluate(() => window.__LOADTEST_VISIT_GETS);
+    expect(getsAfterSwitch).toBe(getsBeforeSwitch);
   });
 
   test("request research on a house with no area shows the area hint and does not write", async ({ page }) => {

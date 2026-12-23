@@ -50,7 +50,80 @@
     return points.slice(0, options.maxPoints || MAX_POINTS);
   }
 
-  var api = { MAX_POINTS: MAX_POINTS, buildCoveragePoints: buildCoveragePoints, visitTime: visitTime };
+  var COVERAGE_CONCURRENCY = 10;
+
+  function mapPool(items, limit, worker, stats) {
+    var list = items || [];
+    var cap = Math.max(1, Math.min(Number(limit) || COVERAGE_CONCURRENCY, 12));
+    var next = 0;
+    var inFlight = 0;
+    var maxInFlight = 0;
+    function runOne() {
+      if (next >= list.length) return Promise.resolve();
+      var index = next++;
+      inFlight += 1;
+      if (inFlight > maxInFlight) maxInFlight = inFlight;
+      if (stats) {
+        stats.inFlight = inFlight;
+        stats.maxInFlight = maxInFlight;
+      }
+      return Promise.resolve()
+        .then(function () { return worker(list[index], index); })
+        .then(function (value) {
+          inFlight -= 1;
+          if (stats) stats.inFlight = inFlight;
+          return value;
+        }, function (err) {
+          inFlight -= 1;
+          if (stats) stats.inFlight = inFlight;
+          throw err;
+        })
+        .then(runOne);
+    }
+    var starters = [];
+    var n = Math.min(cap, list.length);
+    for (var i = 0; i < n; i++) starters.push(runOne());
+    return Promise.all(starters).then(function () {
+      return { maxInFlight: maxInFlight, count: list.length };
+    });
+  }
+
+  function coverageCacheKey(houses, visitsByHouse, windowDays) {
+    var ids = (houses || []).map(function (h) { return h && h.id; }).filter(Boolean).sort();
+    var visitBits = ids.map(function (id) {
+      var visits = (visitsByHouse && visitsByHouse[id]) || [];
+      return id + ':' + visits.length;
+    });
+    return String(windowDays == null ? 'all' : windowDays) + '|' + visitBits.join(',');
+  }
+
+  function createCoverageCache() {
+    var key = null;
+    var value = null;
+    return {
+      read: function (nextKey, compute) {
+        if (key === nextKey && value) return value;
+        value = compute();
+        key = nextKey;
+        return value;
+      },
+      peek: function () { return value; },
+      clear: function () {
+        key = null;
+        value = null;
+      }
+    };
+  }
+
+  var api = {
+    MAX_POINTS: MAX_POINTS,
+    COVERAGE_CONCURRENCY: COVERAGE_CONCURRENCY,
+    buildCoveragePoints: buildCoveragePoints,
+    visitTime: visitTime,
+    mapPool: mapPool,
+    coverageCacheKey: coverageCacheKey,
+    createCoverageCache: createCoverageCache
+  };
   root.SoulCoverage = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
