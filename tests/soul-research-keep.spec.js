@@ -149,3 +149,51 @@ test("visitor can ask to keep research and a leader can keep or let it go", asyn
   await page.locator("#researchKeepInbox").getByRole("button", { name: "Let it go" }).click();
   await expect.poll(() => calls.some((call) => call.indexOf("/let-go") !== -1)).toBeTruthy();
 });
+
+test("research notes show http sources, expiry, and keep state", async ({ page }) => {
+  await stubApp(page);
+  await page.route("**/api/research/**", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/api/research/keep-due") {
+      return route.fulfill({ contentType: "application/json", body: JSON.stringify({ items: [] }) });
+    }
+    if (url.pathname === "/api/research/notes") {
+      return route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({
+          notes: [{
+            id: "LOADTEST-note",
+            summary: "LOADTEST public listing",
+            expires_at: "2027-01-22T18:00:00.000Z",
+            keep_state: "pending",
+            sources: [
+              { url: "https://example.com/listing", title: "Public listing" },
+              { url: "javascript:alert(1)", title: "Bad script" },
+              { url: "data:text/html,hi", title: "Bad data" },
+              { url: "mailto:leader@example.com", title: "Bad mail" },
+              { url: "/relative/path", title: "Bad relative" },
+              { url: "https://example.com/untitled", title: "" },
+            ],
+          }],
+        }),
+      });
+    }
+    return route.fulfill({ contentType: "application/json", body: JSON.stringify({ ok: true }) });
+  });
+  await page.goto("/soul-winning.html");
+  await page.locator('.tab-btn[data-tab="map"]').click();
+  await page.waitForFunction(() => window.__soulMapTest && window.__soulMapTest.soulMap && window.__soulMapTest.soulMap.map, null, { timeout: 30_000 });
+  await page.evaluate(() => window.openHouseById("LOADTEST-house-seed"));
+  const notes = page.locator("#researchNotes");
+  await expect(notes).toContainText("LOADTEST public listing");
+  await expect(notes).toContainText("Expires Jan 22, 2027");
+  await expect(notes).toContainText("Keep requested — waiting on area leader");
+  const links = notes.locator("a");
+  await expect(links).toHaveCount(2);
+  await expect(links.nth(0)).toHaveAttribute("href", "https://example.com/listing");
+  await expect(links.nth(0)).toHaveAttribute("target", "_blank");
+  await expect(links.nth(0)).toHaveAttribute("rel", "noopener noreferrer");
+  await expect(links.nth(0)).toHaveText("Public listing");
+  await expect(links.nth(1)).toHaveText("example.com");
+  await expect(notes.getByText("Bad script")).toHaveCount(0);
+});
