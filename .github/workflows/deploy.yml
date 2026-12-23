@@ -6,6 +6,16 @@ on:
       - main
   workflow_dispatch:
 
+# Serialize deploys to main in queue order so an older run can never finish
+# after a newer one and roll live back. Workflow-level (not job-level) so the
+# run queued first also deploys first; cancel-in-progress stays false so a
+# running deploy is never interrupted. GitHub keeps at most one pending run
+# per group, so a burst of pushes collapses to the newest commit.
+# test.yml's own push/PR runs are separate workflow runs and are not in this group.
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
 jobs:
   # Runs the QA suite from .github/workflows/test.yml; deploy only runs if it passes.
   test:
