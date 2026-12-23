@@ -72,9 +72,29 @@
     signOutUser().then(function () { window.location.href = 'index.html'; });
   };
 
+  var currentView = 'dm-list-view';
+
   function show(view) {
+    currentView = view;
     ['dm-list-view', 'dm-picker-view', 'dm-thread-view'].forEach(function (id) { $(id).hidden = id !== view; });
     $('dm-header-title').textContent = view === 'dm-picker-view' ? 'New message' : 'Messages';
+    updateSplit();
+  }
+
+  /* Desktop split view (CSS, >= 900px): marks the open conversation in the list and toggles the
+     empty right-pane placeholder. Harmless on smaller screens, where the list is hidden. */
+  function updateSplit() {
+    var container = document.querySelector('.dm-container');
+    if (container) {
+      container.classList.add('dm-split');
+      container.classList.toggle('dm-split-idle', currentView === 'dm-list-view');
+    }
+    var openUid = currentView === 'dm-thread-view' ? currentOther : null;
+    var items = document.querySelectorAll('#dm-conv-list .dm-conv[data-uid]');
+    for (var i = 0; i < items.length; i++) {
+      if (openUid && items[i].getAttribute('data-uid') === openUid) items[i].setAttribute('aria-current', 'true');
+      else items[i].removeAttribute('aria-current');
+    }
   }
 
   function nameOf(uid) { return (dirByUid[uid] && dirByUid[uid].name) || 'Member'; }
@@ -133,6 +153,7 @@
       btn.addEventListener('click', function () { openThread(c.otherUid); });
       box.appendChild(btn);
     });
+    updateSplit();
   }
 
   /* ---------- picker ---------- */
