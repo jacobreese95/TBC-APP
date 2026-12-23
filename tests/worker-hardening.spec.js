@@ -6,7 +6,7 @@ function expectSecurityHeaders(headers, label) {
   expect(headers["content-security-policy"], label + " CSP").toContain("default-src 'self'");
   expect(headers["content-security-policy"], label + " frame-ancestors").toContain("frame-ancestors 'none'");
   expect(headers["content-security-policy"], label + " no unsafe-eval").not.toContain("'unsafe-eval'");
-  expect(headers["strict-transport-security"], label + " HSTS").toContain("max-age=31536000");
+  expect(headers["strict-transport-security"], label + " HSTS").toBe("max-age=31536000; includeSubDomains");
   expect(headers["x-content-type-options"], label + " nosniff").toBe("nosniff");
   expect(headers["referrer-policy"], label + " Referrer-Policy").toBe("strict-origin-when-cross-origin");
   expect(headers["permissions-policy"], label + " Permissions-Policy").toContain("camera=()");

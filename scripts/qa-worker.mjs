@@ -5,7 +5,7 @@
 // page request with such a redirect, the redirect target is fetched internally and its
 // body is returned with status 200 at the requested .html URL. /api/* requests are passed
 // straight to the real Worker. Not deployed.
-import worker from "../TBC-APP/worker.js";
+import worker, { httpsRedirect } from "../TBC-APP/worker.js";
 
 const REDIRECTS = new Set([301, 302, 307, 308]);
 
@@ -13,6 +13,9 @@ export default {
   ...worker,
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    // Same plain-HTTP -> HTTPS 301 as the deployed Worker, which now runs before every asset.
+    const https = httpsRedirect(request);
+    if (https) return https;
     if (url.pathname.startsWith("/api/") || (request.method !== "GET" && request.method !== "HEAD")) {
       return worker.fetch(request, env, ctx);
     }
