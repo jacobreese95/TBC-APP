@@ -38,6 +38,9 @@ var outingChatUnsub = null;
 var outingMessages = [];
 var outingReads = {};
 var outingReadMarked = {};
+var teams = [];
+var teamUnsubs = [];
+var editingTeamId = null;
 
 function toggleDrawer() {
   document.getElementById('drawer').classList.toggle('open');
@@ -92,7 +95,10 @@ requireApprovedUser().then(function (profile) {
   loadPeopleMet();
   loadDecisions();
   loadOutings();
+  loadTeams();
   if (canManageTerritories()) {
+    var teamsTab = document.getElementById('teamsTab');
+    if (teamsTab) teamsTab.hidden = false;
     var tools = document.getElementById('mapTools');
     if (tools) tools.classList.add('visible');
     setupDraw();
@@ -479,6 +485,7 @@ function renderTerritoriesList() {
       : '';
     return '<div class="territory-item">' +
       '<h3>' + escapeHtml(t.name || 'Area') + mine + '</h3>' +
+      teamChipsHtml(t.id) +
       '<div style="font-size:0.85rem;color:var(--muted);margin-bottom:6px">' + statusBadge(t.status || 'open') + '</div>' +
       '<div style="font-size:0.9rem;margin-bottom:6px"><strong>Assigned:</strong><br>' + (peopleLine || '—') + '</div>' +
       (t.notes ? '<p style="margin:0;font-size:0.9rem">' + escapeHtml(t.notes) + '</p>' : '') +
@@ -1840,6 +1847,7 @@ function renderOutingsList() {
     var when = outing.startAt && outing.startAt.toDate ? outing.startAt.toDate() : new Date(outing.startAt || Date.now());
     return '<button type="button" class="outing-item person-link" onclick="openOuting(\'' + escapeJsSq(outing.id) + '\')">' +
       '<h3>' + escapeHtml(outing.title || 'Outing') + (unread ? '<span class="outing-unread">' + unread + '</span>' : '') + '</h3>' +
+      teamChipsHtml((outing.territoryIds || [])[0]) +
       '<div>' + escapeHtml(SoulOutings.statusLabel(outing.status)) + ' · ' + escapeHtml(SoulOutings.formatWhen(outing.startAt || when)) + '</div>' +
       '</button>';
   }).join('');
@@ -1941,6 +1949,7 @@ function renderOutingDetail(id) {
     : '';
   detail.innerHTML = '<button type="button" class="btn-secondary menu-btn" onclick="closeOuting()">Back to outings</button>' +
     '<div class="card"><h3 style="margin-top:0">' + escapeHtml(outing.title || 'Outing') + '</h3>' +
+    teamChipsHtml((outing.territoryIds || [])[0]) +
     '<p>' + escapeHtml(SoulOutings.statusLabel(outing.status)) + ' · ' + escapeHtml(SoulOutings.formatWhen(outing.startAt || when)) + '</p>' +
     '<p><strong>Meeting point:</strong> ' + escapeHtml(meet.label || 'Not set') + '</p>' +
     '<button type="button" class="menu-btn" onclick="showOutingMeetingPoint()">Show meeting point on map</button>' +
@@ -2072,6 +2081,166 @@ async function markOutingChatRead(outingId) {
   } catch (err) {
     outingReadMarked[outingId] = false;
     console.warn('outing read', err);
+  }
+}
+
+function teamChipsHtml(territoryId) {
+  if (!territoryId) return '';
+  return teams.filter(function (team) {
+    return (team.territoryIds || []).indexOf(territoryId) !== -1;
+  }).map(function (team) {
+    var color = team.color ? ' style="border:2px solid ' + escapeHtml(team.color) + '"' : '';
+    return '<span class="team-chip"' + color + '>' + escapeHtml(team.name || 'Team') + '</span>';
+  }).join('');
+}
+
+function loadTeams() {
+  if (!auth.currentUser) return;
+  teamUnsubs.forEach(function (unsub) { try { unsub(); } catch (e) {} });
+  teamUnsubs = [];
+  var uid = auth.currentUser.uid;
+  var queries = canManageTerritories()
+    ? [db.collection('soulWinningTeams')]
+    : [
+        db.collection('soulWinningTeams').where('memberUids', 'array-contains', uid),
+        db.collection('soulWinningTeams').where('leaderUids', 'array-contains', uid)
+      ];
+  var buckets = queries.map(function () { return []; });
+  queries.forEach(function (q, idx) {
+    teamUnsubs.push(q.onSnapshot(function (snap) {
+      var rows = [];
+      snap.forEach(function (doc) { rows.push(Object.assign({ id: doc.id }, doc.data())); });
+      buckets[idx] = rows;
+      var merged = {};
+      buckets.forEach(function (list) { list.forEach(function (row) { merged[row.id] = row; }); });
+      teams = Object.keys(merged).map(function (id) { return merged[id]; });
+      renderTeamsList();
+      renderTerritoriesList();
+      renderOutingsList();
+    }, function (err) { console.warn('teams', err); }));
+  });
+}
+
+function renderTeamsList() {
+  var el = document.getElementById('teamsList');
+  if (!el) return;
+  var create = canManageTerritories()
+    ? '<button type="button" class="menu-btn" id="newTeamBtn" onclick="openTeamEditor()">New team</button>'
+    : '';
+  if (!teams.length) {
+    el.innerHTML = create + '<div class="empty-state">No teams yet.</div>';
+    return;
+  }
+  el.innerHTML = create + teams.map(function (team) {
+    return '<div class="territory-item" data-team-id="' + escapeHtml(team.id) + '">' +
+      '<h3>' + escapeHtml(team.name || 'Team') + '</h3>' +
+      '<p>' + escapeHtml((team.memberUids || []).length + ' members') + '</p>' +
+      '<button type="button" class="menu-btn" onclick="openTeamEditor(\'' + escapeJsSq(team.id) + '\')">Edit team</button>' +
+      '</div>';
+  }).join('');
+}
+
+function openTeamEditor(teamId) {
+  if (!canManageTerritories() && !teamId) return;
+  editingTeamId = teamId || null;
+  var team = teams.find(function (t) { return t.id === teamId; }) || { name: '', leaderUids: [], memberUids: [], territoryIds: [], color: '#4f7394' };
+  var editor = document.getElementById('teamEditor');
+  if (!editor) return;
+  editor.hidden = false;
+  var people = directory.map(function (p) {
+    var checked = (team.memberUids || []).indexOf(p.uid) !== -1 ? ' checked' : '';
+    return '<label class="check-row"><input type="checkbox" class="team-member" value="' + escapeHtml(p.uid) + '"' + checked + '> <span>' + escapeHtml(p.name) + '</span></label>';
+  }).join('');
+  var leaders = directory.map(function (p) {
+    var selected = (team.leaderUids || [])[0] === p.uid ? ' selected' : '';
+    return '<option value="' + escapeHtml(p.uid) + '"' + selected + '>' + escapeHtml(p.name) + '</option>';
+  }).join('');
+  var areas = territories.map(function (t) {
+    var selected = (team.territoryIds || []).indexOf(t.id) !== -1 ? ' selected' : '';
+    return '<option value="' + escapeHtml(t.id) + '"' + selected + '>' + escapeHtml(t.name || 'Area') + '</option>';
+  }).join('');
+  editor.innerHTML = '<h3 style="margin-top:0">' + (teamId ? 'Edit team' : 'New team') + '</h3>' +
+    '<label for="teamName">Team name</label><input id="teamName" maxlength="60" value="' + escapeHtml(team.name || '') + '">' +
+    '<label for="teamLeader">Leader</label><select id="teamLeader"><option value="">Choose a leader</option>' + leaders + '</select>' +
+    '<label for="teamColor">Color</label><input id="teamColor" value="' + escapeHtml(team.color || '#4f7394') + '">' +
+    '<label for="teamArea">Area</label><select id="teamArea"><option value="">No area</option>' + areas + '</select>' +
+    '<p class="map-hint">Members</p>' + people +
+    '<button type="button" class="menu-btn" onclick="saveTeam()">Save team</button>' +
+    (teamId ? '<button type="button" class="btn-secondary menu-btn" onclick="assignTeamToArea()">Assign team to area</button>' : '');
+}
+
+async function saveTeam() {
+  if (!auth.currentUser) return;
+  var name = ((document.getElementById('teamName') || {}).value || '').trim();
+  var leader = ((document.getElementById('teamLeader') || {}).value || '').trim();
+  var color = ((document.getElementById('teamColor') || {}).value || '').trim();
+  var area = ((document.getElementById('teamArea') || {}).value || '').trim();
+  var members = Array.prototype.map.call(document.querySelectorAll('.team-member:checked'), function (el) { return el.value; });
+  if (!name || name.length > 60) { showToast('Team name must be 1 to 60 characters'); return; }
+  if (!leader) { showToast('Choose a team leader'); return; }
+  if (members.indexOf(leader) === -1) members.push(leader);
+  var payload = {
+    name: name,
+    leaderUids: [leader],
+    memberUids: members.slice(0, 50),
+    territoryIds: area ? [area] : [],
+    color: color || null,
+    updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+  };
+  try {
+    if (editingTeamId) {
+      await db.collection('soulWinningTeams').doc(editingTeamId).update(payload);
+    } else {
+      payload.createdByUid = auth.currentUser.uid;
+      payload.createdAt = firebase.firestore.FieldValue.serverTimestamp();
+      var ref = await db.collection('soulWinningTeams').add(payload);
+      editingTeamId = ref.id;
+    }
+    showToast('Team saved');
+    openTeamEditor(editingTeamId);
+  } catch (err) {
+    showToast('Could not save team: ' + err.message);
+  }
+}
+
+async function assignTeamToArea() {
+  var team = teams.find(function (t) { return t.id === editingTeamId; });
+  var areaId = ((document.getElementById('teamArea') || {}).value || (team && team.territoryIds && team.territoryIds[0]) || '');
+  var territory = territories.find(function (t) { return t.id === areaId; });
+  if (!team || !territory || !canManageTerritories()) { showToast('Choose an area first'); return; }
+  var people = (territory.assignedPeople || []).slice();
+  var uids = (territory.assignedUids || []).slice();
+  var added = [];
+  (team.memberUids || []).concat(team.leaderUids || []).forEach(function (uid) {
+    if (!uid || uids.indexOf(uid) !== -1) return;
+    var person = directory.find(function (p) { return p.uid === uid; });
+    people.push({ uid: uid, name: (person && person.name) || 'Member', responseStatus: 'pending' });
+    uids.push(uid);
+    added.push({ uid: uid, name: (person && person.name) || 'Member' });
+  });
+  try {
+    await db.collection('soulWinningTerritories').doc(territory.id).update({
+      assignedPeople: people,
+      assignedUids: uids,
+      teamId: team.id
+    });
+    for (var i = 0; i < added.length; i++) {
+      await db.collection('soulWinningAssignments').add({
+        territoryId: territory.id,
+        territoryName: territory.name || 'Area',
+        assignedToUid: added[i].uid,
+        assignedToName: added[i].name,
+        status: 'pending',
+        notes: '',
+        createdByUid: auth.currentUser.uid,
+        createdByName: (currentProfile && (currentProfile.name || currentProfile.email)) || 'Leader',
+        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+    }
+    await resyncTerritoryHouseAccess(territory.id, uids);
+    showToast(added.length ? ('Added ' + added.length + ' team members to the area') : 'Team members are already on this area');
+  } catch (err) {
+    showToast('Could not assign team: ' + err.message);
   }
 }
 

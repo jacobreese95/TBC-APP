@@ -98,6 +98,23 @@ To enable later, and only after the owner says so:
 2. Set the Worker secret `SOUL_RESEARCH_BOT_TOKEN`. Do not put the value in git.
 3. Searching, social lookups, and listing lookups still need the owner's explicit go. Until then the UI shows `Research is not enabled yet` and no notes are written.
 
+## Completed phases
+
+- P1: MapLibre Wichita basemap, territories, and leads.
+- P2: house pins and visit log.
+- P3: street-snapped area drawing and locate me.
+- P4: people met, prayer flags, and decisions.
+- P5: coverage heat map.
+- P6: outings and outing chat.
+- P7: research request queue, D1 schema, and Worker access path. Searching is still off.
+- Teams: optional `soulWinningTeams` layer. Area `assignedPeople` / `assignedUids` stay the source of truth for access. Assigning a team only adds people.
+
+## What's not enabled yet
+
+- R2 / Overture addresses layer.
+- Research searching, and the `SOUL_RESEARCH_BOT_TOKEN` secret.
+- Applying the D1 migration to the remote `tbc-soul-research` database.
+
 Test data uses the `LOADTEST` prefix. Tests run one suite at a time with 1 Playwright worker, and servers are stopped afterward.
 
 ## 6. Needs Jacob (through the Orchestrator)

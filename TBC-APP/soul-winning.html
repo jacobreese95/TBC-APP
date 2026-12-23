@@ -107,6 +107,7 @@
         #outingComposer textarea { width: auto; flex: 1; min-height: 44px; margin: 0; }
         #outingComposer button { width: auto; margin: 0; }
         .outing-member-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; font-size: 16px; color: var(--text); }
+        .team-chip { display: inline-block; margin: 4px 6px 4px 0; padding: 3px 10px; border-radius: 999px; background: var(--chip-bg, #eef3f8); color: var(--text); font-size: 14px; font-weight: 700; }
     </style>
 </head>
 <body>
@@ -130,6 +131,7 @@
             <button class="tab-btn" data-tab="map" onclick="switchTab('map')">Map</button>
             <button class="tab-btn" data-tab="people" onclick="switchTab('people')">People</button>
             <button class="tab-btn" data-tab="outings" onclick="switchTab('outings')">Outings</button>
+            <button class="tab-btn" data-tab="teams" id="teamsTab" onclick="switchTab('teams')" hidden>Teams</button>
         </div>
 
         <div id="panel-add" class="panel active">
@@ -213,6 +215,11 @@
                 <input type="text" id="peopleSearch" placeholder="Search people met" oninput="renderPeopleList()">
             </div>
             <div id="peopleList"><div class="empty-state">No people met yet.</div></div>
+        </div>
+
+        <div id="panel-teams" class="panel">
+            <div id="teamsList"><div class="empty-state">No teams yet.</div></div>
+            <div id="teamEditor" class="card" hidden></div>
         </div>
 
         <div id="panel-outings" class="panel">
