@@ -529,6 +529,9 @@ test('SM-21 create, read-log, and delete each use one D1 batch', async () => {
     headers: { Authorization: 'Bearer ' + signed.token, 'CF-Connecting-IP': '203.0.113.13' },
   }), { RESEARCH_ENABLED: 'true', SOUL_RESEARCH_DB: readDb }, { fetchJwks: async () => ({ keys: [signed.jwk] }), fetchImpl });
   assert.equal(read.status, 200);
+  const readBody = await read.json();
+  assert.equal(readBody.notes[0].sources[0].url, 'https://example.com/a');
+  assert.equal(readBody.notes[0].sources[0].title, 'Listing');
   assert.equal(readDb.calls.filter((call) => call.batch).length, 1);
 
   const delDb = fakeDb({ first: { id: 'LOADTEST-note', house_id: 'LOADTEST-house', territory_id: 'LOADTEST-area-1' } });
