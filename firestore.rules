@@ -741,6 +741,96 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    function soulOutingPath(outingId) {
+      return /databases/$(database)/documents/soulWinningOutings/$(outingId);
+    }
+    function soulOutingStatuses() {
+      return ['planned', 'active', 'done', 'canceled'];
+    }
+    function soulOutingKeys() {
+      return ['territoryIds', 'title', 'startAt', 'meetingPoint', 'leaderUids', 'memberUids',
+              'createdByUid', 'createdAt', 'status', 'updatedAt'];
+    }
+    function validMeetingPoint(v) {
+      return v == null || (
+        v is map &&
+        v.keys().hasOnly(['label', 'lat', 'lng']) &&
+        optStr(v, 'label', 200) &&
+        (!('lat' in v) || v.lat == null || (v.lat is number && v.lat >= -90 && v.lat <= 90)) &&
+        (!('lng' in v) || v.lng == null || (v.lng is number && v.lng >= -180 && v.lng <= 180)) &&
+        ((v.get('lat', null) == null && v.get('lng', null) == null) ||
+          (v.lat is number && v.lng is number))
+      );
+    }
+    function validSoulOutingWrite(d) {
+      return d.keys().hasOnly(soulOutingKeys()) &&
+        d.get('territoryIds', []) is list && d.territoryIds.size() > 0 && d.territoryIds.size() <= 4 &&
+        isStr(d.get('title', ''), 120) && d.title.size() > 0 &&
+        d.get('startAt', null) is timestamp &&
+        validMeetingPoint(d.get('meetingPoint', null)) &&
+        d.get('leaderUids', null) is list && d.leaderUids.size() > 0 && d.leaderUids.size() <= 20 &&
+        d.get('memberUids', null) is list && d.memberUids.size() <= 200 &&
+        d.get('status', '') in soulOutingStatuses() &&
+        d.get('createdByUid', '') is string &&
+        d.get('createdAt', null) is timestamp &&
+        (!('updatedAt' in d) || d.updatedAt == null || d.updatedAt == request.time);
+    }
+    function canReadSoulOuting(data) {
+      return isSoulWinningManager() ||
+        (isApproved() && (uid() in data.get('memberUids', []) || uid() in data.get('leaderUids', [])));
+    }
+    function canManageSoulOuting(data) {
+      return isSoulWinningManager() || (isApproved() && uid() in data.get('leaderUids', []));
+    }
+    function canUseSoulOutingChat(outingId) {
+      return exists(soulOutingPath(outingId)) && canReadSoulOuting(get(soulOutingPath(outingId)).data);
+    }
+    function validSoulChatMessage(d) {
+      return d.keys().hasOnly(['senderId', 'senderName', 'text', 'clientId', 'createdAt']) &&
+        d.get('senderId', '') == uid() &&
+        isStr(d.get('text', ''), 4000) && d.text.size() > 0 &&
+        optStr(d, 'senderName', 200) &&
+        optStr(d, 'clientId', 128) &&
+        d.get('createdAt', null) == request.time;
+    }
+
+    match /soulWinningOutings/{outingId} {
+      allow read: if canReadSoulOuting(resource.data);
+      allow create: if isSoulWinningManager() &&
+                       validSoulOutingWrite(request.resource.data) &&
+                       request.resource.data.get('createdByUid', '') == uid() &&
+                       request.resource.data.get('createdAt', null) == request.time &&
+                       uid() in request.resource.data.leaderUids;
+      allow update: if canManageSoulOuting(resource.data) &&
+                       validSoulOutingWrite(request.resource.data) &&
+                       request.resource.data.get('createdByUid', '') == resource.data.get('createdByUid', '') &&
+                       request.resource.data.get('createdAt', null) == resource.data.get('createdAt', null) &&
+                       request.resource.data.get('territoryIds', []) == resource.data.get('territoryIds', []) &&
+                       changedKeys().hasOnly(['title', 'startAt', 'meetingPoint', 'leaderUids', 'memberUids', 'status', 'updatedAt']);
+      allow delete: if canManageSoulOuting(resource.data);
+    }
+
+    match /soulWinningChats/{outingId} {
+      allow read: if canUseSoulOutingChat(outingId);
+      allow write: if false;
+
+      match /messages/{msgId} {
+        allow read: if canUseSoulOutingChat(outingId);
+        allow create: if canUseSoulOutingChat(outingId) && validSoulChatMessage(request.resource.data);
+        allow update: if false;
+        allow delete: if isAdmin() ||
+                         (canUseSoulOutingChat(outingId) && resource.data.get('senderId', '') == uid());
+      }
+      match /reads/{readerId} {
+        allow read: if canUseSoulOutingChat(outingId);
+        allow write: if canUseSoulOutingChat(outingId) && uid() == readerId &&
+                        (request.method == 'delete' ||
+                          (request.resource.data.keys().hasOnly(['uid', 'readAt']) &&
+                           request.resource.data.get('uid', '') == uid() &&
+                           request.resource.data.get('readAt', null) == request.time));
+      }
+    }
+
     match /soulWinningAssignments/{aid} {
       allow get, list: if isApproved() && (isSoulWinningManager() ||
                          resource.data.get('assignedToUid', '') == uid() ||
