@@ -841,6 +841,43 @@ service cloud.firestore {
       }
     }
 
+    function soulResearchStatuses() {
+      return ['queued', 'in_progress', 'done', 'failed', 'canceled'];
+    }
+    function soulResearchKeys() {
+      return ['houseId', 'personMetId', 'territoryIds', 'requestedByUid', 'createdAt', 'status', 'note', 'updatedAt'];
+    }
+    function validSoulResearchWrite(d) {
+      return d.keys().hasOnly(soulResearchKeys()) &&
+        d.get('houseId', '') is string && d.houseId.size() > 0 && d.houseId.size() <= 180 &&
+        exists(soulHousePath(d.houseId)) &&
+        (!(('personMetId') in d) || d.personMetId == null || (d.personMetId is string && d.personMetId.size() > 0 && d.personMetId.size() <= 180)) &&
+        d.get('territoryIds', []) is list && d.territoryIds.size() > 0 && d.territoryIds.size() <= 4 &&
+        d.territoryIds.toSet() == get(soulHousePath(d.houseId)).data.get('territoryIds', []).toSet() &&
+        d.get('requestedByUid', '') is string &&
+        d.get('createdAt', null) is timestamp &&
+        d.get('status', '') in soulResearchStatuses() &&
+        optStr(d, 'note', 200) &&
+        (!('updatedAt' in d) || d.updatedAt == null || d.updatedAt == request.time);
+    }
+
+    match /soulWinningResearchRequests/{requestId} {
+      allow read: if isSoulWinningManager();
+      allow create: if isSoulWinningManager() &&
+                       validSoulResearchWrite(request.resource.data) &&
+                       request.resource.data.get('requestedByUid', '') == uid() &&
+                       request.resource.data.get('createdAt', null) == request.time &&
+                       request.resource.data.get('status', '') == 'queued';
+      allow update: if isSoulWinningManager() &&
+                       validSoulResearchWrite(request.resource.data) &&
+                       request.resource.data.get('requestedByUid', '') == resource.data.get('requestedByUid', '') &&
+                       request.resource.data.get('createdAt', null) == resource.data.get('createdAt', null) &&
+                       request.resource.data.get('houseId', '') == resource.data.get('houseId', '') &&
+                       request.resource.data.get('territoryIds', []) == resource.data.get('territoryIds', []) &&
+                       changedKeys().hasOnly(['status', 'note', 'updatedAt']);
+      allow delete: if isSoulWinningManager();
+    }
+
     match /soulWinningAssignments/{aid} {
       allow get, list: if isApproved() && (isSoulWinningManager() ||
                          resource.data.get('assignedToUid', '') == uid() ||
