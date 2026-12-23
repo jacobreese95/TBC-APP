@@ -171,7 +171,7 @@ test("single event edit: assignee is pre-filled, no-change save keeps it, changi
   // Save unchanged: still one event, one request, still m1.
   await page.click("#saveEventBtn");
   await expect(page.locator("#cancelEditBtn")).toBeHidden();
-  await page.waitForTimeout(300);
+  await expect(page.locator("#recur-freq")).toHaveValue("none");
   let st = await page.evaluate((id) => ({ events: Object.keys(window.__testStore.events).length, ev: window.__testStore.events[id] }), evId);
   expect(st.events).toBe(1);
   expect(st.ev.assignedToUid).toBe("qa-m1");
@@ -206,6 +206,7 @@ test("series edit: assignee is pre-filled, no-change re-saves keep 1 request per
   await expect.poll(async () => (await requests(page)).length).toBe(4);
   const sid = await page.evaluate(() => Object.keys(window.__testStore.events)[0]);
   await expect.poll(async () => page.evaluate((id) => allEvents.some((e) => e.id === id), sid + "@" + sundays[0])).toBe(true);
+  await expect(page.locator("#recur-freq")).toHaveValue("none");
 
   for (let i = 0; i < 2; i++) {
     await page.evaluate((id) => window.startEditEvent(id), sid + "@" + sundays[0]);
@@ -240,6 +241,7 @@ test("series edit: assignee is pre-filled, no-change re-saves keep 1 request per
 
   // Re-open: m2 is now pre-filled; saving unchanged keeps 4 requests for m2.
   await expect.poll(async () => page.evaluate((id) => allEvents.some((e) => e.id === id), sid + "@" + sundays[0])).toBe(true);
+  await expect(page.locator("#recur-freq")).toHaveValue("none");
   await page.evaluate((id) => window.startEditEvent(id), sid + "@" + sundays[0]);
   await page.locator('button[data-scope="series"]').click();
   await expect(chips(page)).toHaveCount(1);
