@@ -51,8 +51,13 @@ export function httpsRedirect(request) {
 
 export default {
   async scheduled(controller, env, ctx) {
-    ctx.waitUntil(runEventReminders(env, controller.scheduledTime).catch(err => console.error('event reminders failed', err && err.message)));
-    ctx.waitUntil(sweepResearchRetention(env, controller.scheduledTime).catch(err => console.error('research retention failed', err && err.message)));
+    ctx.waitUntil((async () => {
+      const reminders = await runEventReminders(env, controller.scheduledTime).catch(err => {
+        console.error('event reminders failed', err && err.message);
+      });
+      await sweepResearchRetention(env, controller.scheduledTime).catch(err => console.error('research retention failed', err && err.message));
+      return reminders;
+    })());
   },
 
   async fetch(request, env) {
