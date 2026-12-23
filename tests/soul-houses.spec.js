@@ -81,6 +81,7 @@ async function stubFirebase(page) {
           if (name === 'soulWinningTerritories') return d.territories;
           if (name === 'soulWinningHouses' && !houseId) return d.houses;
           if (name === 'soulWinningPeopleMet') { d.people = d.people || {}; return d.people; }
+          if (name === 'soulWinningDecisions') { d.decisions = d.decisions || {}; return d.decisions; }
           if (name === 'soulWinningAssignments') { d.assignments = d.assignments || {}; return d.assignments; }
           if (name === 'visits' && houseId) {
             d.visits[houseId] = d.visits[houseId] || [];
@@ -370,6 +371,15 @@ test.describe("soul winning houses and visits", () => {
           lng: -97.3310,
         },
       };
+      window.__LOADTEST_DB.decisions = {
+        "LOADTEST-decision-1": {
+          houseId: "LOADTEST-house-seed",
+          personMetId: "LOADTEST-person-1",
+          territoryIds: ["LOADTEST-area-1"],
+          assignedUids: ["qa-admin"],
+          type: "salvation",
+        },
+      };
     });
     await page.evaluate(async () => {
       window.territories = Object.keys(window.__LOADTEST_DB.territories).map((id) => Object.assign({ id }, window.__LOADTEST_DB.territories[id]));
@@ -379,11 +389,15 @@ test.describe("soul winning houses and visits", () => {
       houseIds: window.__LOADTEST_DB.houses["LOADTEST-house-seed"].territoryIds,
       houseUids: window.__LOADTEST_DB.houses["LOADTEST-house-seed"].assignedUids,
       personIds: window.__LOADTEST_DB.people["LOADTEST-person-1"].territoryIds,
+      decisionIds: window.__LOADTEST_DB.decisions["LOADTEST-decision-1"].territoryIds,
+      decisionUids: window.__LOADTEST_DB.decisions["LOADTEST-decision-1"].assignedUids,
       areaGone: !window.__LOADTEST_DB.territories["LOADTEST-area-1"],
     }));
     expect(afterDelete.houseIds).toEqual([]);
     expect(afterDelete.houseUids).toEqual([]);
     expect(afterDelete.personIds).toEqual([]);
+    expect(afterDelete.decisionIds).toEqual([]);
+    expect(afterDelete.decisionUids).toEqual([]);
     expect(afterDelete.areaGone).toBe(true);
 
     await page.evaluate(() => {

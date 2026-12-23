@@ -871,7 +871,8 @@ async function commitRecordUpdates(collectionName, updates) {
   for (var c = 0; c < chunks.length; c++) {
     var batch = db.batch();
     chunks[c].forEach(function (item) {
-      var payload = { updatedAt: firebase.firestore.FieldValue.serverTimestamp() };
+      var payload = {};
+      if (collectionName !== 'soulWinningDecisions') payload.updatedAt = firebase.firestore.FieldValue.serverTimestamp();
       if (item.assignedUids) payload.assignedUids = item.assignedUids;
       if (item.territoryIds) payload.territoryIds = item.territoryIds;
       batch.update(db.collection(collectionName).doc(item.id), payload);
@@ -907,7 +908,56 @@ async function resyncTerritoryHouseAccess(territoryId, assignedUids) {
   peopleSnap.forEach(function (doc) { peopleDocs.push(Object.assign({ id: doc.id }, doc.data())); });
   var peopleUpdates = houseAssignedUidUpdates(peopleDocs, territoriesWithAssignedUids(territoryId, assignedUids));
   if (peopleUpdates.length) await commitPeopleAssignedUidUpdates(peopleUpdates);
-  return updates.length + peopleUpdates.length;
+  var decisionUpdates = await decisionUpdatesForTerritory(territoryId, territoriesWithAssignedUids(territoryId, assignedUids));
+  if (decisionUpdates.length) await commitRecordUpdates('soulWinningDecisions', decisionUpdates);
+  return updates.length + peopleUpdates.length + decisionUpdates.length;
+}
+
+function decisionTerritoryIds(decision) {
+  if (Array.isArray(decision.territoryIds)) return decision.territoryIds.slice();
+  if (decision.houseId) {
+    var house = houses.find(function (h) { return h.id === decision.houseId; });
+    if (house && house.territoryIds) return house.territoryIds.slice();
+  }
+  if (decision.personMetId) {
+    var person = peopleMet.find(function (p) { return p.id === decision.personMetId; });
+    if (person && person.territoryIds) return person.territoryIds.slice();
+  }
+  return [];
+}
+
+function decisionAccessUpdate(decision, territoryList) {
+  var linked = null;
+  if (decision.houseId) linked = houses.find(function (h) { return h.id === decision.houseId; }) || null;
+  if (!linked && decision.personMetId) linked = peopleMet.find(function (p) { return p.id === decision.personMetId; }) || null;
+  var doc = Object.assign({}, decision, { territoryIds: decisionTerritoryIds(decision) });
+  if (linked && linked.lat != null && linked.lng != null) {
+    doc.lat = linked.lat;
+    doc.lng = linked.lng;
+  }
+  return recordAccessUpdate(doc, territoryList);
+}
+
+async function loadDecisionDocs() {
+  var snap = await db.collection('soulWinningDecisions').get();
+  var docs = [];
+  snap.forEach(function (doc) { docs.push(Object.assign({ id: doc.id }, doc.data())); });
+  return docs;
+}
+
+async function decisionUpdatesForTerritory(territoryId, territoryList) {
+  var docs = await loadDecisionDocs();
+  var updates = [];
+  docs.forEach(function (decision) {
+    var ids = decisionTerritoryIds(decision);
+    if (ids.indexOf(territoryId) === -1 && (decision.territoryIds || []).indexOf(territoryId) === -1) return;
+    var next = houseAssignedUidUpdates([Object.assign({}, decision, { territoryIds: ids })], territoryList)[0];
+    if (next) updates.push(next);
+    else if (!(decision.territoryIds || []).length && ids.length) {
+      updates.push({ id: decision.id, territoryIds: ids, assignedUids: SoulHouses.assignedUidsForTerritories(ids, territoryList) });
+    }
+  });
+  return updates;
 }
 
 async function commitPeopleAssignedUidUpdates(updates) {
@@ -939,6 +989,16 @@ async function detachTerritoryFromRecords(territoryId) {
   }
   await detach('soulWinningHouses');
   await detach('soulWinningPeopleMet');
+  var decisionDocs = await loadDecisionDocs();
+  var decisionUpdates = [];
+  decisionDocs.forEach(function (decision) {
+    var data = Object.assign({}, decision, { territoryIds: decisionTerritoryIds(decision).filter(function (id) { return id !== territoryId; }) });
+    var next = decisionAccessUpdate(data, remaining);
+    if ((decision.territoryIds || []).indexOf(territoryId) !== -1 || decisionTerritoryIds(decision).indexOf(territoryId) !== -1) {
+      decisionUpdates.push(next || { id: data.id, territoryIds: data.territoryIds, assignedUids: SoulHouses.assignedUidsForTerritories(data.territoryIds, remaining) });
+    }
+  });
+  if (decisionUpdates.length) await commitRecordUpdates('soulWinningDecisions', decisionUpdates);
 }
 
 async function recomputeRecordsForTerritories() {
@@ -954,6 +1014,13 @@ async function recomputeRecordsForTerritories() {
   }
   await recompute('soulWinningHouses');
   await recompute('soulWinningPeopleMet');
+  var decisionDocs = await loadDecisionDocs();
+  var decisionUpdates = [];
+  decisionDocs.forEach(function (decision) {
+    var next = decisionAccessUpdate(decision, territories);
+    if (next) decisionUpdates.push(next);
+  });
+  if (decisionUpdates.length) await commitRecordUpdates('soulWinningDecisions', decisionUpdates);
 }
 
 async function backfillHouseAssignedUids() {
@@ -972,7 +1039,17 @@ async function backfillHouseAssignedUids() {
     peopleSnap.forEach(function (doc) { peopleDocs.push(Object.assign({ id: doc.id }, doc.data())); });
     var peopleUpdates = houseAssignedUidUpdates(peopleDocs, territories);
     if (peopleUpdates.length) await commitPeopleAssignedUidUpdates(peopleUpdates);
-    var total = updates.length + peopleUpdates.length;
+    var decisionDocs = await loadDecisionDocs();
+    var decisionUpdates = [];
+    decisionDocs.forEach(function (decision) {
+      var ids = decisionTerritoryIds(decision);
+      var nextUids = SoulHouses.assignedUidsForTerritories(ids, territories);
+      if (!SoulHouses.sameUidList(decision.assignedUids || [], nextUids) || !SoulHouses.sameUidList(decision.territoryIds || [], ids)) {
+        decisionUpdates.push({ id: decision.id, territoryIds: ids, assignedUids: nextUids });
+      }
+    });
+    if (decisionUpdates.length) await commitRecordUpdates('soulWinningDecisions', decisionUpdates);
+    var total = updates.length + peopleUpdates.length + decisionUpdates.length;
     showToast(total ? ('Updated house access on ' + total + ' records') : 'House access already up to date');
   } catch (err) {
     showToast('Could not backfill house access: ' + err.message);
@@ -1513,6 +1590,7 @@ async function saveDecision(opts) {
   var house = opts.houseId ? houses.find(function (h) { return h.id === opts.houseId; }) : null;
   var person = opts.personMetId ? peopleMet.find(function (p) { return p.id === opts.personMetId; }) : null;
   var assigned = (house && house.assignedUids) || (person && person.assignedUids) || [];
+  var territoryIds = (house && house.territoryIds) || (person && person.territoryIds) || [];
   if (!opts.houseId && !opts.personMetId) return null;
   try {
     var ref = await db.collection('soulWinningDecisions').add({
@@ -1525,6 +1603,7 @@ async function saveDecision(opts) {
       recordedByNames: [(currentProfile && (currentProfile.name || currentProfile.email)) || 'Member'],
       outingId: null,
       assignedUids: (assigned || []).slice(),
+      territoryIds: (territoryIds || []).slice(0, 4),
       createdByUid: auth.currentUser.uid,
       createdAt: firebase.firestore.FieldValue.serverTimestamp()
     });
