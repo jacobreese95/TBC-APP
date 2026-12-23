@@ -2,6 +2,7 @@
 /* TBC Bible section – same church theme as app + dark mode */
 :root,
 [data-theme="light"] {
+  --topbar-h: calc(72px + env(safe-area-inset-top, 0px));
   --slate: #7a8fac;
   --sky: #7bafdd;
   --cream: #dedcd0;
@@ -69,6 +70,12 @@
 }
 
 * { box-sizing: border-box; }
+html {
+  scroll-padding-top: calc(var(--topbar-h) + 12px);
+}
+input, select, textarea, button, [tabindex] {
+  scroll-margin-top: calc(var(--topbar-h) + 12px);
+}
 
 body {
   font-family: "Outfit", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -82,10 +89,39 @@ body {
 header {
   background: linear-gradient(135deg, var(--blue-strong) 0%, var(--sky) 55%, var(--lilac) 100%);
   color: var(--on-color);
-  padding: 18px 56px 18px 56px;
+  min-height: var(--topbar-h);
+  padding: calc(14px + env(safe-area-inset-top, 0px)) 118px 14px 118px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   text-align: center;
   box-shadow: var(--shadow);
-  position: relative;
+  position: sticky;
+  top: 0;
+  z-index: 1000;
+}
+@media (max-width: 519px) {
+  header {
+    padding-left: 66px;
+    padding-right: 118px;
+  }
+}
+/* Pages without a <header> (home, profile, login, signup, pending): give the fixed
+   top buttons a solid opaque top bar and push page content below it. */
+body:not(:has(> header)) {
+  padding-top: var(--topbar-h);
+}
+body:not(:has(> header))::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--topbar-h);
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  z-index: 1000;
+  pointer-events: none;
 }
 
 header h1 {
@@ -252,9 +288,9 @@ h2 { color: var(--text); font-size: 1.2rem; margin: 8px 0 12px; }
 
 .hamburger {
   position: fixed;
-  top: 12px;
+  top: calc(14px + env(safe-area-inset-top, 0px));
   right: 14px;
-  z-index: 2000;
+  z-index: 1010;
   background: var(--surface);
   border: none;
   width: 44px;
