@@ -5,11 +5,17 @@
     var input=document.getElementById('personSearch');
     var results=document.getElementById('personResults');
     if(!input||!results)return false;
+    if(input.dataset.musicEnhanced==='1')return true;
+    var prevValue=input.value||'';
+    var wasFocused=(document.activeElement===input);
     input.dataset.bound='0';
     var newInput=input.cloneNode(true);
     input.parentNode.replaceChild(newInput,input);
     input=newInput;
     input.dataset.bound='1';
+    input.dataset.musicEnhanced='1';
+    if(prevValue)input.value=prevValue;
+    if(wasFocused)try{input.focus();}catch(e){}
 
     var dateEl=document.getElementById('event-date');
     if(dateEl&&!document.querySelector('label[for="event-date"]')){
@@ -58,6 +64,7 @@
     }
     input.addEventListener('input',showMatches);
     input.addEventListener('focus',function(){if(typeof loadSavedGroups==='function'){loadSavedGroups().then(function(){if(input.value.trim())showMatches();}).catch(function(){if(input.value.trim())showMatches();});}else if(input.value.trim())showMatches();});
+    if(prevValue.trim())showMatches();
 
     if(typeof renderSelectedPeople==='function'&&!window.__groupMatchPatched){
       window.__groupMatchPatched=true;
@@ -85,9 +92,17 @@
     }
     return true;
   }
-  var tries=0;
-  var t=setInterval(function(){
-    tries++;
-    if(enhance()||tries>40)clearInterval(t);
-  },250);
+  function startEnhance(){
+    if(enhance())return;
+    var tries=0;
+    var t=setInterval(function(){
+      tries++;
+      if(enhance()||tries>40)clearInterval(t);
+    },100);
+  }
+  if(document.readyState==='loading'){
+    document.addEventListener('DOMContentLoaded',startEnhance,{once:true});
+  }else{
+    startEnhance();
+  }
 })();
