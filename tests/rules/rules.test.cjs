@@ -557,6 +557,121 @@ async function main() {
     await t('[createdAt] legacy DM: admin update changing createdAt denied', () => deny(updateDoc(doc(admin, 'messages/ca_upd_lg'), { createdAt: serverTimestamp() })));
   }
 
+  console.log('\n== DM approved recipient: conversation and message creates require an approved recipient');
+  {
+    const conv = (a, b, extra) => ({ participants: [a, b].sort(), lastMessage: 'hi', ...extra });
+    const cidOf = (a, b) => [a, b].sort().join('__');
+    const setApproved = (uid, v) => env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), 'users', uid), { approved: v });
+    });
+    const mkConv = (a, b) => env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'conversations', cidOf(a, b)), { participants: [a, b].sort(), lastMessage: 'seed' });
+    });
+    const dmMsg = (from) => ({ senderId: from, senderName: from, text: 'hello', clientId: 'x', createdAt: serverTimestamp() });
+    const lgMsg = (from, to, extra) => ({ kind: 'dm', cid: cidOf(from, to), participants: [from, to].sort(), senderId: from, recipientId: to, text: 'hi', createdAt: serverTimestamp(), ...extra });
+
+    // users with no approved field / approved not boolean, and a suspended user
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'users', 'noflag'), { name: 'noflag', role: 'member' });
+      await setDoc(doc(db, 'users', 'strflag'), { name: 'strflag', approved: 'true', role: 'member' });
+      await setDoc(doc(db, 'users', 'susp'), { name: 'susp', approved: true, role: 'member', leaderOf: [], ministries: [] });
+      await setDoc(doc(db, 'users', 'susp2'), { name: 'susp2', approved: true, role: 'member', leaderOf: [], ministries: [] });
+    });
+
+    // conversations/{cid} create
+    await t('[dm-approved] conversation create approved -> approved allowed', () => allow(setDoc(doc(music, 'conversations/' + cidOf('music', 'music2')), conv('music', 'music2'))));
+    await t('[dm-approved] conversation create approved -> approved allowed (client merge set, as comms.js writes)', () => allow(setDoc(doc(nursery, 'conversations/' + cidOf('nursery', 'plain')), conv('nursery', 'plain', { lastSenderId: 'nursery', participantNames: { nursery: 'n', plain: 'p' } }), { merge: true })));
+    await t('[dm-approved] conversation create approved -> pending denied', () => deny(setDoc(doc(music, 'conversations/' + cidOf('music', 'pend2')), conv('music', 'pend2'))));
+    await t('[dm-approved] conversation create approved -> pending denied (client merge set)', () => deny(setDoc(doc(music, 'conversations/' + cidOf('music', 'pend2')), conv('music', 'pend2'), { merge: true })));
+    await t('[dm-approved] conversation create approved -> missing user denied', () => deny(setDoc(doc(music, 'conversations/' + cidOf('music', 'ghost')), conv('music', 'ghost'))));
+    await t('[dm-approved] conversation create approved -> approved:false denied', () => deny(setDoc(doc(music, 'conversations/' + cidOf('music', 'unappr')), conv('music', 'unappr'))));
+    await t('[dm-approved] conversation create approved -> user without approved field denied', () => deny(setDoc(doc(music, 'conversations/' + cidOf('music', 'noflag')), conv('music', 'noflag'))));
+    await t('[dm-approved] conversation create approved -> approved:"true" (string) denied', () => deny(setDoc(doc(music, 'conversations/' + cidOf('music', 'strflag')), conv('music', 'strflag'))));
+    await t('[dm-approved] conversation create by pending creator denied', () => deny(setDoc(doc(pend2, 'conversations/' + cidOf('pend2', 'music')), conv('pend2', 'music'))));
+    await t('[dm-approved] conversation create by admin to pending denied', () => deny(setDoc(doc(admin, 'conversations/' + cidOf('admin', 'pend2')), conv('admin', 'pend2'))));
+    await t('[dm-approved] conversation create by admin to approved allowed', () => allow(setDoc(doc(admin, 'conversations/' + cidOf('admin', 'music')), conv('admin', 'music'))));
+    await t('[dm-approved] existing conversation update (participants unchanged) still allowed', () => allow(setDoc(doc(music, 'conversations/music__nursery'), { lastMessage: 'again', participants: ['music', 'nursery'] }, { merge: true })));
+
+    // conversations/{cid}/messages create
+    await t('[dm-approved] DM message to approved recipient allowed', () => allow(setDoc(doc(music, 'conversations/music__nursery/messages/da_ok'), dmMsg('music'))));
+    await mkConv('music', 'pend2');
+    await t('[dm-approved] DM message to pending recipient denied', () => deny(setDoc(doc(music, 'conversations/' + cidOf('music', 'pend2') + '/messages/da_pend'), dmMsg('music'))));
+    await mkConv('music', 'ghost');
+    await t('[dm-approved] DM message to missing recipient denied', () => deny(setDoc(doc(music, 'conversations/' + cidOf('music', 'ghost') + '/messages/da_ghost'), dmMsg('music'))));
+    await mkConv('music', 'susp');
+    await t('[dm-approved] DM message to recipient before suspension allowed', () => allow(setDoc(doc(music, 'conversations/music__susp/messages/da_before'), dmMsg('music'))));
+    await setApproved('susp', false);
+    await t('[dm-approved] DM message to later-suspended recipient denied', () => deny(setDoc(doc(music, 'conversations/music__susp/messages/da_after'), dmMsg('music'))));
+    await t('[dm-approved] suspended recipient cannot send DM message either', () => deny(setDoc(doc(dbOf('susp'), 'conversations/music__susp/messages/da_susp_send'), dmMsg('susp'))));
+    await setApproved('susp', true);
+    await t('[dm-approved] DM message allowed again after recipient re-approved', () => allow(setDoc(doc(music, 'conversations/music__susp/messages/da_reapproved'), dmMsg('music'))));
+    await t('[dm-approved] DM message keeps createdAt check: future createdAt denied', () => deny(setDoc(doc(music, 'conversations/music__nursery/messages/da_fut'), { ...dmMsg('music'), createdAt: new Date(Date.now() + 86400000) })));
+    await t('[dm-approved] DM message keeps sender check: spoofed senderId denied', () => deny(setDoc(doc(nursery, 'conversations/music__nursery/messages/da_spoof'), dmMsg('music'))));
+    await t('[dm-approved] DM message keeps membership check: outsider denied', () => deny(setDoc(doc(leader, 'conversations/music__nursery/messages/da_out'), dmMsg('leader'))));
+
+    // top-level messages/{id} (legacy compat DMs)
+    await t('[dm-approved] legacy DM to approved recipient allowed', () => allow(setDoc(doc(music, 'messages/da_lg_ok'), lgMsg('music', 'nursery'))));
+    await t('[dm-approved] legacy DM to pending recipient denied', () => deny(setDoc(doc(music, 'messages/da_lg_pend'), lgMsg('music', 'pend2'))));
+    await t('[dm-approved] legacy DM to approved:false recipient denied', () => deny(setDoc(doc(music, 'messages/da_lg_unappr'), lgMsg('music', 'unappr'))));
+    await t('[dm-approved] legacy DM to missing recipient denied', () => deny(setDoc(doc(music, 'messages/da_lg_ghost'), lgMsg('music', 'ghost'))));
+    await t('[dm-approved] legacy DM by pending sender denied', () => deny(setDoc(doc(pend2, 'messages/da_lg_pendsender'), lgMsg('pend2', 'music'))));
+    await setApproved('susp2', false);
+    await t('[dm-approved] legacy DM to later-suspended recipient denied', () => deny(setDoc(doc(music, 'messages/da_lg_susp'), lgMsg('music', 'susp2'))));
+    await t('[dm-approved] legacy DM keeps recipient check: recipientId not the other participant denied', () => deny(setDoc(doc(music, 'messages/da_lg_badrcpt'), lgMsg('music', 'nursery', { recipientId: 'leader' }))));
+    await t('[dm-approved] legacy DM keeps createdAt check: missing createdAt denied', () => deny(setDoc(doc(music, 'messages/da_lg_noca'), (() => { const d = lgMsg('music', 'nursery'); delete d.createdAt; return d; })())));
+  }
+
+  console.log('\n== DM approved recipient (Low): conversation updates re-check the other participant');
+  {
+    const setApproved = (uid, v) => env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), 'users', uid), { approved: v });
+    });
+    // Existing conversations (seeded with rules disabled) with recipients in each state.
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      for (const other of ['pend2', 'susp2', 'ghost', 'strflag', 'noflag', 'admin', 'nursery']) {
+        const parts = ['music', other].sort();
+        await setDoc(doc(db, 'conversations', parts.join('__')), { participants: parts, lastMessage: 'seed', lastSenderId: other });
+      }
+      const ap = ['admin', 'pend2'].sort();
+      await setDoc(doc(db, 'conversations', ap.join('__')), { participants: ap, lastMessage: 'seed' });
+    });
+    await setApproved('susp2', false);
+    // The merge set comms.js sendDM writes on an existing conversation.
+    const preview = (from, to, text) => ({ participants: [from, to].sort(), updatedAt: serverTimestamp(), lastMessage: text, lastSenderId: from, lastMessageAt: serverTimestamp(), participantNames: { [from]: from, [to]: to } });
+    const path = (a, b) => 'conversations/' + [a, b].sort().join('__');
+
+    await t('[dm-update] preview update with approved other participant allowed (client merge set)', () => allow(setDoc(doc(music, path('music', 'nursery')), preview('music', 'nursery', 'hi again'), { merge: true })));
+    await t('[dm-update] preview update by the other approved participant allowed', () => allow(setDoc(doc(nursery, path('music', 'nursery')), preview('nursery', 'music', 'reply'), { merge: true })));
+    await t('[dm-update] preview update with pending other participant denied', () => deny(setDoc(doc(music, path('music', 'pend2')), preview('music', 'pend2', 'changed'), { merge: true })));
+    await t('[dm-update] preview update with later-suspended other participant denied', () => deny(setDoc(doc(music, path('music', 'susp2')), preview('music', 'susp2', 'changed'), { merge: true })));
+    await t('[dm-update] preview update with missing other participant denied', () => deny(setDoc(doc(music, path('music', 'ghost')), preview('music', 'ghost', 'changed'), { merge: true })));
+    await t('[dm-update] preview update with approved:"true" (string) other participant denied', () => deny(setDoc(doc(music, path('music', 'strflag')), preview('music', 'strflag', 'changed'), { merge: true })));
+    await t('[dm-update] preview update with other participant lacking approved field denied', () => deny(setDoc(doc(music, path('music', 'noflag')), preview('music', 'noflag', 'changed'), { merge: true })));
+    await t('[dm-update] plain updateDoc of lastMessage with suspended other participant denied', () => deny(updateDoc(doc(music, path('music', 'susp2')), { lastMessage: 'changed' })));
+    await t('[dm-update] suspended participant cannot update the conversation either', () => deny(setDoc(doc(dbOf('susp2'), path('music', 'susp2')), preview('susp2', 'music', 'changed'), { merge: true })));
+    // read markers live in conversations/{cid}/reads/{uid}, not on the conversation doc
+    await t('[dm-update] approved reader can still mark a thread with a suspended sender as read', () => allow(setDoc(doc(music, path('music', 'susp2') + '/reads/music'), { uid: 'music', lastReadAt: serverTimestamp() }, { merge: true })));
+    await t('[dm-update] approved reader can still read receipts in a thread with a suspended sender', () => allow(getDocs(collection(music, path('music', 'susp2') + '/reads'))));
+    await t('[dm-update] approved participant can still read a conversation with a suspended other participant', () => allow(getDoc(doc(music, path('music', 'susp2')))));
+    await setApproved('susp2', true);
+    await t('[dm-update] preview update allowed again after other participant re-approved', () => allow(setDoc(doc(music, path('music', 'susp2')), preview('music', 'susp2', 'back'), { merge: true })));
+    // admin behaviour
+    await t('[dm-update] admin participant preview update with approved other participant allowed', () => allow(setDoc(doc(admin, path('admin', 'music')), preview('admin', 'music', 'admin hi'), { merge: true })));
+    await setApproved('pend2', false);
+    await t('[dm-update] admin participant preview update with pending other participant denied', () => deny(setDoc(doc(admin, path('admin', 'pend2')), preview('admin', 'pend2', 'changed'), { merge: true })));
+    await t('[dm-update] non-participant admin cannot update a conversation', () => deny(updateDoc(doc(admin, path('music', 'nursery')), { lastMessage: 'admin edit' })));
+    await t('[dm-update] admin can still delete a conversation with a suspended participant', async () => {
+      await setApproved('susp2', false);
+      await allow(deleteDoc(doc(admin, path('music', 'susp2'))));
+      await setApproved('susp2', true);
+    });
+    // unchanged checks
+    await t('[dm-update] participants still cannot change on update', () => deny(updateDoc(doc(music, path('music', 'nursery')), { participants: ['leader', 'music', 'nursery'] })));
+    await t('[dm-update] outsider still cannot update a conversation', () => deny(updateDoc(doc(leader, path('music', 'nursery')), { lastMessage: 'outsider' })));
+  }
+
   const pass = results.filter(r => r.ok).length, fail = results.length - pass;
   console.log('\nTOTAL', results.length, 'PASS', pass, 'FAIL', fail);
   fs.writeFileSync('test-results.json', JSON.stringify({ total: results.length, pass, fail, results }, null, 1));
