@@ -1426,21 +1426,84 @@ async function loadHouseResearch(house) {
     var body = await res.json();
     var notes = (body && body.notes) || [];
     if (!res.ok || !notes.length) {
-      notesEl.innerHTML = '<p class="empty-state">Research is not enabled yet</p>';
+      notesEl.replaceChildren();
+      var empty = document.createElement('p');
+      empty.className = 'empty-state';
+      empty.textContent = 'Research is not enabled yet';
+      notesEl.appendChild(empty);
       return;
     }
-    notesEl.innerHTML = notes.map(function (note) {
-      var keep = houseHasContactVisit()
-        ? '<button type="button" class="menu-btn" onclick="requestKeepResearch(\'' + escapeJsSq(note.id) + '\')">Keep research</button>'
-        : '';
-      var del = canManageTerritories()
-        ? '<button type="button" class="btn-secondary menu-btn" onclick="deleteResearchNote(\'' + escapeJsSq(note.id) + '\')">Delete note</button>'
-        : '';
-      return '<div class="visit-item"><p>' + escapeHtml(note.summary || '') + '</p>' + keep + del + '</div>';
-    }).join('');
+    notesEl.replaceChildren();
+    notes.forEach(function (note) {
+      notesEl.appendChild(renderResearchNote(note));
+    });
   } catch (err) {
-    notesEl.innerHTML = '<p class="empty-state">Research is not enabled yet</p>';
+    notesEl.replaceChildren();
+    var failed = document.createElement('p');
+    failed.className = 'empty-state';
+    failed.textContent = 'Research is not enabled yet';
+    notesEl.appendChild(failed);
   }
+}
+
+function renderResearchNote(note) {
+  var item = document.createElement('div');
+  item.className = 'visit-item research-note';
+  var summary = document.createElement('p');
+  summary.textContent = note && note.summary ? String(note.summary) : '';
+  item.appendChild(summary);
+
+  var display = window.SoulResearchDisplay;
+  var sources = display ? display.httpSources(note && note.sources) : [];
+  if (sources.length) {
+    var list = document.createElement('ul');
+    list.className = 'research-sources';
+    sources.forEach(function (source) {
+      var li = document.createElement('li');
+      var link = document.createElement('a');
+      link.href = source.href;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = source.label;
+      li.appendChild(link);
+      list.appendChild(li);
+    });
+    item.appendChild(list);
+  }
+
+  var expiry = display ? display.expiryLabel(note && note.expires_at) : '';
+  if (expiry) {
+    var expiryEl = document.createElement('p');
+    expiryEl.className = 'research-meta';
+    expiryEl.textContent = expiry;
+    item.appendChild(expiryEl);
+  }
+
+  var keepLabel = display ? display.keepStateLabel(note) : '';
+  if (keepLabel) {
+    var keepEl = document.createElement('p');
+    keepEl.className = 'research-meta';
+    keepEl.textContent = keepLabel;
+    item.appendChild(keepEl);
+  }
+
+  if (houseHasContactVisit()) {
+    var keepBtn = document.createElement('button');
+    keepBtn.type = 'button';
+    keepBtn.className = 'menu-btn';
+    keepBtn.textContent = 'Keep research';
+    keepBtn.addEventListener('click', function () { requestKeepResearch(note.id); });
+    item.appendChild(keepBtn);
+  }
+  if (canManageTerritories()) {
+    var delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'btn-secondary menu-btn';
+    delBtn.textContent = 'Delete note';
+    delBtn.addEventListener('click', function () { deleteResearchNote(note.id); });
+    item.appendChild(delBtn);
+  }
+  return item;
 }
 
 async function requestKeepResearch(noteId) {

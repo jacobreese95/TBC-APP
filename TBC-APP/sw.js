@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tbc-app-v62';
+const CACHE_NAME = 'tbc-app-v63';
 const ASSETS = [
   '/',
   '/index.html',
@@ -32,6 +32,7 @@ const ASSETS = [
   '/events.html',
   '/soul-winning.html',
   '/soul-winning-app.js',
+  '/soul-research-display.js',
   '/soul-map.js',
   '/soul-houses.js',
   '/soul-streets.js',
