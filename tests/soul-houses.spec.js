@@ -141,6 +141,8 @@ async function stubFirebase(page) {
             update: function (data) {
               if (window.__LOADTEST_FAIL_UPDATE) return Promise.reject(new Error('LOADTEST resync failed'));
               var src = collectionMap(name, houseId);
+              window.__LOADTEST_WRITES = window.__LOADTEST_WRITES || [];
+              window.__LOADTEST_WRITES.push({ collection: name, id: id, data: data });
               if (src[id]) Object.assign(src[id], data);
               notify(name);
               return Promise.resolve();
@@ -399,6 +401,15 @@ test.describe("soul winning houses and visits", () => {
     expect(afterDelete.decisionIds).toEqual([]);
     expect(afterDelete.decisionUids).toEqual([]);
     expect(afterDelete.areaGone).toBe(true);
+    const cleared = await page.evaluate(() => (window.__LOADTEST_WRITES || []).filter((w) =>
+      Array.isArray(w.data.assignedUids) && w.data.assignedUids.length === 0 &&
+      Array.isArray(w.data.territoryIds) && w.data.territoryIds.length === 0
+    ).map((w) => w.collection + '/' + w.id));
+    expect(cleared).toEqual(expect.arrayContaining([
+      "soulWinningHouses/LOADTEST-house-seed",
+      "soulWinningPeopleMet/LOADTEST-person-1",
+      "soulWinningDecisions/LOADTEST-decision-1",
+    ]));
 
     await page.evaluate(() => {
       window.__LOADTEST_FAIL_UPDATE = true;

@@ -882,8 +882,8 @@ async function commitRecordUpdates(collectionName, updates) {
     chunks[c].forEach(function (item) {
       var payload = {};
       if (collectionName !== 'soulWinningDecisions') payload.updatedAt = firebase.firestore.FieldValue.serverTimestamp();
-      if (item.assignedUids) payload.assignedUids = item.assignedUids;
-      if (item.territoryIds) payload.territoryIds = item.territoryIds;
+      if (Array.isArray(item.assignedUids)) payload.assignedUids = item.assignedUids;
+      if (Array.isArray(item.territoryIds)) payload.territoryIds = item.territoryIds;
       batch.update(db.collection(collectionName).doc(item.id), payload);
     });
     await batch.commit();
