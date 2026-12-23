@@ -269,6 +269,7 @@
           assignmentStatus: 'pending',
           assignedUids: mediaList.map(function (p) { return p.uid; }).filter(function (u, i, a) { return u && a.indexOf(u) === i; })
         };
+        if (typeof window.tbcApplyRecurrenceFields === 'function') window.tbcApplyRecurrenceFields(eventData);
         var eventRef = await db.collection('events').add(eventData);
         for (var pi = 0; pi < mediaList.length; pi++) {
           var person = mediaList[pi];
@@ -287,12 +288,12 @@
             createdAt: firebase.firestore.FieldValue.serverTimestamp()
           });
         }
+        if (typeof window.tbcOnEventCreated === 'function') { try { await window.tbcOnEventCreated(eventRef.id); } catch (e) { console.warn(e); } }
         alert('Media positions assigned. Requests sent.');
         document.getElementById('event-date').value = '';
         document.getElementById('event-title').value = '';
         document.getElementById('event-desc').value = '';
         clearMediaAssignments();
-        if (typeof window.tbcOnEventCreated === 'function') { try { await window.tbcOnEventCreated(eventRef.id); } catch (e) { console.warn(e); } }
         if (typeof loadEvents === 'function') await loadEvents();
       } catch (err) {
         alert('Error: ' + err.message);

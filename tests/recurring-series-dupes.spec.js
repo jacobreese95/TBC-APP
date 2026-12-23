@@ -138,6 +138,8 @@ test("creating, re-saving and extending a recurring series produces exactly 1 sc
   await page.goto("/calendar.html");
   await page.locator("#event-date").waitFor({ state: "visible", timeout: 15_000 });
   await page.locator("#recur-freq").waitFor({ state: "visible", timeout: 15_000 });
+  // Wait for async loadDirectory() so #personSearch always finds LOADTEST-feat-m1 deterministically.
+  await expect.poll(async () => page.evaluate(() => typeof directory !== "undefined" && directory.length)).toBeGreaterThan(0);
 
   // Create a weekly recurring Music Ministry event (4 occurrences starting on the first Sunday).
   await page.selectOption("#event-ministry", "Music Ministry");
@@ -151,6 +153,7 @@ test("creating, re-saving and extending a recurring series produces exactly 1 sc
   await page.click("#saveEventBtn");
 
   await expect.poll(async () => page.evaluate(() => Object.keys(window.__testStore.scheduleRequests).length)).toBe(4);
+  await expect(page.locator("#recur-freq")).toHaveValue("none");
   const first = await page.evaluate(() => ({
     events: Object.keys(window.__testStore.events).length,
     dates: Object.values(window.__testStore.scheduleRequests).map((r) => r.occurrenceDate || r.date).sort(),
@@ -170,13 +173,12 @@ test("creating, re-saving and extending a recurring series produces exactly 1 sc
       window.startEditEvent(id);
     }, first.seriesId + "@" + sundays[0]);
     await page.locator('button[data-scope="series"]').click();
-    // fix/series-edit-assignee: the edit form now pre-fills m1, so only pick if missing.
-    if (!(await page.locator("#selectedPersonChip", { hasText: "LOADTEST-feat-m1" }).count())) {
-      await page.fill("#personSearch", "LOADTEST-feat-m1");
-      await page.locator(".person-result-item", { hasText: "LOADTEST-feat-m1" }).first().click();
-    }
+    await expect(page.locator("#cancelEditBtn")).toBeVisible();
+    await expect(page.locator("#selectedPersonChip")).toContainText("LOADTEST-feat-m1");
     await page.click("#saveEventBtn");
     await expect(page.locator("#cancelEditBtn")).toBeHidden();
+    // Wait for installAddEvent's post-save loadEvents() + resetForm() to finish before next edit.
+    await expect(page.locator("#recur-freq")).toHaveValue("none");
   }
   const afterResaves = await page.evaluate(() => ({
     events: Object.keys(window.__testStore.events).length,
@@ -190,14 +192,12 @@ test("creating, re-saving and extending a recurring series produces exactly 1 sc
     window.startEditEvent(id);
   }, first.seriesId + "@" + sundays[0]);
   await page.locator('button[data-scope="series"]').click();
-  // fix/series-edit-assignee: the edit form now pre-fills m1, so only pick if missing.
-  if (!(await page.locator("#selectedPersonChip", { hasText: "LOADTEST-feat-m1" }).count())) {
-    await page.fill("#personSearch", "LOADTEST-feat-m1");
-    await page.locator(".person-result-item", { hasText: "LOADTEST-feat-m1" }).first().click();
-  }
+  await expect(page.locator("#cancelEditBtn")).toBeVisible();
+  await expect(page.locator("#selectedPersonChip")).toContainText("LOADTEST-feat-m1");
   await page.fill("#recur-count", "5");
   await page.click("#saveEventBtn");
   await expect(page.locator("#cancelEditBtn")).toBeHidden();
+  await expect(page.locator("#recur-freq")).toHaveValue("none");
 
   await expect.poll(async () => page.evaluate(() => Object.keys(window.__testStore.scheduleRequests).length)).toBe(5);
   const afterExtend = await page.evaluate(() => ({

@@ -483,14 +483,31 @@
 
   /* New-event hook: called explicitly by each create path (base addEvent in calendar-app-part2.js and the
    * Media/Nursery/Sentry overrides), because those modules replace window.addEvent independently. */
+  // fix/series-recurrence-on-create: attach public, recurrence, exceptions and recurEnd to the
+  // initial eventData before db.collection('events').add(...) so every create path writes them
+  // atomically on the first add rather than relying solely on a deferred follow-up update.
+  window.tbcApplyRecurrenceFields = function (eventData) {
+    if (!eventData || typeof eventData !== 'object') return eventData;
+    buildForm();
+    var rule = readRule();
+    var isPub = $('event-public') ? $('event-public').checked : false;
+    eventData.public = isPub;
+    if (rule) {
+      eventData.recurrence = rule;
+      eventData.exceptions = {};
+      eventData.recurEnd = R.lastPossibleDate(eventData.date, rule);
+    }
+    return eventData;
+  };
+
   var pendingCreate = null;
   var processing = false;
   window.tbcOnEventCreated = function (eventId) {
-    if (!pendingCreate || !eventId) return Promise.resolve();
+    if (!eventId) return Promise.resolve();
     return processPendingCreate(eventId);
   };
   async function processPendingCreate(eventId) {
-    if (!pendingCreate || processing) return;
+    if (!eventId || processing) return;
     processing = true;
     try {
       var pc = pendingCreate;
@@ -499,10 +516,24 @@
       var snap = await ref.get();
       if (!snap.exists) return;
       var data = snap.data() || {};
-      var u2 = { public: pc.isPub };
-      if (pc.rule) { u2.recurrence = pc.rule; u2.exceptions = {}; u2.recurEnd = R.lastPossibleDate(data.date, pc.rule); }
-      await ref.update(u2);
-      if (pc.rule) await createSeriesRequests(eventId, data, pc.rule);
+      var rule = (pc && pc.rule) || R.normalizeRule(data.recurrence);
+      var needUpdate = false;
+      var u2 = {};
+      if (typeof data.public !== 'boolean') {
+        u2.public = pc ? pc.isPub : ($('event-public') ? $('event-public').checked : false);
+        needUpdate = true;
+      }
+      if (rule && (!data.recurrence || data.recurEnd === undefined)) {
+        u2.recurrence = rule;
+        if (!data.exceptions) u2.exceptions = {};
+        u2.recurEnd = R.lastPossibleDate(data.date, rule);
+        needUpdate = true;
+      }
+      if (needUpdate) {
+        await ref.update(u2);
+        data = Object.assign({}, data, u2);
+      }
+      if (rule) await createSeriesRequests(eventId, data, rule);
       if (window.TBCComms) window.TBCComms.notifyPush({ kind: 'event', eventId: eventId });
       await loadEvents();
     } catch (e) { console.warn('recurrence save', e); }
