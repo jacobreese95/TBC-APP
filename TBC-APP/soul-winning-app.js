@@ -3,13 +3,14 @@ var currentProfile = null;
 var leads = [];
 var territories = [];
 var directory = [];
-var map, mapAdd, markersLayer, territoriesLayer, addMarker;
-var drawControl = null;
+var map, mapAdd, addMarker;
+var soulMap = null, soulMapAdd = null;
 var pendingShape = null;
 var terrSelected = [];
 var pinLat = null, pinLng = null;
 var territoryFilter = 'all';
 var myAssignments = [];
+var mapsReady = null;
 
 function toggleDrawer() {
   document.getElementById('drawer').classList.toggle('open');
@@ -28,8 +29,8 @@ function switchTab(name) {
   document.querySelectorAll('.panel').forEach(function (p) {
     p.classList.toggle('active', p.id === 'panel-' + name);
   });
-  if (name === 'map' && map) setTimeout(function () { map.invalidateSize(); }, 50);
-  if (name === 'add' && mapAdd) setTimeout(function () { mapAdd.invalidateSize(); }, 50);
+  if (name === 'map' && soulMap) setTimeout(function () { soulMap.resize(); }, 50);
+  if (name === 'add' && soulMapAdd) setTimeout(function () { soulMapAdd.resize(); }, 50);
 }
 function escapeHtml(str) {
   return String(str == null ? '' : str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -67,65 +68,129 @@ requireApprovedUser().then(function (profile) {
   }
 });
 
-function initMaps() {
-  mapAdd = L.map('mapAdd').setView(TBC, 12);
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    attribution: '&copy; OpenStreetMap'
-  }).addTo(mapAdd);
-  mapAdd.on('click', function (e) {
-    pinLat = e.latlng.lat;
-    pinLng = e.latlng.lng;
-    if (addMarker) mapAdd.removeLayer(addMarker);
-    addMarker = L.marker([pinLat, pinLng]).addTo(mapAdd);
-  });
+function currentMapStyle() {
+  return (window.SoulMap && SoulMap.preferredStyleName) ? SoulMap.preferredStyleName() : 'light';
+}
 
-  map = L.map('map').setView(TBC, 12);
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    attribution: '&copy; OpenStreetMap'
-  }).addTo(map);
-  markersLayer = L.layerGroup().addTo(map);
-  territoriesLayer = L.layerGroup().addTo(map);
+function syncStyleButtons(name) {
+  ['mapStyleLight', 'mapStyleLightAdd'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) el.classList.toggle('active', name !== 'dark');
+  });
+  ['mapStyleDark', 'mapStyleDarkAdd'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) el.classList.toggle('active', name === 'dark');
+  });
+}
+
+function setSoulMapStyle(name) {
+  name = name === 'dark' ? 'dark' : 'light';
+  syncStyleButtons(name);
+  var jobs = [];
+  if (soulMapAdd) jobs.push(soulMapAdd.setStyleName(name).then(function () {
+    renderAddTerritories();
+    if (pinLat != null && pinLng != null) soulMapAdd.setPin(pinLat, pinLng);
+  }));
+  if (soulMap) jobs.push(soulMap.setStyleName(name).then(function () {
+    renderTerritoriesOnMap();
+    renderMapMarkers();
+  }));
+  return Promise.all(jobs);
+}
+
+function initMaps() {
+  var styleName = currentMapStyle();
+  syncStyleButtons(styleName);
+
+  soulMapAdd = new SoulMap({
+    container: 'mapAdd',
+    pinOnClick: true,
+    interactiveInspect: true,
+    styleName: styleName,
+    onPin: function (lat, lng) {
+      pinLat = lat;
+      pinLng = lng;
+      addMarker = true;
+    }
+  });
+  soulMap = new SoulMap({
+    container: 'map',
+    pinOnClick: false,
+    interactiveInspect: true,
+    styleName: styleName,
+    onLeadClick: function (feature) {
+      var id = feature.properties && feature.properties.id;
+      var l = leads.find(function (x) { return x.id === id; });
+      if (!l || !soulMap.map) return;
+      soulMap.popup.setLngLat([l.lng, l.lat]).setHTML(
+        '<strong>' + escapeHtml(l.name) + '</strong><br>' +
+        statusBadge(l.status) + '<br>' +
+        (l.address ? escapeHtml(l.address) + '<br>' : '') +
+        '<button onclick="openEdit(\'' + escapeJsSq(l.id) + '\')" style="margin-top:6px;padding:6px 10px;">Edit</button>'
+      ).addTo(soulMap.map);
+    },
+    onTerritoryClick: function (feature, lngLat) {
+      var id = feature.properties && feature.properties.id;
+      var t = territories.find(function (x) { return x.id === id; });
+      if (!t || !soulMap.map) return;
+      soulMap.popup.setLngLat(lngLat).setHTML(
+        '<strong>' + escapeHtml(t.name || 'Area') + '</strong><br>' +
+        escapeHtml((t.assignedPeople || []).map(function (p) { return p.name; }).join(', ')) +
+        (t.notes ? '<br><em>' + escapeHtml(t.notes) + '</em>' : '') +
+        '<br>' + statusBadge(t.status || 'open')
+      ).addTo(soulMap.map);
+    }
+  });
+  soulMap.onDrawComplete = function (pts) {
+    pendingShape = pts;
+    openTerritoryModal();
+  };
+
+  mapsReady = Promise.all([soulMapAdd.init(), soulMap.init()]).then(function () {
+    mapAdd = soulMapAdd.map;
+    map = soulMap.map;
+    renderAddTerritories();
+    renderTerritoriesOnMap();
+    renderMapMarkers();
+    window.__soulMapTest = {
+      soulMap: soulMap,
+      soulMapAdd: soulMapAdd,
+      setStyle: setSoulMapStyle
+    };
+    return true;
+  }).catch(function (err) {
+    console.error(err);
+    showToast('Map failed to load');
+  });
+  return mapsReady;
 }
 
 function setupDraw() {
-  if (!map || drawControl) return;
-  var drawnItems = new L.FeatureGroup();
-  map.addLayer(drawnItems);
-  drawControl = new L.Control.Draw({
-    position: 'topright',
-    draw: {
-      polyline: false,
-      circle: false,
-      circlemarker: false,
-      marker: false,
-      polygon: {
-        allowIntersection: false,
-        showArea: false,
-        shapeOptions: { color: '#8845a5', weight: 2, fillOpacity: 0.25 }
-      },
-      rectangle: {
-        shapeOptions: { color: '#4f7394', weight: 2, fillOpacity: 0.25 }
-      }
-    },
-    edit: false
-  });
-  map.addControl(drawControl);
-  map.on(L.Draw.Event.CREATED, function (e) {
-    var layer = e.layer;
-    var latlngs = layer.getLatLngs();
-    var ring = Array.isArray(latlngs[0]) ? latlngs[0] : latlngs;
-    pendingShape = ring.map(function (ll) {
-      return { lat: ll.lat, lng: ll.lng };
-    });
-    if (pendingShape.length < 3) {
-      showToast('Area needs at least 3 points');
-      pendingShape = null;
-      return;
-    }
-    openTerritoryModal();
-  });
+  if (!soulMap) return;
+  var tools = document.getElementById('mapTools');
+  if (tools) tools.classList.add('visible');
+}
+
+function startTerritoryDraw() {
+  if (!soulMap) return;
+  switchTab('map');
+  soulMap.startDraw();
+  showToast('Tap the map to add corners, then Finish area');
+}
+
+function finishTerritoryDraw() {
+  if (!soulMap) return;
+  var pts = soulMap.finishDraw();
+  if (!pts) showToast('Area needs at least 3 points');
+}
+
+function cancelTerritoryDrawMode() {
+  if (soulMap) soulMap.cancelDraw();
+  pendingShape = null;
+}
+
+function undoTerritoryVertex() {
+  if (soulMap) soulMap.undoDrawVertex();
 }
 
 async function geocodeAddress(address) {
@@ -156,9 +221,11 @@ async function previewAddress() {
   if (!loc) { showToast('Could not find that address'); return; }
   pinLat = loc.lat;
   pinLng = loc.lng;
-  if (addMarker) mapAdd.removeLayer(addMarker);
-  addMarker = L.marker([pinLat, pinLng]).addTo(mapAdd);
-  mapAdd.setView([pinLat, pinLng], 16);
+  addMarker = true;
+  if (soulMapAdd) {
+    soulMapAdd.setPin(pinLat, pinLng);
+    soulMapAdd.setViewLatLng(pinLat, pinLng, 16);
+  }
   showToast('Pin placed — adjust by tapping the map if needed');
 }
 
@@ -194,7 +261,8 @@ async function saveLead() {
     document.getElementById('leadNotes').value = '';
     document.getElementById('leadStatus').value = 'new';
     pinLat = pinLng = null;
-    if (addMarker) { mapAdd.removeLayer(addMarker); addMarker = null; }
+    if (soulMapAdd) soulMapAdd.clearPin();
+    addMarker = null;
     switchTab('list');
   } catch (err) {
     showToast('Error: ' + err.message);
@@ -236,6 +304,7 @@ function loadTerritories() {
     });
     renderTerritoriesList();
     renderTerritoriesOnMap();
+    renderAddTerritories();
   }, function (err) {
     console.warn(err);
     document.getElementById('territoriesList').innerHTML =
@@ -290,25 +359,33 @@ function renderTerritoriesList() {
   }).join('');
 }
 
+function territoryFeatures(list) {
+  return (list || []).map(function (t) {
+    if (!t.points || t.points.length < 3) return null;
+    var ring = t.points.map(function (p) { return [p.lng, p.lat]; });
+    var first = ring[0], last = ring[ring.length - 1];
+    if (first[0] !== last[0] || first[1] !== last[1]) ring.push(first);
+    return {
+      type: 'Feature',
+      properties: {
+        id: t.id,
+        name: t.name || 'Area',
+        mine: isAssignedToMe(t),
+        status: t.status || 'open'
+      },
+      geometry: { type: 'Polygon', coordinates: [ring] }
+    };
+  }).filter(Boolean);
+}
+
+function renderAddTerritories() {
+  if (!soulMapAdd) return;
+  soulMapAdd.setTerritories(territoryFeatures(territories));
+}
+
 function renderTerritoriesOnMap() {
-  if (!territoriesLayer) return;
-  territoriesLayer.clearLayers();
-  filteredTerritories().forEach(function (t) {
-    if (!t.points || t.points.length < 3) return;
-    var latlngs = t.points.map(function (p) { return [p.lat, p.lng]; });
-    var mine = isAssignedToMe(t);
-    var poly = L.polygon(latlngs, {
-      color: mine ? '#8845a5' : '#4f7394',
-      weight: 2,
-      fillOpacity: mine ? 0.35 : 0.2
-    });
-    poly.bindPopup(
-      '<strong>' + escapeHtml(t.name || 'Area') + '</strong><br>' +
-      escapeHtml((t.assignedPeople || []).map(function (p) { return p.name; }).join(', ')) +
-      (t.notes ? '<br><em>' + escapeHtml(t.notes) + '</em>' : '')
-    );
-    territoriesLayer.addLayer(poly);
-  });
+  if (!soulMap) return;
+  soulMap.setTerritories(territoryFeatures(filteredTerritories()));
 }
 
 function openTerritoryModal() {
@@ -323,6 +400,7 @@ function openTerritoryModal() {
 function cancelTerritoryDraw() {
   pendingShape = null;
   terrSelected = [];
+  if (soulMap) soulMap.cancelDraw();
   document.getElementById('territoryModal').classList.remove('open');
 }
 function renderTerrChips() {
@@ -583,20 +661,20 @@ async function deleteLead() {
   }
 }
 
-function renderMapMarkers() {
-  if (!markersLayer) return;
-  markersLayer.clearLayers();
-  leads.forEach(function (l) {
-    if (l.lat == null || l.lng == null) return;
-    var marker = L.marker([l.lat, l.lng]);
-    marker.bindPopup(
-      '<strong>' + escapeHtml(l.name) + '</strong><br>' +
-      statusBadge(l.status) + '<br>' +
-      (l.address ? escapeHtml(l.address) + '<br>' : '') +
-      '<button onclick="openEdit(\'' + escapeJsSq(l.id) + '\')" style="margin-top:6px;padding:6px 10px;">Edit</button>'
-    );
-    markersLayer.addLayer(marker);
+function leadFeatures() {
+  return leads.filter(function (l) { return l.lat != null && l.lng != null; }).map(function (l) {
+    return {
+      type: 'Feature',
+      properties: { id: l.id, name: l.name || '', status: l.status || 'new' },
+      geometry: { type: 'Point', coordinates: [l.lng, l.lat] }
+    };
   });
+}
+
+function renderMapMarkers() {
+  var feats = leadFeatures();
+  if (soulMap) soulMap.setLeads(feats);
+  if (soulMapAdd) soulMapAdd.setLeads(feats);
 }
 
 document.addEventListener('DOMContentLoaded', function () {

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tbc-app-v52';
+const CACHE_NAME = 'tbc-app-v53';
 const ASSETS = [
   '/',
   '/index.html',
@@ -28,7 +28,16 @@ const ASSETS = [
   '/fonts/outfit.css',
   '/fonts/outfit-latin.woff',
   '/calendar.html',
-  '/events.html'
+  '/events.html',
+  '/soul-winning.html',
+  '/soul-winning-app.js',
+  '/soul-map.js',
+  '/soul-map-config.js',
+  '/soul-map-styles/light.json',
+  '/soul-map-styles/dark.json',
+  '/vendor/maplibre-gl/maplibre-gl.js',
+  '/vendor/maplibre-gl/maplibre-gl.css',
+  '/vendor/pmtiles/pmtiles.js'
 ];
 
 const SKIP_CACHE = [

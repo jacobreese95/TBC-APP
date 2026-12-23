@@ -1,0 +1,464 @@
+/* Soul winning MapLibre helpers: basemap, taps, territories, leads, polygon draw. */
+(function (root) {
+  'use strict';
+
+  var BUILDING_LAYERS = ['building', 'building-outline'];
+  var STREET_LAYERS = ['road-motorway', 'road-major', 'road-minor', 'road-path', 'road-label'];
+  var OVERLAY_SOURCES = ['soul-territories', 'soul-leads', 'soul-draw', 'soul-highlight'];
+
+  function cfg() {
+    return root.SOUL_MAP_CONFIG || {};
+  }
+
+  function lngLatFromLatLng(lat, lng) {
+    return [lng, lat];
+  }
+
+  function defaultCenterLngLat() {
+    var c = cfg().centerLatLng || [37.6872, -97.3301];
+    return [c[1], c[0]];
+  }
+
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function emptyFc() {
+    return { type: 'FeatureCollection', features: [] };
+  }
+
+  var pmtilesProtocolReady = false;
+  function ensurePmtilesProtocol() {
+    if (pmtilesProtocolReady) return;
+    if (!root.pmtiles || !root.maplibregl) return;
+    var protocol = new root.pmtiles.Protocol();
+    root.maplibregl.addProtocol('pmtiles', protocol.tile);
+    pmtilesProtocolReady = true;
+  }
+
+  function applyConfiguredSource(style) {
+    var c = cfg();
+    var next = JSON.parse(JSON.stringify(style));
+    if (!next.sources) next.sources = {};
+    if (c.source === 'pmtiles') {
+      ensurePmtilesProtocol();
+      var url = (c.pmtiles && c.pmtiles.basemapUrl) || '/api/map/wichita.pmtiles';
+      next.sources.openmaptiles = {
+        type: 'vector',
+        url: 'pmtiles://' + url,
+        attribution: 'Protomaps © OpenStreetMap'
+      };
+    } else {
+      var ofm = c.openfreemap || {};
+      next.sources.openmaptiles = {
+        type: 'vector',
+        url: ofm.tileJsonUrl || 'https://tiles.openfreemap.org/planet',
+        attribution: ofm.attribution || 'OpenFreeMap © OpenMapTiles Data from OpenStreetMap'
+      };
+      if (ofm.glyphs) next.glyphs = ofm.glyphs;
+    }
+    if (!next.sources['soul-highlight']) {
+      next.sources['soul-highlight'] = { type: 'geojson', data: emptyFc() };
+    }
+    return next;
+  }
+
+  function loadStyle(name) {
+    var styles = cfg().styles || {};
+    var path = styles[name] || styles.light || 'soul-map-styles/light.json';
+    return fetch(path).then(function (r) {
+      if (!r.ok) throw new Error('Could not load map style ' + path);
+      return r.json();
+    }).then(applyConfiguredSource);
+  }
+
+  function preferredStyleName() {
+    try {
+      var stored = localStorage.getItem('tbc-soul-map-style');
+      if (stored === 'dark' || stored === 'light') return stored;
+    } catch (e) {}
+    if (typeof root.getAppTheme === 'function' && root.getAppTheme() === 'dark') return 'dark';
+    var attr = document.documentElement.getAttribute('data-theme');
+    if (attr === 'dark') return 'dark';
+    return cfg().defaultStyle || 'light';
+  }
+
+  function ensureOverlaySources(map) {
+    OVERLAY_SOURCES.forEach(function (id) {
+      if (!map.getSource(id)) {
+        map.addSource(id, { type: 'geojson', data: emptyFc() });
+      }
+    });
+    if (!map.getLayer('soul-territories-fill')) {
+      map.addLayer({
+        id: 'soul-territories-fill',
+        type: 'fill',
+        source: 'soul-territories',
+        paint: {
+          'fill-color': ['case', ['==', ['get', 'mine'], true], '#8845a5', '#4f7394'],
+          'fill-opacity': ['case', ['==', ['get', 'mine'], true], 0.35, 0.2]
+        }
+      });
+    }
+    if (!map.getLayer('soul-territories-line')) {
+      map.addLayer({
+        id: 'soul-territories-line',
+        type: 'line',
+        source: 'soul-territories',
+        paint: {
+          'line-color': ['case', ['==', ['get', 'mine'], true], '#8845a5', '#4f7394'],
+          'line-width': 2
+        }
+      });
+    }
+    if (!map.getLayer('soul-draw-fill')) {
+      map.addLayer({
+        id: 'soul-draw-fill',
+        type: 'fill',
+        source: 'soul-draw',
+        filter: ['==', ['geometry-type'], 'Polygon'],
+        paint: { 'fill-color': '#8845a5', 'fill-opacity': 0.25 }
+      });
+    }
+    if (!map.getLayer('soul-draw-line')) {
+      map.addLayer({
+        id: 'soul-draw-line',
+        type: 'line',
+        source: 'soul-draw',
+        paint: { 'line-color': '#8845a5', 'line-width': 2 }
+      });
+    }
+    if (!map.getLayer('soul-draw-vertex')) {
+      map.addLayer({
+        id: 'soul-draw-vertex',
+        type: 'circle',
+        source: 'soul-draw',
+        filter: ['==', ['geometry-type'], 'Point'],
+        paint: { 'circle-radius': 5, 'circle-color': '#8845a5', 'circle-stroke-width': 2, 'circle-stroke-color': '#fff' }
+      });
+    }
+    if (!map.getLayer('soul-leads-circle')) {
+      map.addLayer({
+        id: 'soul-leads-circle',
+        type: 'circle',
+        source: 'soul-leads',
+        paint: {
+          'circle-radius': 8,
+          'circle-color': '#c0392b',
+          'circle-stroke-width': 2,
+          'circle-stroke-color': '#ffffff'
+        }
+      });
+    }
+  }
+
+  function setGeoJson(map, sourceId, data) {
+    var src = map.getSource(sourceId);
+    if (src) src.setData(data);
+  }
+
+  function featureCenter(feature, fallback) {
+    try {
+      var g = feature.geometry;
+      if (!g) return fallback;
+      if (g.type === 'Point') return g.coordinates;
+      var coords = [];
+      function walk(c) {
+        if (typeof c[0] === 'number') coords.push(c);
+        else c.forEach(walk);
+      }
+      walk(g.coordinates);
+      if (!coords.length) return fallback;
+      var sx = 0, sy = 0;
+      coords.forEach(function (p) { sx += p[0]; sy += p[1]; });
+      return [sx / coords.length, sy / coords.length];
+    } catch (e) {
+      return fallback;
+    }
+  }
+
+  function buildingPopupHtml(feature, lngLat) {
+    var p = feature.properties || {};
+    var type = p.class || p.type || p.kind || 'building';
+    var name = p.name || p['name:en'] || '';
+    var addr = [p.housenumber, p.street, p.addr_housenumber, p.addr_street].filter(Boolean).join(' ');
+    var lines = ['<strong>Building</strong>'];
+    if (name) lines.push(escapeHtml(name));
+    if (addr) lines.push(escapeHtml(addr));
+    else lines.push('Address: not in these tiles');
+    lines.push('Type: ' + escapeHtml(type));
+    if (p.render_height) lines.push('Height: ' + escapeHtml(p.render_height) + ' m');
+    lines.push('Coordinates: ' + lngLat.lat.toFixed(6) + ', ' + lngLat.lng.toFixed(6));
+    return '<div class="soul-map-popup" data-kind="building">' + lines.join('<br>') + '</div>';
+  }
+
+  function streetPopupHtml(feature, lngLat) {
+    var p = feature.properties || {};
+    var name = p.name || p['name:en'] || p.ref || 'Unnamed street';
+    var klass = p.class || p.subclass || 'road';
+    return '<div class="soul-map-popup" data-kind="street"><strong>' + escapeHtml(name) +
+      '</strong><br>Class: ' + escapeHtml(klass) +
+      '<br>Coordinates: ' + lngLat.lat.toFixed(6) + ', ' + lngLat.lng.toFixed(6) + '</div>';
+  }
+
+  function highlightFeature(map, feature) {
+    var data = emptyFc();
+    if (feature && feature.geometry) {
+      data.features.push({ type: 'Feature', geometry: feature.geometry, properties: feature.properties || {} });
+    }
+    setGeoJson(map, 'soul-highlight', data);
+  }
+
+  function queryLayers(map, point, ids) {
+    var existing = ids.filter(function (id) { return !!map.getLayer(id); });
+    if (!existing.length) return [];
+    return map.queryRenderedFeatures(point, { layers: existing });
+  }
+
+  function SoulMap(options) {
+    this.container = options.container;
+    this.interactiveInspect = options.interactiveInspect !== false;
+    this.pinOnClick = !!options.pinOnClick;
+    this.onPin = options.onPin || null;
+    this.onTerritoryClick = options.onTerritoryClick || null;
+    this.onLeadClick = options.onLeadClick || null;
+    this.styleName = options.styleName || preferredStyleName();
+    this.map = null;
+    this.popup = null;
+    this.pinMarker = null;
+    this.drawing = false;
+    this.drawPoints = [];
+    this._ready = null;
+    this._styleWaiters = [];
+  }
+
+  SoulMap.prototype.whenReady = function () {
+    return this._ready || Promise.resolve(this);
+  };
+
+  SoulMap.prototype.init = function () {
+    var self = this;
+    if (!root.maplibregl) return Promise.reject(new Error('MapLibre GL JS is not loaded'));
+    this._ready = loadStyle(this.styleName).then(function (style) {
+      self.map = new root.maplibregl.Map({
+        container: self.container,
+        style: style,
+        center: defaultCenterLngLat(),
+        zoom: cfg().zoom || 12,
+        attributionControl: true
+      });
+      self.map.addControl(new root.maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+      self.popup = new root.maplibregl.Popup({ closeButton: true, maxWidth: '280px' });
+      return new Promise(function (resolve) {
+        self.map.on('load', function () {
+          ensureOverlaySources(self.map);
+          self._bindClicks();
+          resolve(self);
+        });
+      });
+    });
+    return this._ready;
+  };
+
+  SoulMap.prototype._bindClicks = function () {
+    var self = this;
+    this.map.on('click', function (e) {
+      if (self.drawing) {
+        self._addDrawVertex(e.lngLat);
+        return;
+      }
+      if (self.pinOnClick) {
+        self.setPin(e.lngLat.lat, e.lngLat.lng);
+        if (self.onPin) self.onPin(e.lngLat.lat, e.lngLat.lng);
+        return;
+      }
+      var leadHits = queryLayers(self.map, e.point, ['soul-leads-circle']);
+      if (leadHits.length && self.onLeadClick) {
+        self.onLeadClick(leadHits[0], e.lngLat);
+        return;
+      }
+      var terrHits = queryLayers(self.map, e.point, ['soul-territories-fill']);
+      if (terrHits.length && self.onTerritoryClick) {
+        self.onTerritoryClick(terrHits[0], e.lngLat);
+        return;
+      }
+      if (!self.interactiveInspect) return;
+      self.inspectAt(e.point, e.lngLat);
+    });
+    this.map.on('dblclick', function (e) {
+      if (!self.drawing) return;
+      e.preventDefault();
+      self.finishDraw();
+    });
+  };
+
+  SoulMap.prototype.inspectAt = function (point, lngLat) {
+    var buildings = queryLayers(this.map, point, BUILDING_LAYERS);
+    if (buildings.length) {
+      highlightFeature(this.map, buildings[0]);
+      this.popup.setLngLat(lngLat).setHTML(buildingPopupHtml(buildings[0], lngLat)).addTo(this.map);
+      this.lastInspect = { kind: 'building', feature: buildings[0] };
+      return this.lastInspect;
+    }
+    var streets = queryLayers(this.map, point, STREET_LAYERS);
+    if (!streets.length) {
+      streets = this.map.queryRenderedFeatures(point).filter(function (f) {
+        return f.sourceLayer === 'transportation' || f.sourceLayer === 'transportation_name';
+      });
+    }
+    if (streets.length) {
+      var named = streets.filter(function (f) {
+        var p = f.properties || {};
+        return p.name || p['name:en'] || p.ref;
+      })[0] || streets[0];
+      highlightFeature(this.map, named);
+      this.popup.setLngLat(lngLat).setHTML(streetPopupHtml(named, lngLat)).addTo(this.map);
+      this.lastInspect = { kind: 'street', feature: named };
+      return this.lastInspect;
+    }
+    highlightFeature(this.map, null);
+    this.lastInspect = null;
+    return null;
+  };
+
+  SoulMap.prototype.setPin = function (lat, lng) {
+    if (this.pinMarker) this.pinMarker.remove();
+    var el = document.createElement('div');
+    el.className = 'soul-lead-pin';
+    el.setAttribute('aria-label', 'Lead location');
+    this.pinMarker = new root.maplibregl.Marker({ element: el }).setLngLat(lngLatFromLatLng(lat, lng)).addTo(this.map);
+  };
+
+  SoulMap.prototype.clearPin = function () {
+    if (this.pinMarker) {
+      this.pinMarker.remove();
+      this.pinMarker = null;
+    }
+  };
+
+  SoulMap.prototype.resize = function () {
+    if (this.map) this.map.resize();
+  };
+
+  SoulMap.prototype.setViewLatLng = function (lat, lng, zoom) {
+    if (!this.map) return;
+    this.map.easeTo({ center: lngLatFromLatLng(lat, lng), zoom: zoom == null ? this.map.getZoom() : zoom });
+  };
+
+  SoulMap.prototype.setTerritories = function (features) {
+    var self = this;
+    this.whenReady().then(function () {
+      ensureOverlaySources(self.map);
+      setGeoJson(self.map, 'soul-territories', { type: 'FeatureCollection', features: features || [] });
+    });
+  };
+
+  SoulMap.prototype.setLeads = function (features) {
+    var self = this;
+    this.whenReady().then(function () {
+      ensureOverlaySources(self.map);
+      setGeoJson(self.map, 'soul-leads', { type: 'FeatureCollection', features: features || [] });
+    });
+  };
+
+  SoulMap.prototype.setStyleName = function (name) {
+    var self = this;
+    name = name === 'dark' ? 'dark' : 'light';
+    this.styleName = name;
+    try { localStorage.setItem('tbc-soul-map-style', name); } catch (e) {}
+    if (!this.map) return Promise.resolve();
+    return loadStyle(name).then(function (style) {
+      return new Promise(function (resolve) {
+        self.map.once('style.load', function () {
+          ensureOverlaySources(self.map);
+          resolve();
+        });
+        self.map.setStyle(style);
+      });
+    });
+  };
+
+  SoulMap.prototype.startDraw = function () {
+    this.drawing = true;
+    this.drawPoints = [];
+    this._renderDraw();
+    if (this.map) this.map.doubleClickZoom.disable();
+    if (this.map) this.map.getCanvas().style.cursor = 'crosshair';
+  };
+
+  SoulMap.prototype.cancelDraw = function () {
+    this.drawing = false;
+    this.drawPoints = [];
+    this._renderDraw();
+    if (this.map) this.map.doubleClickZoom.enable();
+    if (this.map) this.map.getCanvas().style.cursor = '';
+  };
+
+  SoulMap.prototype.undoDrawVertex = function () {
+    this.drawPoints.pop();
+    this._renderDraw();
+  };
+
+  SoulMap.prototype._addDrawVertex = function (lngLat) {
+    this.drawPoints.push({ lat: lngLat.lat, lng: lngLat.lng });
+    this._renderDraw();
+  };
+
+  SoulMap.prototype._renderDraw = function () {
+    if (!this.map) return;
+    ensureOverlaySources(this.map);
+    var features = this.drawPoints.map(function (p) {
+      return { type: 'Feature', geometry: { type: 'Point', coordinates: [p.lng, p.lat] }, properties: {} };
+    });
+    if (this.drawPoints.length >= 2) {
+      features.push({
+        type: 'Feature',
+        properties: {},
+        geometry: { type: 'LineString', coordinates: this.drawPoints.map(function (p) { return [p.lng, p.lat]; }) }
+      });
+    }
+    if (this.drawPoints.length >= 3) {
+      var ring = this.drawPoints.map(function (p) { return [p.lng, p.lat]; });
+      ring.push(ring[0]);
+      features.push({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } });
+    }
+    setGeoJson(this.map, 'soul-draw', { type: 'FeatureCollection', features: features });
+  };
+
+  SoulMap.prototype.finishDraw = function () {
+    if (!this.drawing) return null;
+    if (this.drawPoints.length < 3) return null;
+    var pts = this.drawPoints.slice();
+    this.cancelDraw();
+    if (this.onDrawComplete) this.onDrawComplete(pts);
+    return pts;
+  };
+
+  SoulMap.prototype.findRendered = function (kind) {
+    if (!this.map) return null;
+    var canvas = this.map.getCanvas();
+    var w = canvas.clientWidth, h = canvas.clientHeight;
+    var layers = kind === 'building' ? BUILDING_LAYERS : STREET_LAYERS;
+    var step = 12;
+    for (var y = step; y < h - step; y += step) {
+      for (var x = step; x < w - step; x += step) {
+        var hits = queryLayers(this.map, [x, y], layers);
+        if (hits.length) {
+          var named = hits.filter(function (f) {
+            var p = f.properties || {};
+            return p.name || p['name:en'] || p.ref;
+          })[0];
+          if (kind === 'street' && !named) continue;
+          return { point: { x: x, y: y }, feature: named || hits[0], lngLat: this.map.unproject([x, y]) };
+        }
+      }
+    }
+    return null;
+  };
+
+  root.SoulMap = SoulMap;
+  root.SoulMap.preferredStyleName = preferredStyleName;
+  root.SoulMap.applyConfiguredSource = applyConfiguredSource;
+})(typeof window !== 'undefined' ? window : globalThis);

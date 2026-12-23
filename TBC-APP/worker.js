@@ -43,6 +43,10 @@ export default {
       return handlePublicEvents(request, env, url);
     }
 
+    if (url.pathname === '/api/map' || url.pathname.startsWith('/api/map/')) {
+      return handleSoulMapTiles(request, env);
+    }
+
     if (url.pathname === '/api/push/status') {
       return json({ ok: true, configured: !!env.FCM_SERVICE_ACCOUNT, compatMode: String(env.PUSH_COMPAT_MODE || '').toLowerCase() === 'true' }, 200);
     }
@@ -219,6 +223,28 @@ async function proxyYouTube(url, env, request) {
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+
+// Soul winning map tiles. P1 ships a stub: no R2 binding is configured.
+// When a later phase adds an R2 bucket (for example tbc-soul-map), bind it as
+// MAP_TILES and this route can start serving PMTiles byte ranges.
+function handleSoulMapTiles(request, env) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return json({ ok: false, configured: false, error: 'GET only' }, 405);
+  }
+  const bucket = env && (env.MAP_TILES || env.SOUL_MAP_TILES || env.TBC_SOUL_MAP);
+  if (!bucket) {
+    return json({
+      ok: false,
+      configured: false,
+      error: 'Soul map tiles are not configured. The R2 map tile binding is not set on this Worker.'
+    }, 503);
+  }
+  return json({
+    ok: false,
+    configured: true,
+    error: 'Soul map tile serving is not enabled in this release.'
+  }, 501);
 }
 
 function json(obj, status, cache) {

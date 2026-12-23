@@ -8,8 +8,8 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css">
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
-    <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css"/>
+    <link rel="stylesheet" href="vendor/maplibre-gl/maplibre-gl.css"/>
+    <script src="theme.js"></script>
     <style>
         .tabs { display: flex; gap: 6px; margin: 12px 0 18px; }
         .tab-btn { flex: 1; padding: 12px 8px; border: none; border-radius: 12px; font-weight: 600; font-size: 0.95rem; cursor: pointer; background: var(--tab-bg); color: var(--text); box-shadow: none; margin: 0; }
@@ -60,6 +60,14 @@
         .btn-unavailable { flex: 1; background: #c0392b !important; color: var(--on-color) !important; border: none; padding: 12px; border-radius: 10px; font-weight: 700; cursor: pointer; box-shadow: none !important; }
         #my-assignments-section { margin: 0 0 16px; }
         #my-assignments-section h3 { margin: 0 0 8px; color: var(--text); font-size: 1.05rem; }
+        .map-style-row { display: flex; gap: 8px; margin: 0 0 10px; }
+        .map-style-row button { flex: 1; margin: 0; padding: 10px; border-radius: 12px; border: 2px solid var(--accent); background: var(--surface); color: var(--accent); font-weight: 700; cursor: pointer; }
+        .map-style-row button.active { background: var(--blue-strong); color: var(--on-color); }
+        .draw-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; }
+        .draw-actions button { flex: 1; min-width: 110px; margin: 0; }
+        .soul-lead-pin { width: 18px; height: 18px; border-radius: 50% 50% 50% 0; background: #c0392b; border: 2px solid #fff; transform: rotate(-45deg); box-shadow: 0 1px 4px rgba(0,0,0,0.35); }
+        .soul-map-popup { font-size: 0.9rem; line-height: 1.35; color: #1f2933; }
+        .maplibregl-popup-content { color: #1f2933; }
     </style>
 </head>
 <body>
@@ -92,8 +100,12 @@
                 <label for="leadAddress">Address</label>
                 <input type="text" id="leadAddress" placeholder="Street, City, KS">
                 <button type="button" class="btn-secondary menu-btn" style="margin:0 0 10px;" onclick="previewAddress()">Find on Map</button>
+                <div class="map-style-row" id="mapStyleRowAdd">
+                    <button type="button" id="mapStyleLightAdd" class="active" onclick="setSoulMapStyle('light')">Light map</button>
+                    <button type="button" id="mapStyleDarkAdd" onclick="setSoulMapStyle('dark')">Dark map</button>
+                </div>
                 <div id="mapAdd"></div>
-                <p style="font-size:0.8rem;color:var(--muted);margin:0 0 8px;">Tap the map to drop a pin, or use Find on Map after typing an address.</p>
+                <p style="font-size:0.8rem;color:var(--muted);margin:0 0 8px;">Tap the map to drop a pin, or use Find on Map after typing an address. Tap a building or street for details.</p>
                 <label for="leadStatus">Status</label>
                 <select id="leadStatus">
                     <option value="new">New</option>
@@ -117,9 +129,19 @@
                 <button type="button" id="filterAll" class="active" onclick="setTerritoryFilter('all')">All areas</button>
                 <button type="button" id="filterMine" onclick="setTerritoryFilter('mine')">My areas</button>
             </div>
-            <p class="map-hint" id="mapHint">Lead pins show on the map. Assigned areas appear as shaded regions.</p>
+            <p class="map-hint" id="mapHint">Lead pins show on the map. Assigned areas appear as shaded regions. Tap a building or street for details.</p>
+            <div class="map-style-row" id="mapStyleRow">
+                <button type="button" id="mapStyleLight" class="active" onclick="setSoulMapStyle('light')">Light map</button>
+                <button type="button" id="mapStyleDark" onclick="setSoulMapStyle('dark')">Dark map</button>
+            </div>
             <div class="map-tools" id="mapTools">
-                <p class="map-hint">Leaders: use the draw tools on the map (rectangle or polygon) to mark a block, then assign people.</p>
+                <p class="map-hint">Leaders: tap Draw area, tap the map to add corners, then Finish area. Existing areas can be removed from the list below.</p>
+                <div class="draw-actions">
+                    <button type="button" class="menu-btn" onclick="startTerritoryDraw()">Draw area</button>
+                    <button type="button" class="btn-secondary menu-btn" onclick="undoTerritoryVertex()">Undo point</button>
+                    <button type="button" class="menu-btn" onclick="finishTerritoryDraw()">Finish area</button>
+                    <button type="button" class="btn-secondary menu-btn" onclick="cancelTerritoryDrawMode()">Cancel draw</button>
+                </div>
             </div>
             <div id="map"></div>
             <div id="territoriesList"></div>
@@ -186,8 +208,10 @@
 
     <div class="toast" id="toast"></div>
 
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-    <script src="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.js"></script>
+    <script src="vendor/maplibre-gl/maplibre-gl.js"></script>
+    <script src="vendor/pmtiles/pmtiles.js"></script>
+    <script src="soul-map-config.js"></script>
+    <script src="soul-map.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
