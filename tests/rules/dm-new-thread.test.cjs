@@ -29,8 +29,8 @@ async function seed(withConv) {
   await env.clearFirestore();
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
-    await setDoc(doc(db, 'users/alice'), { approved: true, role: 'member' });
-    await setDoc(doc(db, 'users/bob'), { approved: true, role: 'member' });
+    await setDoc(doc(db, 'users/alice'), { approved: true, role: 'leader', leaderOf: ['Music Ministry'] });
+    await setDoc(doc(db, 'users/bob'), { approved: true, role: 'leader', leaderOf: ['Nursery'] });
     if (withConv) {
       await setDoc(doc(db, 'conversations/' + CID), { participants: ['alice', 'bob'], lastMessage: 'LOADTEST hi', lastSenderId: 'bob' });
       await setDoc(doc(db, 'conversations/' + CID + '/messages/b1'), { senderId: 'bob', senderName: 'bob', text: 'LOADTEST hi', clientId: 'b1' });

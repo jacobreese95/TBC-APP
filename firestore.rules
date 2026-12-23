@@ -290,6 +290,25 @@ service cloud.firestore {
     }
 
     // ---------------- direct messages (feature/comms-calendar) ----------------
+    // Direct messages: leaders and admins only (Dec 23). A "leader" is an approved user who
+    // leads at least one group, i.e. users/{uid}.leaderOf is a non-empty list (leadership is
+    // per group; same field the group-scoped helpers above use). Admins via isAdmin().
+    function isDmUser() {
+      return isAdmin() || (isApproved() && me().get('leaderOf', []) is list &&
+                           me().get('leaderOf', []).size() > 0);
+    }
+    // The other side of a DM must be approved AND a leader or admin.
+    function dmUserIsLeaderOrAdmin(u) {
+      let d = get(/databases/$(database)/documents/users/$(u)).data;
+      return u is string && u.size() > 0 && d.get('approved', false) == true &&
+             (d.get('role', '') == 'admin' ||
+              (d.get('leaderOf', []) is list && d.get('leaderOf', []).size() > 0));
+    }
+    function dmOtherCanDM(parts) {
+      return parts is list && parts.size() == 2 &&
+             dmUserIsLeaderOrAdmin(parts[0] == uid() ? parts[1] : parts[0]);
+    }
+
     function convParts(cid) {
       return get(/databases/$(database)/documents/conversations/$(cid)).data.get('participants', []);
     }
@@ -375,10 +394,12 @@ service cloud.firestore {
              optStr(d, 'loadtest', 64);
     }
     match /conversations/{cid} {
-      allow get, list: if isApproved() && uid() in resource.data.get('participants', []);
+      allow get, list: if isDmUser() && uid() in resource.data.get('participants', []);
       // Both participants must be approved: the creator via isApproved(), the other via dmOtherApproved().
-      allow create: if isApproved() && validConversation(cid, request.resource.data) &&
+      // Leaders-only DMs: the creator and the other participant must both be leaders or admins.
+      allow create: if isDmUser() && validConversation(cid, request.resource.data) &&
                        dmOtherApproved(request.resource.data.participants) &&
+                       dmOtherCanDM(request.resource.data.participants) &&
                        validConversationCreate(request.resource.data);
       // Low (Dec 22): re-check the other participant on update too, so the lastMessage preview
       // (and lastSenderId / lastMessageAt / participantNames) of a conversation with a pending,
@@ -388,7 +409,7 @@ service cloud.firestore {
       // unsend preview refresh in comms.js also updates lastMessage/lastSenderId/lastMessageAt.)
       // D-6 (Low, Dec 23): an update may only touch the preview fields the clients write
       // (sendDM's merge set and the #59 unsend preview refresh), with type/size checks.
-      allow update: if isApproved() && uid() in resource.data.participants &&
+      allow update: if isDmUser() && uid() in resource.data.participants &&
                        request.resource.data.participants == resource.data.participants &&
                        validConversation(cid, request.resource.data) &&
                        dmOtherApproved(resource.data.participants) &&
@@ -396,10 +417,12 @@ service cloud.firestore {
       allow delete: if isAdmin();
 
       match /messages/{msgId} {
-        allow read: if isApproved() && uid() in convParts(cid);
+        allow read: if isDmUser() && uid() in convParts(cid);
         // The recipient (the other participant) must still be approved.
-        allow create: if isApproved() && uid() in convParts(cid) &&
+        // Leaders-only DMs: no new messages in an older conversation with a member either.
+        allow create: if isDmUser() && uid() in convParts(cid) &&
                          dmOtherApproved(convParts(cid)) &&
+                         dmOtherCanDM(convParts(cid)) &&
                          request.resource.data.get('senderId', '') == uid() &&
                          isStr(request.resource.data.get('text', ''), 4000) &&
                          request.resource.data.text.size() > 0 &&
@@ -408,19 +431,19 @@ service cloud.firestore {
                          // createdAt gap (Dec 22): server time only (Worker DM push recency).
                          request.resource.data.get('createdAt', null) == request.time;
         allow update: if false;
-        allow delete: if isAdmin() || (isApproved() && resource.data.get('senderId', '') == uid());
+        allow delete: if isAdmin() || (isDmUser() && resource.data.get('senderId', '') == uid());
       }
       match /reads/{readerId} {
-        allow read: if isApproved() && uid() in convParts(cid);
-        allow write: if isApproved() && uid() in convParts(cid) && uid() == readerId &&
+        allow read: if isDmUser() && uid() in convParts(cid);
+        allow write: if isDmUser() && uid() in convParts(cid) && uid() == readerId &&
                         (request.method == 'delete' || request.resource.data.get('uid', uid()) == uid());
       }
     }
 
-    // Top-level messages: comms "compat" DM fallback. Participant-only.
+    // Top-level messages: comms "compat" DM fallback. Participant-only. Leaders/admins only.
     match /messages/{msgId} {
-      allow get, list: if isApproved() && uid() in resource.data.get('participants', []);
-      allow create: if isApproved() &&
+      allow get, list: if isDmUser() && uid() in resource.data.get('participants', []);
+      allow create: if isDmUser() &&
                        request.resource.data.get('kind', '') == 'dm' &&
                        request.resource.data.get('senderId', '') == uid() &&
                        request.resource.data.participants is list &&
@@ -430,6 +453,7 @@ service cloud.firestore {
                        request.resource.data.get('recipientId', '') != uid() &&
                        // The recipient must be approved.
                        dmUserApproved(request.resource.data.get('recipientId', '')) &&
+                       dmUserIsLeaderOrAdmin(request.resource.data.get('recipientId', '')) &&
                        isStr(request.resource.data.get('text', ''), 4000) &&
                        request.resource.data.text.size() > 0 &&
                        // D-7: only the fields the compat sendDM writes, with type/size limits.
@@ -437,7 +461,7 @@ service cloud.firestore {
                        // createdAt gap (Dec 22): server time only (Worker DM push recency, legacy path).
                        request.resource.data.get('createdAt', null) == request.time;
       allow update: if false;
-      allow delete: if isAdmin() || (isApproved() && resource.data.get('senderId', '') == uid());
+      allow delete: if isAdmin() || (isDmUser() && resource.data.get('senderId', '') == uid());
     }
 
     // ---------------- photos ----------------

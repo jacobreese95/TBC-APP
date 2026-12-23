@@ -21,7 +21,7 @@ async function stubFirebase(page, opts = {}) {
         [
           "var T0 = Date.now() - 3600000;",
           "function ts(ms) { return { __ts: ms, toMillis: function () { return ms; } }; }",
-          "var ME = { name: 'LOADTEST Member', email: 'member@example.invalid', approved: true, role: CFG.role, ministries: CFG.ministries, leaderOf: [] };",
+          "var ME = { name: 'LOADTEST Member', email: 'member@example.invalid', approved: true, role: CFG.role, ministries: CFG.ministries, leaderOf: ['Nursery'] }; // leads a group, so the Messages entry (and its combined badge) is shown",
           "var store = { reads: {}, msgs: {} };",
           // Whole Church: 2 unread from others + 1 own (not counted). Nursery: 1 unread. Media (not a member unless admin): 3 unread.
           "store.msgs['Whole Church'] = [",

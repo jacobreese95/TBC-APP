@@ -17,11 +17,11 @@ const deny = (p) => assertFails(p);
 
 const U = {
   admin:    { approved: true,  role: 'admin',  leaderOf: [], ministries: [] },
-  claimadm: { approved: true,  role: 'member', leaderOf: [], ministries: [] }, // admin only via claim
+  claimadm: { approved: true,  role: 'member', leaderOf: ['LOADTEST DM Group'], ministries: [] }, // admin only via claim
   leader:   { approved: true,  role: 'leader', leaderOf: ['Music Ministry'], ministries: ['Music Ministry'] },
   swlead:   { approved: true,  role: 'leader', leaderOf: ['Soul Winning'], ministries: [] },
-  music:    { approved: true,  role: 'member', leaderOf: [], ministries: ['Music Ministry'] },
-  nursery:  { approved: true,  role: 'member', leaderOf: [], ministries: ['Nursery'] },
+  music:    { approved: true,  role: 'member', leaderOf: ['LOADTEST DM Group'], ministries: ['Music Ministry'] },
+  nursery:  { approved: true,  role: 'member', leaderOf: ['LOADTEST DM Group'], ministries: ['Nursery'] },
   pending:  { approved: false, role: 'member', leaderOf: [], ministries: [] },
   sneaky:   { approved: false, role: 'member', leaderOf: [], ministries: [] },
 };
@@ -57,7 +57,7 @@ async function seed() {
     await setDoc(doc(db, 'scheduleRequests', 'rqN2'), { eventId: 'nurGrp', assignedToUid: 'nursery', createdByUid: 'nurlead', status: 'pending', ministry: 'Nursery' });
     await setDoc(doc(db, 'scheduleRequests', 'rqNoMin'), { assignedToUid: 'music', createdByUid: 'leader', status: 'pending' });
     await setDoc(doc(db, 'users', 'musicrole'), { name: 'musicrole', approved: true, role: 'leader', leaderOf: ['Nursery'], ministries: ['Music Ministry', 'Nursery'] });
-    await setDoc(doc(db, 'users', 'music2'), { name: 'music2', approved: true, role: 'member', leaderOf: [], ministries: ['Music Ministry'] });
+    await setDoc(doc(db, 'users', 'music2'), { name: 'music2', approved: true, role: 'member', leaderOf: ['LOADTEST DM Group'], ministries: ['Music Ministry'] });
     await setDoc(doc(db, 'users', 'nurlead'), { name: 'nurlead', approved: true, role: 'leader', leaderOf: ['Nursery'], ministries: ['Nursery'] });
     await setDoc(doc(db, 'scheduleRequests', 'r1'), { eventId: 'sched', assignedToUid: 'music', createdByUid: 'leader', status: 'pending', ministry: 'Music Ministry' });
     await setDoc(doc(db, 'chats', 'Nursery'), {});
@@ -66,7 +66,7 @@ async function seed() {
     await setDoc(doc(db, 'conversations/music__nursery/messages', 'd1'), { senderId: 'music', text: 'hello' });
     await setDoc(doc(db, 'messages', 'dm1'), { kind: 'dm', cid: 'music__nursery', participants: ['music', 'nursery'], senderId: 'music', recipientId: 'nursery', text: 'compat dm' });
     await setDoc(doc(db, 'users/nursery/fcmTokens', 't1'), { token: 'tok' });
-    await setDoc(doc(db, 'users', 'plain'), { name: 'plain', approved: true, role: 'member', leaderOf: [], ministries: ['Media'] });
+    await setDoc(doc(db, 'users', 'plain'), { name: 'plain', approved: true, role: 'member', leaderOf: ['LOADTEST DM Group'], ministries: ['Media'] });
     await setDoc(doc(db, 'users', 'pend2'), { name: 'pend2', approved: false, role: 'member', leaderOf: [], ministries: [] });
     await setDoc(doc(db, 'photos', 'p1'), { uploadedByUid: 'music', caption: 'x', storagePath: 'church-photos/music/a.jpg' });
     await setDoc(doc(db, 'soulWinningTerritories', 'terr1'), { name: 'Area', assignedUids: ['nursery'], assignedPeople: [{ uid: 'nursery', name: 'n', responseStatus: 'pending' }] });
@@ -576,8 +576,8 @@ async function main() {
       const db = ctx.firestore();
       await setDoc(doc(db, 'users', 'noflag'), { name: 'noflag', role: 'member' });
       await setDoc(doc(db, 'users', 'strflag'), { name: 'strflag', approved: 'true', role: 'member' });
-      await setDoc(doc(db, 'users', 'susp'), { name: 'susp', approved: true, role: 'member', leaderOf: [], ministries: [] });
-      await setDoc(doc(db, 'users', 'susp2'), { name: 'susp2', approved: true, role: 'member', leaderOf: [], ministries: [] });
+      await setDoc(doc(db, 'users', 'susp'), { name: 'susp', approved: true, role: 'member', leaderOf: ['LOADTEST DM Group'], ministries: [] });
+      await setDoc(doc(db, 'users', 'susp2'), { name: 'susp2', approved: true, role: 'member', leaderOf: ['LOADTEST DM Group'], ministries: [] });
     });
 
     // conversations/{cid} create
