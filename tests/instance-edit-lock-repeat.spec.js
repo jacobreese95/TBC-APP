@@ -153,9 +153,10 @@ async function pick(page, name) {
   await page.locator(".person-result-item[data-uid]", { hasText: name }).first().click();
 }
 
-const shotDir = process.env.SHOT_DIR || "/workspace/tbc-orchestrator/screenshots/ux-instance-edit-lock-repeat";
 const fs = require("fs");
-fs.mkdirSync(shotDir, { recursive: true });
+// Screenshots only on the shared box; CI runners cannot write under /workspace.
+const shotDir = process.env.SHOT_DIR || (fs.existsSync("/workspace/tbc-orchestrator/screenshots") ? "/workspace/tbc-orchestrator/screenshots/ux-instance-edit-lock-repeat" : null);
+if (shotDir) { try { fs.mkdirSync(shotDir, { recursive: true }); } catch (e) { /* skip screenshots */ } }
 
 const REPEAT_IDS = ["recur-freq", "recur-interval", "recur-end", "recur-until", "recur-count"];
 async function repeatState(page) {
@@ -198,7 +199,7 @@ for (const width of [390, 1280]) {
       // A disabled weekday button cannot be toggled.
       await expect(page.locator('#recur-weekdays button[data-day="3"]')).toBeDisabled();
       await page.locator("#recur-box").scrollIntoViewIfNeeded();
-      await page.screenshot({ path: shotDir + `/instance-locked-${width}.png`, fullPage: false });
+      if (shotDir && fs.existsSync(shotDir)) await page.screenshot({ path: shotDir + `/instance-locked-${width}.png`, fullPage: false });
       await page.click("#cancelEditBtn");
       await expect(page.locator("#cancelEditBtn")).toBeHidden();
       expect(allOpen(await repeatState(page))).toBe(true);
