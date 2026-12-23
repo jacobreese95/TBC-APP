@@ -103,6 +103,53 @@
     return ids;
   }
 
+  var RESEARCH_NEEDS_AREA_MESSAGE = 'Add this house to an area first: draw or edit an area around it, then try again.';
+  var RESEARCH_PERMISSION_MESSAGE = 'Could not request research. This house needs to be in an area, and you need permission to request research.';
+
+  function houseTerritoryIds(house) {
+    if (!house || !Array.isArray(house.territoryIds)) return [];
+    return house.territoryIds.filter(function (id) { return typeof id === 'string' && id; });
+  }
+
+  function houseHasTerritory(house) {
+    return houseTerritoryIds(house).length > 0;
+  }
+
+  function researchRequestErrorMessage(err) {
+    var code = err && err.code ? String(err.code) : '';
+    var msg = err && err.message ? String(err.message) : String(err || '');
+    if (
+      code === 'permission-denied' ||
+      /permission-denied/i.test(code) ||
+      /permission-denied/i.test(msg) ||
+      /Missing or insufficient permissions/i.test(msg)
+    ) {
+      return RESEARCH_PERMISSION_MESSAGE;
+    }
+    return 'Could not request research. Please try again.';
+  }
+
+  // Add-only selection: houses inside the polygon that do not already have this
+  // territoryId. Never returns houses to untag. Houses already at maxIds are skipped.
+  function housesToAddToTerritory(houseList, territoryId, points, maxIds) {
+    var max = maxIds || 4;
+    var add = [];
+    var skippedCap = [];
+    (houseList || []).forEach(function (house) {
+      if (!house || !house.id) return;
+      if (house.lat == null || house.lng == null) return;
+      if (!pointInPolygon(Number(house.lat), Number(house.lng), points || [])) return;
+      var ids = houseTerritoryIds(house);
+      if (ids.indexOf(territoryId) !== -1) return;
+      if (ids.length >= max) {
+        skippedCap.push(house.id);
+        return;
+      }
+      add.push(house.id);
+    });
+    return { add: add, skippedCap: skippedCap };
+  }
+
   function matchingLeadIds(house, leads) {
     var ids = [];
     var key = house.addressKey || addressKey(house.address, house.lat, house.lng);
@@ -183,6 +230,12 @@
     distanceMeters: distanceMeters,
     pointInPolygon: pointInPolygon,
     territoryIdsForPoint: territoryIdsForPoint,
+    RESEARCH_NEEDS_AREA_MESSAGE: RESEARCH_NEEDS_AREA_MESSAGE,
+    RESEARCH_PERMISSION_MESSAGE: RESEARCH_PERMISSION_MESSAGE,
+    houseTerritoryIds: houseTerritoryIds,
+    houseHasTerritory: houseHasTerritory,
+    researchRequestErrorMessage: researchRequestErrorMessage,
+    housesToAddToTerritory: housesToAddToTerritory,
     clampTerritoryIds: clampTerritoryIds,
     assignedUidsForTerritories: assignedUidsForTerritories,
     sameUidList: sameUidList,
