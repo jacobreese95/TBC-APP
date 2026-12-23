@@ -184,6 +184,20 @@ Jacob's decision (Dec 22): older Whole Church events with no public flag must NO
 - Shared logic is in `TBC-APP/push-core.js` (imported by `worker.js`).
 - Tests: `tests/unit/event-push.test.mjs`, `tests/push-permission.spec.js`.
 
+## Public events feed: upcoming occurrences (branch `feat/public-feed-occurrences`, Dec 22, 2026)
+
+The main church website's Events page reads `/api/public-events` but does not expand recurring series, so it showed a series only on its start date (often in the past). The feed now does the expansion.
+
+- **Default** `GET /api/public-events`: one entry per upcoming **occurrence**, from today through today + 90 days, by America/Chicago calendar date. Response: `{ ok, configured, view: "occurrences", from, to, days: 90, events }`.
+  - One-off events: included when `from <= date <= to`. Past one-off events are dropped (they were returned before).
+  - Recurring series: expanded with the embedded recurrence module (same code as the reminder cron). Cancelled occurrences are omitted. Moved occurrences appear on their new date with their title/time/description overrides; an occurrence moved into the window from an earlier original date is included.
+  - Occurrence entry fields: `id` (`<seriesId>@<originalDate>`), `seriesId`, `occurrenceDate`, `isRecurring: true`, `isException: true` when changed, plus `title, date, time, allDay, ministry, description, public: true` and optional `location/start/end/endTime`. **No `recurrence`, `exceptions` or `recurEnd`**, so a client that expands series itself treats them as plain events.
+  - Unchanged: only `public === true` (series flag only), same-doc-id dedupe, time normalization, sort (date, untimed first, time, title, id), `public, max-age=60`, generic 502s, and the unauthenticated runQuery fallback, which expands the same way.
+- **`GET /api/public-events?view=series`**: the previous format, one entry per stored doc with `recurrence`/`exceptions`/`recurEnd`, including past events. Response adds `view: "series"`.
+- `events.html`: expands only entries that still carry a `recurrence` rule; occurrence entries are shown as they are (filtered to the next 90 days). No double expansion.
+- Service worker cache name `tbc-app-v45` -> `tbc-app-v46`.
+- `npm test` now also runs `node --test tests/public-events/*.test.mjs` (QA approved). Playwright: `tests/public-events-occurrences.spec.js` (390px and 1280px).
+
 ## Recurring events: cancelling a moved occurrence (branch `fix/recurrence-moved-cancel-requests`, Dec 22, 2026)
 
 When one occurrence of a series was moved to another date and later cancelled ("Only this occurrence"), its volunteer `scheduleRequests` were left behind: moving changed each request's `date`, but the cancel cleanup matched requests on `date === occurrenceDate` (the original date).
