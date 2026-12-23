@@ -1398,6 +1398,43 @@ function toggleHouseHistory() {
   refreshOpenHouse();
 }
 
+function canEditHouseAddress() {
+  return canManageTerritories();
+}
+
+function houseAddressFormHtml(house) {
+  if (!canEditHouseAddress()) return '';
+  return '<div id="houseAddressForm">' +
+    '<label for="houseAddressEdit">Street address</label>' +
+    '<input type="text" id="houseAddressEdit" maxlength="300" value="' + escapeHtml(house.address || '') + '">' +
+    '<button type="button" class="menu-btn" id="saveHouseAddressBtn" onclick="saveHouseAddress()">Save address</button>' +
+    '</div>';
+}
+
+async function saveHouseAddress() {
+  if (!currentHouseId || !canEditHouseAddress()) return;
+  var input = document.getElementById('houseAddressEdit');
+  var address = input ? String(input.value || '').trim() : '';
+  if (!address) { showToast('Enter a street address'); return; }
+  if (address.length > 300) { showToast('Address is too long'); return; }
+  var house = houses.find(function (h) { return h.id === currentHouseId; }) || null;
+  try {
+    await db.collection('soulWinningHouses').doc(currentHouseId).update({
+      address: address,
+      normalizedAddress: SoulHouses.normalizeAddress(address),
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+    if (house) {
+      house.address = address;
+      house.normalizedAddress = SoulHouses.normalizeAddress(address);
+    }
+    showToast('Address saved');
+    refreshOpenHouse();
+  } catch (err) {
+    showToast('Could not save address: ' + err.message);
+  }
+}
+
 function renderHouseSheet(house) {
   var sheet = document.getElementById('houseSheet');
   if (!sheet || !house) return;
@@ -1423,6 +1460,7 @@ function renderHouseSheet(house) {
     '<h3>' + escapeHtml(house.address || 'House') + '</h3>' +
     '<button type="button" class="btn-secondary menu-btn" onclick="closeHouseSheet()">Close</button>' +
     '</div>' +
+    houseAddressFormHtml(house) +
     '<div class="house-summary" id="houseSummary">' +
     '<p class="house-bullet" id="houseBullet1">' + escapeHtml(summary[0] || '') + '</p>' +
     '<p class="house-bullet" id="houseBullet2">' + escapeHtml(summary[1] || '') + '</p>' +

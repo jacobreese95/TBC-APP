@@ -70,6 +70,10 @@
         .soul-lead-pin { width: 18px; height: 18px; border-radius: 50% 50% 50% 0; background: #c0392b; border: 2px solid #fff; transform: rotate(-45deg); box-shadow: 0 1px 4px rgba(0,0,0,0.35); }
         .soul-map-popup { font-size: 0.9rem; line-height: 1.35; color: #1f2933; }
         .maplibregl-popup-content { color: #1f2933; }
+        .soul-map-place-btn { display: block; width: 100%; margin: 8px 0 0; padding: 8px 10px; border: none; border-radius: 8px; background: var(--btn-primary-bg, #4f7394); color: var(--on-color, #fff); font-weight: 700; cursor: pointer; }
+        #houseAddressForm { margin: 12px 0 0; }
+        #houseAddressForm input { margin-bottom: 8px; }
+        #saveHouseAddressBtn { width: 100%; }
         .house-search-row { display: flex; gap: 8px; margin: 0 0 10px; }
         .house-search-row input { margin: 0; flex: 1; }
         .house-search-row button { margin: 0; width: auto; padding: 12px 14px; }
@@ -194,7 +198,7 @@
                     <button type="button" data-days="all" onclick="setCoverageWindow(null)">All</button>
                 </div>
             </div>
-            <p class="map-hint" id="mapHint">Lead pins stay on the map. House pins are colored by the last visit. Tap a building, tap the map, or search an address to open a house.</p>
+            <p class="map-hint" id="mapHint">Lead pins stay on the map. House pins are colored by the last visit. Tap a house pin to open it. Tap a building or empty ground, then Open house here or Add house here. Search an address to open a house.</p>
             <div class="house-search-row">
                 <input type="text" id="houseAddressSearch" placeholder="Search address to open a house">
                 <button type="button" class="menu-btn" onclick="searchHouseAddress()">Open house</button>

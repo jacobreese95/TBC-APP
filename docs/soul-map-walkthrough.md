@@ -40,10 +40,11 @@ The five outcomes are **No contact**, **Left flyer**, **Talked — good**, **Tal
 Who can use it: managers and leaders, plus members assigned to that area.
 
 How to try it:
-1. Tap a house pin or open a house from the map.
-2. Read the two summary lines and **Last visitors**.
-3. Tap one of the five outcomes to log a visit.
-4. Tap **Visit history** to see earlier visits.
+1. Tap a house pin to open that house. A tap on a street shows the street name. A tap on a building shows the building, then **Open house here**. Empty ground shows **Add house here**. Closing the popup does not create a house.
+2. If the house shows **Near** a coordinate, a leader can type the street address on the house card and tap **Save address**. The pin stays where it is.
+3. Read the two summary lines and **Last visitors**.
+4. Tap one of the five outcomes to log a visit.
+5. Tap **Visit history** to see earlier visits.
 
 ![House visit log](soul-map-walkthrough/03-house-visit-log.png)
 

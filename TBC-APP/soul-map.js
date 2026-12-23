@@ -314,6 +314,57 @@
       '<br>Coordinates: ' + lngLat.lat.toFixed(6) + ', ' + lngLat.lng.toFixed(6) + '</div>';
   }
 
+  function emptyPopupHtml(lngLat) {
+    return '<div class="soul-map-popup" data-kind="empty">Add a house at this spot' +
+      '<br>Coordinates: ' + lngLat.lat.toFixed(6) + ', ' + lngLat.lng.toFixed(6) +
+      '<br><button type="button" class="soul-map-place-btn">Add house here</button></div>';
+  }
+
+  function placeButtonHtml(label) {
+    return '<br><button type="button" class="soul-map-place-btn">' + escapeHtml(label) + '</button>';
+  }
+
+  function streetsAt(map, point) {
+    var streets = queryLayers(map, point, STREET_LAYERS);
+    if (!streets.length) {
+      streets = map.queryRenderedFeatures(point).filter(function (f) {
+        return f.sourceLayer === 'transportation' || f.sourceLayer === 'transportation_name';
+      });
+    }
+    return streets;
+  }
+
+  function namedStreet(streets) {
+    return (streets || []).filter(function (f) {
+      var p = f.properties || {};
+      return p.name || p['name:en'] || p.ref;
+    })[0] || (streets && streets[0]) || null;
+  }
+
+  // Decide what a map tap should do. House placement is opt-in: a tap never
+  // creates a house by itself. The caller shows a popup, and only the popup
+  // button calls onHousePlace.
+  function routeMapTap(state) {
+    state = state || {};
+    if (state.drawing) return { kind: 'draw' };
+    if (state.pinOnClick) return { kind: 'pin' };
+    if (state.houseHit) return { kind: 'house' };
+    if (state.leadHit) return { kind: 'lead' };
+    if (state.placeHouse) {
+      if (state.buildingHit && state.territoryHit) {
+        return { kind: 'area', building: true, actionLabel: 'Open house here' };
+      }
+      if (state.buildingHit) return { kind: 'building', actionLabel: 'Open house here' };
+      if (state.streetHit) return { kind: 'street' };
+      if (state.territoryHit) return { kind: 'area', building: false };
+      return { kind: 'empty', actionLabel: 'Add house here' };
+    }
+    if (state.territoryHit) return { kind: 'area', building: false };
+    if (state.buildingHit) return { kind: 'building' };
+    if (state.streetHit) return { kind: 'street' };
+    return { kind: 'none' };
+  }
+
   function highlightFeature(map, feature) {
     var data = emptyFc();
     if (feature && feature.geometry) {
@@ -379,43 +430,117 @@
     return this._ready;
   };
 
+  SoulMap.prototype._tapHits = function (point) {
+    return {
+      houseHits: queryLayers(this.map, point, ['soul-houses-circle', 'soul-prayer-badge']),
+      leadHits: queryLayers(this.map, point, ['soul-leads-circle']),
+      buildings: queryLayers(this.map, point, BUILDING_LAYERS),
+      streets: streetsAt(this.map, point),
+      terrHits: queryLayers(this.map, point, ['soul-territories-fill'])
+    };
+  };
+
+  SoulMap.prototype._bindPlaceButton = function (lngLat, building, point) {
+    var self = this;
+    var rootEl = this.popup && this.popup.getElement ? this.popup.getElement() : null;
+    var btn = rootEl ? rootEl.querySelector('.soul-map-place-btn') : null;
+    if (!btn || btn.getAttribute('data-bound') === '1') return;
+    btn.setAttribute('data-bound', '1');
+    btn.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (self.popup) self.popup.remove();
+      if (!self.onHousePlace) return;
+      self.onHousePlace({
+        lat: lngLat.lat,
+        lng: lngLat.lng,
+        building: building || null,
+        point: point
+      });
+    });
+  };
+
+  SoulMap.prototype._appendPlaceButton = function (label, lngLat, building, point) {
+    var rootEl = this.popup && this.popup.getElement ? this.popup.getElement() : null;
+    var content = rootEl ? rootEl.querySelector('.maplibregl-popup-content') : null;
+    if (!content || content.querySelector('.soul-map-place-btn')) return;
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'soul-map-place-btn';
+    btn.textContent = label;
+    content.appendChild(btn);
+    this._bindPlaceButton(lngLat, building, point);
+  };
+
+  SoulMap.prototype._showBuildingPopup = function (feature, lngLat, actionLabel, point) {
+    var html = buildingPopupHtml(feature, lngLat);
+    if (actionLabel) {
+      html = html.replace('</div>', placeButtonHtml(actionLabel) + '</div>');
+    }
+    this.popup.setLngLat(lngLat).setHTML(html).addTo(this.map);
+    this.lastInspect = { kind: 'building', feature: feature };
+    if (actionLabel) this._bindPlaceButton(lngLat, feature, point);
+  };
+
+  SoulMap.prototype._showEmptyPopup = function (lngLat, point) {
+    highlightFeature(this.map, null);
+    this.popup.setLngLat(lngLat).setHTML(emptyPopupHtml(lngLat)).addTo(this.map);
+    this.lastInspect = { kind: 'empty', feature: null };
+    this._bindPlaceButton(lngLat, null, point);
+  };
+
   SoulMap.prototype._bindClicks = function () {
     var self = this;
     this.map.on('click', function (e) {
-      if (self.drawing) {
+      var hits = self._tapHits(e.point);
+      var decision = routeMapTap({
+        drawing: self.drawing,
+        pinOnClick: self.pinOnClick,
+        houseHit: !!(hits.houseHits.length && self.onHouseClick),
+        leadHit: !!(hits.leadHits.length && self.onLeadClick),
+        buildingHit: hits.buildings.length > 0,
+        streetHit: hits.streets.length > 0,
+        territoryHit: !!(hits.terrHits.length && self.onTerritoryClick),
+        placeHouse: !!self.onHousePlace
+      });
+      if (decision.kind === 'draw') {
         self._addDrawVertex(e.lngLat);
         return;
       }
-      if (self.pinOnClick) {
+      if (decision.kind === 'pin') {
         self.setPin(e.lngLat.lat, e.lngLat.lng);
         if (self.onPin) self.onPin(e.lngLat.lat, e.lngLat.lng);
         return;
       }
-      var houseHits = queryLayers(self.map, e.point, ['soul-houses-circle', 'soul-prayer-badge']);
-      if (houseHits.length && self.onHouseClick) {
-        self.onHouseClick(houseHits[0], e.lngLat);
+      if (decision.kind === 'house') {
+        self.onHouseClick(hits.houseHits[0], e.lngLat);
         return;
       }
-      var leadHits = queryLayers(self.map, e.point, ['soul-leads-circle']);
-      if (leadHits.length && self.onLeadClick) {
-        self.onLeadClick(leadHits[0], e.lngLat);
+      if (decision.kind === 'lead') {
+        self.onLeadClick(hits.leadHits[0], e.lngLat);
         return;
       }
-      if (self.onHousePlace) {
-        var buildings = queryLayers(self.map, e.point, BUILDING_LAYERS);
-        var building = buildings[0] || null;
-        if (building) highlightFeature(self.map, building);
-        self.onHousePlace({
-          lat: e.lngLat.lat,
-          lng: e.lngLat.lng,
-          building: building,
-          point: e.point
-        });
+      if (decision.kind === 'area') {
+        self.onTerritoryClick(hits.terrHits[0], e.lngLat);
+        if (decision.actionLabel) {
+          self._appendPlaceButton(decision.actionLabel, e.lngLat, hits.buildings[0] || null, e.point);
+        }
         return;
       }
-      var terrHits = queryLayers(self.map, e.point, ['soul-territories-fill']);
-      if (terrHits.length && self.onTerritoryClick) {
-        self.onTerritoryClick(terrHits[0], e.lngLat);
+      if (decision.kind === 'building') {
+        highlightFeature(self.map, hits.buildings[0]);
+        self._showBuildingPopup(hits.buildings[0], e.lngLat, decision.actionLabel || null, e.point);
+        return;
+      }
+      if (decision.kind === 'street') {
+        var named = namedStreet(hits.streets);
+        highlightFeature(self.map, named);
+        self.popup.setLngLat(e.lngLat).setHTML(streetPopupHtml(named, e.lngLat)).addTo(self.map);
+        self.lastInspect = { kind: 'street', feature: named };
+        return;
+      }
+      if (decision.kind === 'empty') {
+        self._showEmptyPopup(e.lngLat, e.point);
         return;
       }
       if (!self.interactiveInspect) return;
@@ -436,17 +561,9 @@
       this.lastInspect = { kind: 'building', feature: buildings[0] };
       return this.lastInspect;
     }
-    var streets = queryLayers(this.map, point, STREET_LAYERS);
-    if (!streets.length) {
-      streets = this.map.queryRenderedFeatures(point).filter(function (f) {
-        return f.sourceLayer === 'transportation' || f.sourceLayer === 'transportation_name';
-      });
-    }
+    var streets = streetsAt(this.map, point);
     if (streets.length) {
-      var named = streets.filter(function (f) {
-        var p = f.properties || {};
-        return p.name || p['name:en'] || p.ref;
-      })[0] || streets[0];
+      var named = namedStreet(streets);
       highlightFeature(this.map, named);
       this.popup.setLngLat(lngLat).setHTML(streetPopupHtml(named, lngLat)).addTo(this.map);
       this.lastInspect = { kind: 'street', feature: named };
@@ -737,4 +854,6 @@
   root.SoulMap = SoulMap;
   root.SoulMap.preferredStyleName = preferredStyleName;
   root.SoulMap.applyConfiguredSource = applyConfiguredSource;
+  root.SoulMap.routeMapTap = routeMapTap;
+  if (typeof module !== 'undefined' && module.exports) module.exports = SoulMap;
 })(typeof window !== 'undefined' ? window : globalThis);
