@@ -1,0 +1,55 @@
+// Additions on top of the Security bot's cors-allowlist tests: localhost dev origins and
+// OPTIONS preflight on every /api/* route (fix/security-cors-loadtest).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const worker = (await import(path.resolve(here, '../../TBC-APP/worker.js'))).default;
+const APP = 'https://tbc-app.jacobreese95.workers.dev';
+const call = (p, method, origin) => worker.fetch(new Request(APP + p, { method, headers: origin ? { Origin: origin } : {} }), {}, {});
+
+test('CORS: localhost / 127.0.0.1 / [::1] dev origins (any port) are echoed with Vary: Origin', async () => {
+  for (const o of ['http://localhost:8787', 'http://127.0.0.1:4173', 'http://localhost', 'http://[::1]:8787']) {
+    const res = await call('/api/health', 'GET', o);
+    assert.equal(res.headers.get('access-control-allow-origin'), o, o);
+    assert.equal(res.headers.get('vary'), 'Origin', o);
+  }
+  for (const o of ['https://localhost:8787', 'http://localhost.evil.example', 'http://127.0.0.1.evil.example']) {
+    const res = await call('/api/health', 'GET', o);
+    assert.equal(res.headers.get('access-control-allow-origin'), null, o);
+  }
+});
+
+test('CORS: OPTIONS preflight on /api/* echoes allowed origins, omits disallowed, and public-events keeps *', async () => {
+  for (const p of ['/api/health', '/api/push/status', '/api/webster1828/grace', '/api/youtube/search', '/api/push/run-reminders']) {
+    const ok = await call(p, 'OPTIONS', 'https://tbc-website.jacobreese95.workers.dev');
+    assert.equal(ok.status, 204, p);
+    assert.equal(ok.headers.get('access-control-allow-origin'), 'https://tbc-website.jacobreese95.workers.dev', p);
+    assert.equal(ok.headers.get('vary'), 'Origin', p);
+    assert.ok(ok.headers.get('access-control-allow-methods'), p);
+    const bad = await call(p, 'OPTIONS', 'https://evil.example');
+    assert.equal(bad.status, 204, p);
+    assert.equal(bad.headers.get('access-control-allow-origin'), null, p);
+    assert.equal(bad.headers.get('vary'), 'Origin', p);
+  }
+  const pub = await call('/api/public-events', 'OPTIONS', 'https://evil.example');
+  assert.equal(pub.status, 204);
+  assert.equal(pub.headers.get('access-control-allow-origin'), '*');
+  const push = await call('/api/push/send', 'OPTIONS', 'http://localhost:8787');
+  assert.equal(push.status, 204);
+  assert.equal(push.headers.get('access-control-allow-origin'), 'http://localhost:8787');
+});
+
+test('CORS: disallowed origin gets no ACAO on /api/health; allowed origin is echoed; no Origin header still works', async () => {
+  assert.equal((await call('/api/health', 'GET', 'https://evil.example')).headers.get('access-control-allow-origin'), null);
+  assert.equal((await call('/api/health', 'GET', 'https://tbc-academy.jacobreese95.workers.dev')).headers.get('access-control-allow-origin'), 'https://tbc-academy.jacobreese95.workers.dev');
+  assert.equal((await call('/api/health', 'GET')).status, 200);
+});
+
+test('CORS: /api/public-events keeps * on the unconfigured fallback response too', async () => {
+  const res = await call('/api/public-events', 'GET', 'https://tbc-website.jacobreese95.workers.dev');
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('access-control-allow-origin'), '*');
+});

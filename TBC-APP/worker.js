@@ -59,6 +59,21 @@ export default {
 
     const url = new URL(request.url);
 
+    // CORS preflight for any /api/* route (POST /api/push/send keeps its own handler below).
+    if (request.method === 'OPTIONS' && url.pathname.startsWith('/api/') && url.pathname !== '/api/push/send') {
+      const isPublicFeed = url.pathname === '/api/public-events';
+      const headers = Object.assign(
+        {
+          'Access-Control-Allow-Methods': isPublicFeed ? 'GET, HEAD, OPTIONS' : 'GET, HEAD, POST, OPTIONS',
+          'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Reminder-Secret',
+          'Access-Control-Max-Age': '86400',
+          'X-Content-Type-Options': 'nosniff'
+        },
+        corsHeaders(request, isPublicFeed ? { publicRead: true } : undefined),
+      );
+      return new Response(null, { status: 204, headers });
+    }
+
     // Health check — confirms this worker.js is the active entrypoint
     if (url.pathname === '/api/health') {
       return json({ ok: true, worker: 'tbc-app', hasAssets: !!env.ASSETS }, 200, null, corsHeaders(request));
@@ -292,13 +307,19 @@ const ALLOWED_ORIGINS = new Set([
   'https://www.generationoneict.com'
 ]);
 
+// Local dev (wrangler dev / Playwright on any port). Plain http on loopback only.
+const LOCAL_DEV_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/;
+function isLocalDevOrigin(origin) {
+  return LOCAL_DEV_ORIGIN.test(origin);
+}
+
 function corsHeaders(request, opts) {
   if (opts && opts.publicRead) {
     return { 'Access-Control-Allow-Origin': '*' };
   }
   const origin = request && request.headers ? request.headers.get('Origin') : null;
   const headers = { Vary: 'Origin' };
-  if (origin && ALLOWED_ORIGINS.has(origin)) {
+  if (origin && (ALLOWED_ORIGINS.has(origin) || isLocalDevOrigin(origin))) {
     headers['Access-Control-Allow-Origin'] = origin;
   }
   return headers;
@@ -1122,7 +1143,7 @@ async function handlePublicEvents(request, env, url) {
       return json(publicFeedResponse(rows, url), 200, 'public, max-age=60', publicCors);
     } catch (err) {
       if (err && (err.status === 401 || err.status === 403)) {
-        return json({ ok: true, configured: false, events: [], reason: 'Server credentials not configured; public reads need firestore.rules to allow public events' }, 200);
+        return json({ ok: true, configured: false, events: [], reason: 'Server credentials not configured; public reads need firestore.rules to allow public events' }, 200, null, publicCors);
       }
       // F-3: generic error body; details only in the log.
       console.error('public events failed', err && err.message);
