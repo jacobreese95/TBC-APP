@@ -5,6 +5,10 @@
 // page request with such a redirect, the redirect target is fetched internally and its
 // body is returned with status 200 at the requested .html URL. /api/* requests are passed
 // straight to the real Worker. Not deployed.
+//
+// It also sets ALLOW_DEV_ORIGINS = "1" on the env passed to the real Worker, so the CORS
+// tests can use localhost / 127.0.0.1 origins. The deployed Worker (TBC-APP/wrangler.jsonc)
+// never sets it, so production does not allow dev origins.
 import worker, { httpsRedirect } from "../TBC-APP/worker.js";
 
 const REDIRECTS = new Set([301, 302, 307, 308]);
@@ -12,6 +16,7 @@ const REDIRECTS = new Set([301, 302, 307, 308]);
 export default {
   ...worker,
   async fetch(request, env, ctx) {
+    env = Object.assign({}, env, { ALLOW_DEV_ORIGINS: "1" });
     const url = new URL(request.url);
     // Same plain-HTTP -> HTTPS 301 as the deployed Worker, which now runs before every asset.
     const https = httpsRedirect(request);
