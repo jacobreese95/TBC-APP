@@ -108,11 +108,11 @@ export default {
     }
 
     if (url.pathname === '/api/map' || url.pathname.startsWith('/api/map/')) {
-      return handleSoulMapTiles(request, env);
+      return withApiCors(handleSoulMapTiles(request, env), request, env);
     }
 
     if (url.pathname === '/api/research' || url.pathname.startsWith('/api/research/')) {
-      return handleResearch(request, env);
+      return withApiCors(await handleResearch(request, env), request, env);
     }
 
     if (url.pathname === '/api/push/status') {
@@ -348,6 +348,13 @@ function isLocalDevOrigin(origin) {
 
 function devOriginsAllowed(env) {
   return !!env && env.ALLOW_DEV_ORIGINS === '1';
+}
+
+function withApiCors(response, request, env) {
+  const headers = new Headers(response.headers);
+  const cors = corsHeaders(request, undefined, env);
+  for (const [key, value] of Object.entries(cors)) headers.set(key, value);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
 function corsHeaders(request, opts, env) {
