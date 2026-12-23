@@ -37,11 +37,12 @@ Setting claims needs the Admin SDK (a service account) in a trusted local script
 - **chats/{room}/messages:** read and post only if the room is `Whole Church`, is in your `ministries` or `leaderOf`, or you are an admin. `uid` must be the caller. Text must be 1–4000 characters. Delete: the author or an admin.
 - **chats/{room}/reads/{uid}:** room members can read. Only the owner writes their own receipt.
 - **conversations/{cid}** (DMs)
-  - `cid` must equal the two sorted participant UIDs joined by `__`. Participants must be approved. Only participants can read.
+  - `cid` must equal the two sorted participant UIDs joined by `__`. Both participants must be approved: the creator must be approved (`isApproved()`), and the other participant's `users/{uid}` doc must exist with `approved == true`. Only participants can read.
+  - Updates to an existing conversation (for example the `lastMessage` preview that `comms.js` writes with a merge set) also require the other participant's `users/{uid}` doc to exist with `approved == true`. Read markers are stored in `conversations/{cid}/reads/{uid}`, not on the conversation doc, so marking a thread read is not affected.
   - `participants` cannot change.
-- **conversations/{cid}/messages:** participants only. `senderId` must be the caller. Messages cannot be edited.
+- **conversations/{cid}/messages:** participants only. `senderId` must be the caller. The recipient (the other participant) must be approved, so messages to a participant who is pending or was later suspended are denied. Messages cannot be edited.
 - **conversations/{cid}/reads/{uid}:** participants can read. Only the owner writes.
-- **messages/{id}** (compat-mode DMs): only participants can read. Create requires `kind == 'dm'`, `senderId == caller`, and the caller among the 2 participants.
+- **messages/{id}** (compat-mode DMs): only participants can read. Create requires `kind == 'dm'`, `senderId == caller`, the caller among the 2 participants, `recipientId` equal to the other participant, and that recipient's `users/{uid}.approved == true`.
 - **photos:** approved members read. Create requires `uploadedByUid == caller`. Update and delete: the uploader or an admin.
 - **musicGroups:** approved members read. Only the Music Ministry leader (`leaderOf`) and admins write, including the group's `songs`.
 - **soulWinningLeads:** approved members read and create their own. Update and delete: the creator or a Soul Winning leader/admin.
@@ -159,7 +160,7 @@ No data migration is needed.
 - The legacy `users/{uid}.fcmTokens` map is no longer writable by the owner (it sits on the
   profile, which every approved member can read). Existing legacy entries stay readable
   until an admin removes them.
-- `isPublicEvent()` in `firestore.rules` is unused and annotated as such.
+- `isPublicEvent()` in `firestore.rules` was unused and annotated as such. It was removed on `security/dm-approved-recipient`; the Worker's own `isPublicEvent()` in `TBC-APP/worker.js` is unchanged.
 - `TBC-APP/worker.js` L1b is already fixed on main (`isApproved` requires `approved === true`).
 
 **Tests.** 328 tests, 328 passed (297 previous + 31 new push-token checks).
@@ -185,3 +186,43 @@ client could store a future `createdAt` and replay the push later.
 **Tests.** 351 tests, 351 passed (328 previous + 23 new createdAt checks). Three existing
 allowed-create checks that used a client `new Date()` (or no `createdAt`) now use
 `serverTimestamp()`, matching the app.
+
+## DM approved-recipient rules (branch `security/dm-approved-recipient`)
+
+Built on `main` a133c07 (includes PR #48, ccf3643). Local only; not pushed, merged or deployed.
+
+`SECURITY-RULES.md` said DM participants must be approved, but the rules only required the
+caller to be approved. An approved member could create a conversation with, or send DM messages
+to, a pending, suspended or non-existent user.
+
+- `conversations/{cid}` create: the creator must be approved (unchanged), and the other
+  participant's `users/{uid}` doc must exist with `approved == true`. The other participant is
+  taken from `participants`, the 2-uid sorted list that `comms.js` writes.
+- `conversations/{cid}/messages` create: the recipient (the participant who is not the sender)
+  must be approved, read from the parent conversation's `participants`.
+- Top-level `messages/{id}` create (legacy compat DMs, still allowed by the rules although
+  `comms.js` no longer selects compat mode): `recipientId` must be approved.
+- A missing user doc, a missing `approved` field, or `approved` other than boolean `true` denies.
+- Unchanged: participant membership, `cid`/participants shape, `senderId == caller`,
+  `createdAt == request.time`. Conversation updates are covered by the follow-up below.
+- The unused `isPublicEvent()` function was removed from `firestore.rules`.
+
+Document reads (`get`/`exists`) per request, worst case (limit 10 for a single-document request):
+conversation create 3, conversation update 3, conversation message create 4 (the parent
+conversation is read twice but cached), legacy message create 3.
+
+**Follow-up (Low): conversation updates.** `conversations/{cid}` update now also requires
+`dmOtherApproved(resource.data.participants)`, so the `lastMessage` preview (and `lastSenderId`,
+`lastMessageAt`, `updatedAt`, `participantNames`) of a conversation whose other participant is
+pending, suspended, missing, or not boolean-`true` approved cannot be changed by either side.
+The check applies to every update. The only client writes to the conversation doc are `sendDM`'s
+merge sets (`comms.js`); read/unread markers are written to `conversations/{cid}/reads/{uid}`,
+which keeps its own participant-only rule, so a reader can still mark a thread with a suspended
+sender as read. There is no admin update path (a non-participant admin is denied, as before);
+admin delete is unchanged. Message `createdAt` immutability is unchanged.
+
+**Tests.** 400 tests, 400 passed (381 previous + 19 new conversation-update checks). 7 of the new
+denial checks fail against the previous commit f0f656f. Content rules tests: 136/136.
+
+**Tests.** 381 tests, 381 passed (351 previous + 30 new DM approved-recipient checks). 14 of the
+new denial checks fail against the rules on `main` a133c07, which confirms the gap.

@@ -152,16 +152,6 @@ service cloud.firestore {
     }
 
     // ---------------- events ----------------
-    // UNUSED: no rule below calls isPublicEvent(). Since the worker-only public-events change,
-    // events are readable only by approved members (allow get, list: if isApproved()), and the
-    // Worker applies its own isPublicEvent() (TBC-APP/worker.js) for /api/public-events.
-    // Kept only as a record of the decision; safe to delete.
-    function isPublicEvent(d) {
-      // Decision (Jacob, Dec 22, 2026): only an explicit public == true is public.
-      // Safe option: only an explicit public == true is readable without login.
-      // Legacy events without the flag stay private until an admin marks them public.
-      return 'public' in d && d.public == true;
-    }
     // L3 (Security review, Dec 22): every field the app writes on events/{id}.
     function eventFields() {
       return ['date', 'title', 'description', 'ministry', 'time',
@@ -307,6 +297,19 @@ service cloud.firestore {
     function convParts(cid) {
       return get(/databases/$(database)/documents/conversations/$(cid)).data.get('participants', []);
     }
+    // DM approved-recipient gap (Dec 22): SECURITY-RULES.md says DM participants must be approved.
+    // The recipient's users/{uid} doc must exist and have approved == true. A missing doc or a
+    // missing/non-true approved field denies (get() on a missing doc errors, which denies).
+    function dmUserApproved(u) {
+      return u is string && u.size() > 0 &&
+             get(/databases/$(database)/documents/users/$(u)).data.get('approved', false) == true;
+    }
+    // The participant who is not the caller. participants has exactly 2 distinct sorted uids and
+    // the caller is one of them (checked by validConversation / the message rules).
+    function dmOtherApproved(parts) {
+      return parts is list && parts.size() == 2 &&
+             dmUserApproved(parts[0] == uid() ? parts[1] : parts[0]);
+    }
     function validConversation(cid, d) {
       return d.participants is list && d.participants.size() == 2 &&
              d.participants[0] is string && d.participants[1] is string &&
@@ -317,15 +320,25 @@ service cloud.firestore {
     }
     match /conversations/{cid} {
       allow get, list: if isApproved() && uid() in resource.data.get('participants', []);
-      allow create: if isApproved() && validConversation(cid, request.resource.data);
+      // Both participants must be approved: the creator via isApproved(), the other via dmOtherApproved().
+      allow create: if isApproved() && validConversation(cid, request.resource.data) &&
+                       dmOtherApproved(request.resource.data.participants);
+      // Low (Dec 22): re-check the other participant on update too, so the lastMessage preview
+      // (and lastSenderId / lastMessageAt / participantNames) of a conversation with a pending,
+      // suspended or missing recipient cannot be changed. Applies to every update: the only client
+      // writes to conversations/{cid} are sendDM's merge sets; read markers live in the
+      // conversations/{cid}/reads/{uid} subcollection, which is unaffected.
       allow update: if isApproved() && uid() in resource.data.participants &&
                        request.resource.data.participants == resource.data.participants &&
-                       validConversation(cid, request.resource.data);
+                       validConversation(cid, request.resource.data) &&
+                       dmOtherApproved(resource.data.participants);
       allow delete: if isAdmin();
 
       match /messages/{msgId} {
         allow read: if isApproved() && uid() in convParts(cid);
+        // The recipient (the other participant) must still be approved.
         allow create: if isApproved() && uid() in convParts(cid) &&
+                         dmOtherApproved(convParts(cid)) &&
                          request.resource.data.get('senderId', '') == uid() &&
                          isStr(request.resource.data.get('text', ''), 4000) &&
                          request.resource.data.text.size() > 0 &&
@@ -352,6 +365,8 @@ service cloud.firestore {
                        uid() in request.resource.data.participants &&
                        request.resource.data.get('recipientId', '') in request.resource.data.participants &&
                        request.resource.data.get('recipientId', '') != uid() &&
+                       // The recipient must be approved.
+                       dmUserApproved(request.resource.data.get('recipientId', '')) &&
                        isStr(request.resource.data.get('text', ''), 4000) &&
                        request.resource.data.text.size() > 0 &&
                        // createdAt gap (Dec 22): server time only (Worker DM push recency, legacy path).
