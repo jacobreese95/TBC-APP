@@ -209,8 +209,27 @@ for (const width of [1280, 1024]) {
       await expect(page.locator("#dm-input")).toBeVisible();
       await expect(page.locator("#dm-send-btn")).toBeVisible();
 
-      // "Messages" back link closes the thread; the placeholder returns and the mark clears.
-      await page.locator("#dm-thread-back").click();
+      // The "Messages" back link is visually hidden on desktop but still in the DOM and tab order.
+      const back = page.locator("#dm-thread-back");
+      await expect(back).toHaveCount(1);
+      // Playwright counts a clipped 1px element as visible, so check the computed style instead.
+      const hs = await back.evaluate((el) => { const c = getComputedStyle(el); const r = el.getBoundingClientRect(); return { clip: c.clip, clipPath: c.clipPath, w: r.width, h: r.height, display: c.display }; });
+      expect(hs.display, "still rendered, not display:none").not.toBe("none");
+      expect(hs.clip === "rect(0px, 0px, 0px, 0px)" || hs.clipPath === "inset(50%)", "visually clipped: " + JSON.stringify(hs)).toBe(true);
+      expect(hs.h <= 1, "back link takes no visible space: " + JSON.stringify(hs)).toBe(true);
+      await expect(back).toHaveAccessibleName(/Messages/);
+      await expect(page.locator("#dm-thread-name")).toHaveText("Amy Approved");
+      await shot(page, "backlink-hidden", width);
+      // Keyboard focus reveals it, and Enter closes the thread; the placeholder returns and the mark clears.
+      // Programmatic .focus() does not trigger :focus-visible in Chromium, so tab to it with the keyboard.
+      for (let i = 0; i < 40 && !(await back.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
+      await expect(back).toBeFocused();
+      expect(await back.evaluate((el) => el.matches(":focus-visible"))).toBe(true);
+      await expect(back).toBeVisible();
+      const focusBox = await back.boundingBox();
+      expect(focusBox.width, "back link shows again on keyboard focus").toBeGreaterThan(20);
+      await shot(page, "backlink-focused", width);
+      await page.keyboard.press("Enter");
       await expect(page.locator("#dm-thread-view")).toBeHidden();
       await expect(page.locator("#dm-list-view")).toBeVisible();
       await expect(page.locator("#dm-split-placeholder")).toBeVisible();
