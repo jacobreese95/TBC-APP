@@ -95,8 +95,9 @@ requireApprovedUser().then(function (profile) {
   loadPeopleMet();
   loadDecisions();
   loadOutings();
-  loadTeams();
-  if (canManageTerritories()) {
+    loadTeams();
+    loadResearchKeepDue();
+    if (canManageTerritories()) {
     var teamsTab = document.getElementById('teamsTab');
     if (teamsTab) teamsTab.hidden = false;
     var tools = document.getElementById('mapTools');
@@ -1357,15 +1358,23 @@ function renderHouseSheet(house) {
     '<div id="houseHistory" class="house-history"' + (houseHistoryOpen ? '' : ' hidden') + '>' + historyHtml + '</div>' +
     '</div>';
   sheet.classList.add('open');
-  if (canManageTerritories()) loadHouseResearch(house);
+  loadHouseResearch(house);
+}
+
+function houseHasContactVisit() {
+  return (houseVisits || []).some(function (visit) {
+    return visit && (visit.outcome === 'talked_good' || visit.outcome === 'talked_bad' || visit.outcome === 'follow_up');
+  });
 }
 
 function researchHtml(house) {
-  if (!canManageTerritories()) return '';
+  var requestBtn = canManageTerritories()
+    ? '<button type="button" class="menu-btn" id="requestResearchBtn" onclick="requestHouseResearch()">Request research</button>' +
+      '<div id="researchStatus" class="map-hint">No research request yet.</div>'
+    : '';
   return '<div id="houseResearch" class="card">' +
     '<h3 style="margin-top:0">Research</h3>' +
-    '<button type="button" class="menu-btn" id="requestResearchBtn" onclick="requestHouseResearch()">Request research</button>' +
-    '<div id="researchStatus" class="map-hint">No research request yet.</div>' +
+    requestBtn +
     '<div id="researchNotes"><p class="empty-state">Research is not enabled yet</p></div>' +
     '</div>';
 }
@@ -1394,17 +1403,19 @@ async function requestHouseResearch() {
 async function loadHouseResearch(house) {
   var statusEl = document.getElementById('researchStatus');
   var notesEl = document.getElementById('researchNotes');
-  if (!statusEl || !notesEl || !house) return;
-  try {
-    var snap = await db.collection('soulWinningResearchRequests').where('houseId', '==', house.id).get();
-    var latest = null;
-    snap.forEach(function (doc) {
-      var row = Object.assign({ id: doc.id }, doc.data());
-      if (!latest) latest = row;
-    });
-    statusEl.textContent = latest ? ('Request status: ' + latest.status) : 'No research request yet.';
-  } catch (err) {
-    statusEl.textContent = 'Could not load research status.';
+  if (!notesEl || !house) return;
+  if (statusEl) {
+    try {
+      var snap = await db.collection('soulWinningResearchRequests').where('houseId', '==', house.id).get();
+      var latest = null;
+      snap.forEach(function (doc) {
+        var row = Object.assign({ id: doc.id }, doc.data());
+        if (!latest) latest = row;
+      });
+      statusEl.textContent = latest ? ('Request status: ' + latest.status) : 'No research request yet.';
+    } catch (err) {
+      statusEl.textContent = 'Could not load research status.';
+    }
   }
   try {
     var token = auth.currentUser ? await auth.currentUser.getIdToken() : '';
@@ -1418,11 +1429,81 @@ async function loadHouseResearch(house) {
       return;
     }
     notesEl.innerHTML = notes.map(function (note) {
-      return '<div class="visit-item"><p>' + escapeHtml(note.summary || '') + '</p>' +
-        '<button type="button" class="btn-secondary menu-btn" onclick="deleteResearchNote(\'' + escapeJsSq(note.id) + '\')">Delete note</button></div>';
+      var keep = houseHasContactVisit()
+        ? '<button type="button" class="menu-btn" onclick="requestKeepResearch(\'' + escapeJsSq(note.id) + '\')">Keep research</button>'
+        : '';
+      var del = canManageTerritories()
+        ? '<button type="button" class="btn-secondary menu-btn" onclick="deleteResearchNote(\'' + escapeJsSq(note.id) + '\')">Delete note</button>'
+        : '';
+      return '<div class="visit-item"><p>' + escapeHtml(note.summary || '') + '</p>' + keep + del + '</div>';
     }).join('');
   } catch (err) {
     notesEl.innerHTML = '<p class="empty-state">Research is not enabled yet</p>';
+  }
+}
+
+async function requestKeepResearch(noteId) {
+  if (!auth.currentUser) return;
+  try {
+    var token = await auth.currentUser.getIdToken();
+    var res = await fetch('/api/research/notes/' + encodeURIComponent(noteId) + '/keep-request', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token }
+    });
+    if (!res.ok) throw new Error('keep failed');
+    showToast('Keep request sent to the area leader');
+  } catch (err) {
+    showToast('Could not ask to keep this research');
+  }
+}
+
+async function loadResearchKeepDue() {
+  if (!canManageTerritories() || !auth.currentUser) return;
+  var box = document.getElementById('researchKeepInbox');
+  var list = document.getElementById('researchKeepList');
+  var badge = document.getElementById('researchKeepBadge');
+  if (!box || !list) return;
+  try {
+    var token = await auth.currentUser.getIdToken();
+    var res = await fetch('/api/research/keep-due', { headers: { Authorization: 'Bearer ' + token } });
+    var body = await res.json();
+    var items = (body && body.items) || [];
+    if (!res.ok || !items.length) {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+    if (badge) badge.textContent = String(items.length);
+    list.innerHTML = items.map(function (item) {
+      var noteId = escapeJsSq(item.noteId || item.id);
+      var requestId = item.kind === 'keep_request' ? escapeJsSq(item.id) : '';
+      return '<div class="visit-item"><p>' + escapeHtml(item.text || 'Keep this research or let it go?') + '</p>' +
+        '<button type="button" class="menu-btn" onclick="answerResearchKeep(\'' + noteId + '\', \'' + requestId + '\', true)">Keep</button>' +
+        '<button type="button" class="btn-secondary menu-btn" onclick="answerResearchKeep(\'' + noteId + '\', \'' + requestId + '\', false)">Let it go</button></div>';
+    }).join('');
+    var bell = document.getElementById('notif-badge');
+    if (bell) {
+      bell.style.display = 'flex';
+      bell.textContent = String(items.length);
+    }
+  } catch (err) {
+    box.hidden = true;
+  }
+}
+
+async function answerResearchKeep(noteId, requestId, keep) {
+  if (!auth.currentUser) return;
+  try {
+    var token = await auth.currentUser.getIdToken();
+    var url = keep
+      ? (requestId ? '/api/research/keep-requests/' + encodeURIComponent(requestId) + '/approve' : '/api/research/notes/' + encodeURIComponent(noteId) + '/keep')
+      : (requestId ? '/api/research/keep-requests/' + encodeURIComponent(requestId) + '/deny' : '/api/research/notes/' + encodeURIComponent(noteId) + '/let-go');
+    var res = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + token } });
+    if (!res.ok) throw new Error('answer failed');
+    showToast(keep ? 'Research kept for 30 more days' : 'Research let go');
+    loadResearchKeepDue();
+  } catch (err) {
+    showToast('Could not update research');
   }
 }
 
