@@ -242,6 +242,12 @@
     document.body.appendChild(modal);
   }
 
+  // fix/role-ministry-edit-dupes: let the role-ministry save handlers respect edit mode.
+  window.tbcGetEditContext = function () {
+    return { editingEventId: typeof editingEventId !== 'undefined' ? editingEventId : null, scope: editScope, occurrence: editOccurrence, seriesId: editingSeriesId };
+  };
+  window.tbcSaveInstanceEdit = function (seriesId, occ) { return saveInstanceEdit(seriesId, occ); };
+
   var origStartEdit = window.startEditEvent;
   window.startEditEvent = function (eventId) {
     var inst = findInstance(eventId);

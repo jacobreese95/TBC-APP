@@ -97,6 +97,15 @@
     return list;
   }
 
+
+  // fix/role-ministry-edit-dupes: the Sentry role slot inputs were dropped from calendar.html in 09daea1
+  // (Aug 8), leaving #sentryRolesWrap empty, so no role could be picked. Restore the original markup at runtime.
+  function ensureSentryRoleSlots() {
+    var wrap = document.getElementById('sentryRolesWrap');
+    if (!wrap || wrap.children.length) return;
+    wrap.innerHTML = '<p style="font-size:.85rem;color:#7a8fac;margin:0 0 10px">Assign sentry workers (leave blank if not needed). Each person gets a schedule request.</p><div class="media-role-row" data-role="Worker One"><label class="form-label" for="sentryRole0Search">Worker One</label><div class="person-wrap" data-sentry-role="Worker One"><input type="text" id="sentryRole0Search" class="form-input sentry-role-search" data-role="Worker One" placeholder="Type a name…" autocomplete="off" style="margin:0"><div class="person-results sentry-role-results" id="sentryRole0Results" data-role="Worker One"></div></div><div class="media-role-chip-wrap" id="sentryRole0Chip"></div></div><div class="media-role-row" data-role="Worker Two"><label class="form-label" for="sentryRole1Search">Worker Two</label><div class="person-wrap" data-sentry-role="Worker Two"><input type="text" id="sentryRole1Search" class="form-input sentry-role-search" data-role="Worker Two" placeholder="Type a name…" autocomplete="off" style="margin:0"><div class="person-results sentry-role-results" id="sentryRole1Results" data-role="Worker Two"></div></div><div class="media-role-chip-wrap" id="sentryRole1Chip"></div></div>';
+  }
+
   function bindSentryRoleSearch() {
     SENTRY_ROLES.forEach(function (role, i) {
       var input = document.getElementById('sentryRole' + i + 'Search');
@@ -240,6 +249,15 @@
         alert('You can only create events for ministries you lead.');
         return;
       }
+      // fix/role-ministry-edit-dupes: editing updates the existing event instead of adding a duplicate.
+      if (typeof editingEventId !== 'undefined' && editingEventId && typeof window.tbcSaveRoleMinistryEdit === 'function') {
+        try {
+          await window.tbcSaveRoleMinistryEdit('Sentry', getSentryAssignmentsList(), { date: date, title: title, description: '' });
+        } catch (err) {
+          alert('Error: ' + err.message);
+        }
+        return;
+      }
       try {
         var sentryRoles = {};
         sentryList.forEach(function (p) {
@@ -339,6 +357,7 @@
     installOnMinistryChange();
     installAddEvent();
     installRenderHooks();
+    ensureSentryRoleSlots();
     bindSentryRoleSearch();
   }
 

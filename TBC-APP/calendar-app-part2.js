@@ -365,6 +365,7 @@ if(reqs.length)apply(reqs);
 // Unchanged assignees: nothing is written. Removed assignees: their requests (original + series copies) are deleted.
 // Added assignees: one request per occurrence date that already has requests, using the #73 deterministic copy ids
 // so re-saving cannot duplicate them. Existing requests keep their status/response.
+window.tbcSyncEditedRequests = tbcSyncEditedRequests;
 async function tbcSyncEditedRequests(eventId,ministry,desired,meta){
 var snap=await db.collection('scheduleRequests').where('eventId','==',eventId).where('ministry','==',ministry||'').get();
 var docs=[];snap.forEach(function(d){docs.push({id:d.id,ref:d.ref,data:d.data()||{}})});
@@ -394,9 +395,43 @@ var data={eventId:eventId,date:sample.data.date||occ,title:meta.title||sample.da
 if(p.role)data.role=p.role;
 var ref;
 if(isCopy){data.seriesId=eventId;data.occurrenceDate=occ;ref=db.collection('scheduleRequests').doc(('sr_'+eventId+'_'+p.uid+(p.role?'_'+p.role:'')+'_'+occ).replace(/[^A-Za-z0-9_-]/g,'_'));}
-else ref=db.collection('scheduleRequests').doc();
+else ref=db.collection('scheduleRequests').doc(('sr_'+eventId+'_'+p.uid+(p.role?'_'+p.role:'')+'_'+occ).replace(/[^A-Za-z0-9_-]/g,'_')); // deterministic id
 batch.set(ref,data);ops++;
 });
 });
 if(ops)await batch.commit();
 }
+
+// ---- fix/role-ministry-edit-dupes ----
+// Save an edit of a Media/Nursery/Sentry event from that ministry's own save handler.
+// Returns true when the save was an edit and has been handled (the caller must not create a new event).
+// Single-occurrence edits of a series behave like the main path (saveInstanceEdit: date/time/title only).
+async function tbcSaveRoleMinistryEdit(ministry,list,fields){
+if(typeof editingEventId==='undefined'||!editingEventId)return false;
+var ctx=(typeof window.tbcGetEditContext==='function')?window.tbcGetEditContext():{scope:'series'};
+var editId=editingEventId;
+if(ctx.scope==='instance'&&ctx.seriesId&&typeof window.tbcSaveInstanceEdit==='function'){
+await window.tbcSaveInstanceEdit(ctx.seriesId,ctx.occurrence);
+if(typeof cancelEditEvent==='function')cancelEditEvent();
+if(typeof closeDayModal==='function')closeDayModal();
+if(typeof loadEvents==='function')await loadEvents();
+alert('Occurrence updated.');
+return true;
+}
+var existing=(typeof allEvents!=='undefined'?allEvents:[]).find(function(e){return e.id===editId||e.seriesId===editId});
+if(existing&&typeof canEditEvent==='function'&&!canEditEvent(existing)){alert('You cannot edit this event.');return true;}
+var rolesKey=ministry==='Media'?'mediaRoles':(ministry==='Nursery'?'nurseryRoles':'sentryRoles');
+var roles={};list.forEach(function(p){roles[p.role]={uid:p.uid,name:p.name}});
+var uids=list.map(function(p){return p.uid}).filter(function(u,i,a){return u&&a.indexOf(u)===i});
+var updates={date:fields.date,title:fields.title,description:fields.description||'',ministry:ministry,updatedAt:firebase.firestore.FieldValue.serverTimestamp(),updatedByUid:auth.currentUser.uid,
+assignedToUid:list[0].uid,assignedToName:list.map(function(p){return p.role+': '+p.name}).join(', '),
+assignedPeople:list.map(function(p){return {uid:p.uid,name:p.name,role:p.role}}),assignedUids:uids};
+updates[rolesKey]=roles;
+await db.collection('events').doc(editId).update(updates);
+try{await tbcSyncEditedRequests(editId,ministry,list.map(function(p){return {uid:p.uid,name:p.name,role:p.role}}),{date:fields.date,title:fields.title,song:null,groupName:null});}catch(e){console.warn('sync edited requests',e)}
+if(window.TBCComms&&typeof window.TBCComms.notifyPush==='function'){try{window.TBCComms.notifyPush({kind:'event',eventId:editId,action:'updated'});}catch(e){console.warn(e)}}
+if(typeof cancelEditEvent==='function')cancelEditEvent();
+if(typeof loadEvents==='function')await loadEvents();
+return true;
+}
+window.tbcSaveRoleMinistryEdit=tbcSaveRoleMinistryEdit;
