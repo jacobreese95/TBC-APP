@@ -429,6 +429,18 @@ test('SM-23 bot write rejects a missing contains_minor flag', async () => {
   assert.equal(res.status, 400);
 });
 
+test('SM-39 bot write rejects unsupported non-Latin characters', async () => {
+  const res = await botWrite({
+    houseId: 'LOADTEST-house',
+    contains_minor: false,
+    summary: 'Resident: привет lives here',
+    title: 'Listing',
+    sources: [{ kind: 'public_listing', url: 'https://example.com/a', title: 'Listing' }],
+  }, fakeDb(), leaderFetch({ 'LOADTEST-house': { territoryIds: ['LOADTEST-area-1'] } }));
+  assert.equal(res.status, 400);
+  assert.deepEqual(await res.json(), { error: 'Notes about minors are not allowed' });
+});
+
 test('SM-23 bot write rejects a teen summary', async () => {
   const res = await botWrite({
     houseId: 'LOADTEST-house',
@@ -661,4 +673,90 @@ test('SM-22 audit and access logs reject update and delete', { skip: sqliteSkip 
 test('SM-27 schema test uses node:sqlite or skips clearly', () => {
   if (!DatabaseSync) assert.equal(sqliteSkip, 'node:sqlite is unavailable in this Node runtime');
   else assert.equal(typeof DatabaseSync, 'function');
+});
+
+test('SM-39 through SM-42 Security probe cases', async () => {
+  const look = {
+    t: ['\u0442', '\u03c4', '\u1d1b', '\u054f', '\u13a2'],
+    e: ['\u0435', '\u03b5', '\u1d07', '\u0565'],
+    n: ['\u0274', '\u0578', '\u057c', '\u03b7'],
+    k: ['\u043a', '\u03ba', '\u1d0b', '\u056f'],
+    i: ['\u0456', '\u03b9', '\u026a', '\u0578'],
+    d: ['\u0501', '\u13a0', '\u1d05'],
+    c: ['\u0441', '\u03f2', '\u1d04', '\u13df'],
+    h: ['\u04bb', '\u029c', '\u0570'],
+    l: ['\u04cf', '\u029f', '\u057c'],
+    m: ['\u043c', '\u1d0d'],
+    o: ['\u043e', '\u03bf', '\u1d0f', '\u0585'],
+    r: ['\u0433', '\u0280', '\u0578'],
+    b: ['\u0432', '\u0299', '\u0562'],
+    a: ['\u0430', '\u03b1', '\u1d00'],
+    y: ['\u0443', '\u03b3', '\u028f'],
+  };
+  const words = ['teen', 'kid', 'child', 'minor', 'baby'];
+  let substitutions = 0;
+  for (const w of words) {
+    for (let p = 0; p < w.length; p++) {
+      for (const rep of (look[w[p]] || [])) {
+        const v = w.slice(0, p) + rep + w.slice(p + 1);
+        substitutions += 1;
+        assert.equal(mentionsMinor('Resident: ' + v + ' lives here'), true, v);
+      }
+    }
+  }
+  assert.ok(substitutions >= 33, 'lookalike substitutions ' + substitutions);
+
+  const blocked = [
+    'the \u{1d42d}\u{1d41e}\u{1d41e}\u{1d427}', 'mixed small caps \u1d1b\u1d07en', '\u1d1b\u0435\u1d07\u0274',
+    'a teen\nacross lines', 'te\nen', 'te\ten', 't e\ne n', 't-e-e-n-a-g-e-r', 'a.k.i.d', 'I t e e n',
+    'teens', "kids'", "children's", 'babies', 'toddlers', 'sixteen', 'sweet 16', '16yo', '16 y/o', 'age-16', 'aged sixteen',
+    'middle schooler', 'freshman in high school', 'sophomore at Rose Hill High', 'minors',
+    'te\u200ben', 'teen\u00ad', 't ee n', 'te en', 't e en', 'teen s', 'k.ids', 'ch1ld', 'ch!ld', 't33ns', 'kidz', 'kiddie', 'teens.',
+    'young boy', 'young girl', 'schoolboy', 'schoolgirl', 'student', 'highschooler', 'preteen', 'pre teen', 'infant', 'babies',
+    'junior', 'seniors in high school', '9th grade', '5th grade', 'kindergarten', 'kindergartner', 'daycare', 'nursery',
+    'age sixteen', 'aged 16', 'age: sixteen', 'sixteen years old', 'seventeen', 'of minor age', 'under eighteen', 'under-18',
+    "Children's Mercy patient age 9", 'Teen Challenge; teen son 15', 'Teen Challenger', "Children's Mercy Hospital teen",
+    'no children', 'Sons of Norway', 'Kid Rock fan',
+    'pre-teen', 'sweet sixteen', 'kiddies', 'highschoolers',
+  ];
+  blocked.forEach((probe) => {
+    assert.equal(mentionsMinor(probe), true, probe);
+    assert.equal(mentionsMinor('Title: ' + probe), true, 'title ' + probe);
+  });
+
+  const allowed = [
+    'son-in-law', 'son in law', 'daughter in law', "Children\u2019s Mercy donation", "Children's Mercy donation",
+    'Childrens Mercy donation', 'youth pastor at church', 'high school teacher', 'kidney', 'Johnson', 'Sonic',
+    'Grandsons Roofing', '18 years old', 'age 45',
+  ];
+  allowed.forEach((probe) => assert.equal(mentionsMinor(probe), false, probe));
+
+  assert.equal(mentionsMinor('Resident note with emoji 🙂 and “quotes”'), false);
+  assert.equal(mentionsMinor('Resident: привет lives here'), true);
+
+  const urls = [
+    'https://example.com/te%2525252565n',
+    'https://example.com/te%252525252565n',
+    'https://teen.example.com/',
+    'https://kid.example.com/x',
+    'https://xn--teen-9za.example.com/',
+    'https://t%65en.example.com/',
+    'https://example.com/?q=%25252574een',
+    'https://example.com/#teen',
+    'https://example.com/TEEN',
+  ];
+  urls.forEach((url) => assert.equal(safeSourceUrl(url), false, url));
+
+  let nested = 'teen';
+  for (let i = 0; i < 11; i++) nested = nested.replace(/%/g, '%25').replace(/t/g, '%74');
+  assert.equal(safeSourceUrl('https://example.com/' + nested), false);
+
+  const blockedHosts = ['2001:db8::1', '3fff::1', '3ff0::1', '2001::1', '2001:10::1', '2001:1f::1', '64:ff9b:1::1'];
+  blockedHosts.forEach((host) => assert.equal(safeSourceUrl('https://[' + host + ']/secret'), false, host));
+  const allowedHosts = ['2606:4700::1111', '2001:4860:4860::8888', '2001:4860::1', '2a00:1450:4001:80b::200e', '2001:20::1'];
+  allowedHosts.forEach((host) => assert.equal(safeSourceUrl('https://[' + host + ']/'), true, host));
+
+  assert.equal(mentionsMinor('Resident: привет lives here'), true);
+  assert.equal(mentionsMinor('Title: привет'), true);
+  assert.equal(mentionsMinor('Source title: привет'), true);
 });

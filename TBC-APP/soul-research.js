@@ -13,16 +13,21 @@ const MINOR_WORDS = [
   'baby', 'babies', 'newborn', 'newborns', 'grandchild', 'grandchildren', 'grandkid', 'grandkids',
   'juvenile', 'juveniles', 'youth', 'youths', 'youngster', 'youngsters', 'adolescent', 'adolescents',
   'schoolchild', 'schoolchildren', 'underage', 'preschool', 'elementary', 'son', 'sons', 'daughter', 'daughters',
+  'preteen', 'preteens', 'schooler', 'schoolers', 'sixteen', 'seventeen', 'kidz', 'kiddie', 'kiddies',
+  'highschooler', 'highschoolers', 'student', 'students', 'junior', 'juniors', 'senior', 'seniors',
+  'daycare', 'daycares', 'nursery', 'nurseries', 'schoolboy', 'schoolboys', 'schoolgirl', 'schoolgirls',
 ];
 const MINOR_PHRASES = [
-  'teen ager', 'middle school', 'high school', 'junior high', 'grade school', 'little ones', 'under 18',
+  'teen ager', 'middle school', 'middle schooler', 'middle schoolers', 'high school', 'junior high', 'grade school',
+  'little ones', 'under 18', 'under eighteen', 'pre teen', 'pre teens', 'sweet 16', 'sweet sixteen',
+  'young boy', 'young boys', 'young girl', 'young girls',
 ];
 const ADULT_PHRASES = [
   "children's mercy",
   'childrens mercy',
   'teen challenge',
-  'son-in-law',
-  'daughter-in-law',
+  'son in law',
+  'daughter in law',
   'youth pastor',
   'youth leader',
   'high school teacher',
@@ -148,13 +153,41 @@ function mapLookalikes(value) {
   return value.replace(/./gu, (ch) => LOOKALIKE[ch] || ch);
 }
 
+function adultPhrasePattern(phrase) {
+  const flexible = phrase === 'son in law' || phrase === 'daughter in law';
+  return phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, flexible ? '[\\s-]+' : '\\s+');
+}
+
 function stripAdultPhrases(value) {
   let out = value.replace(/[\u2018\u2019]/g, "'");
   ADULT_PHRASES.forEach((phrase) => {
-    const pattern = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+');
-    out = out.replace(new RegExp(pattern, 'g'), ' ');
+    out = out.replace(new RegExp('\\b' + adultPhrasePattern(phrase) + '\\b', 'g'), ' ');
   });
   return out;
+}
+
+function gluedExemptionMinor(value) {
+  const text = value.replace(/[\u2018\u2019]/g, "'");
+  return ADULT_PHRASES.some((phrase) => {
+    const re = new RegExp(adultPhrasePattern(phrase), 'g');
+    let match;
+    while ((match = re.exec(text))) {
+      const before = text.slice(0, match.index);
+      const after = text.slice(match.index + match[0].length);
+      const left = before.match(/[a-z0-9]+$/);
+      const right = after.match(/^[a-z0-9]+/);
+      if ((left && minorHit(left[0])) || (right && minorHit(right[0]))) return true;
+      if (match[0].length === 0) re.lastIndex += 1;
+    }
+    return false;
+  });
+}
+
+function hasNonLatinLetter(value) {
+  for (const ch of value) {
+    if (/\p{L}/u.test(ch) && /[^\p{Script=Latin}]/u.test(ch)) return true;
+  }
+  return false;
 }
 
 function joinListedFragments(value) {
@@ -183,11 +216,15 @@ function joinSpacedDigits(value) {
   return value.replace(/\b\d(?:\s+\d)+\b/g, (match) => match.replace(/\s+/g, ''));
 }
 
-function prepareMinorText(text) {
+function normalizeMinorText(text) {
   let value = String(text || '').normalize('NFKC').replace(/\p{Cf}/gu, '');
   value = value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
-  value = mapLookalikes(value);
-  value = stripAdultPhrases(value);
+  return mapLookalikes(value);
+}
+
+function prepareMinorText(text) {
+  let value = stripAdultPhrases(normalizeMinorText(text));
+  value = value.replace(/!/g, 'i');
   value = value.replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
   value = joinListedFragments(value);
   return joinSpacedDigits(value);
@@ -199,26 +236,38 @@ function leetVariant(value, one) {
 
 function minorHit(value) {
   if (MINOR_AGE.test(value)) return true;
+  if (/\bkinder\w*\b/.test(value)) return true;
+  if (/\b\d{1,2}(?:st|nd|rd|th)\s+grade\b/.test(value)) return true;
+  if (/\b(?:freshman|freshmen|sophomore|sophomores)\b(?:\s+\w+){0,4}\s+(?:school|high)\b/.test(value)) return true;
+  if (/\b(?:school|high)\b(?:\s+\w+){0,4}\s+(?:freshman|freshmen|sophomore|sophomores)\b/.test(value)) return true;
   if (MINOR_WORDS.some((word) => new RegExp('\\b' + word + '\\b').test(value))) return true;
   return MINOR_PHRASES.some((phrase) => new RegExp('\\b' + phrase.replace(/ /g, '\\s+') + '\\b').test(value));
 }
 
 export function mentionsMinor(text) {
+  const normalized = normalizeMinorText(text);
+  if (hasNonLatinLetter(normalized)) return true;
+  if (gluedExemptionMinor(normalized)) return true;
   const value = prepareMinorText(text);
   return minorHit(value) || minorHit(leetVariant(value, 'i')) || minorHit(leetVariant(value, 'l'));
 }
 
 function decodedSourceUrl(raw) {
   let value = String(raw || '');
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 10; i++) {
     let next;
     try {
       next = decodeURIComponent(value);
     } catch (e) {
       return null;
     }
-    if (next === value) break;
+    if (next === value) return value.replace(/\+/g, ' ');
     value = next;
+  }
+  try {
+    if (decodeURIComponent(value) !== value) return null;
+  } catch (e) {
+    return null;
   }
   return value.replace(/\+/g, ' ');
 }
