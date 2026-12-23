@@ -12,7 +12,7 @@ jobs:
   test:
     name: test
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
 
@@ -64,8 +64,9 @@ jobs:
           done
           exit 1
 
-      # Cache miss (or stale restore): download Chromium/WebKit and their OS libraries.
-      - name: Install Playwright Chromium and WebKit (cache miss)
+      # Cache miss (or stale restore): install the OS libraries first (same retry loop as the
+      # cache-hit step), then download Chromium/WebKit in a separate step with its own retries.
+      - name: Install Playwright system dependencies (cache miss)
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         timeout-minutes: 15
         env:
@@ -73,13 +74,26 @@ jobs:
         run: |
           printf 'Acquire::Retries "3";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' | sudo tee /etc/apt/apt.conf.d/99-ci-retry >/dev/null
           for attempt in 1 2 3; do
-            if sudo env PATH="$PATH" DEBIAN_FRONTEND="$DEBIAN_FRONTEND" timeout -k 10 210 "$(command -v npx)" playwright install-deps chromium webkit && timeout 240 npx playwright install chromium webkit; then exit 0; fi
-            echo "Playwright install attempt $attempt failed; cleaning up and switching mirror..." >&2
+            if sudo env PATH="$PATH" DEBIAN_FRONTEND="$DEBIAN_FRONTEND" timeout -k 10 210 "$(command -v npx)" playwright install-deps chromium webkit; then exit 0; fi
+            echo "Playwright install-deps attempt $attempt failed; cleaning up and switching mirror..." >&2
             sudo pkill -9 apt-get || true
             sudo timeout 60 dpkg --configure -a || true
             sudo sed -i 's|azure\.archive\.ubuntu\.com|archive.ubuntu.com|g' /etc/apt/apt-mirrors.txt /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list 2>/dev/null || true
             sleep 5
           done
+          exit 1
+
+      # Worst case: 3 attempts x (240s + 10s kill grace) + 2 sleeps x 5s = 760s, within 13 minutes.
+      - name: Download Playwright browsers (cache miss)
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        timeout-minutes: 13
+        run: |
+          for attempt in 1 2 3; do
+            if timeout -k 10 240 npx playwright install chromium webkit; then exit 0; fi
+            echo "Playwright browser download attempt $attempt failed" >&2
+            if [ "$attempt" -lt 3 ]; then sleep 5; fi
+          done
+          echo "::error::Playwright browser download (chromium webkit) failed after 3 attempts" >&2
           exit 1
 
       # WebKit (tests/header-overlap.spec.js, tests/ios-date-input-sizing.spec.js) is installed
