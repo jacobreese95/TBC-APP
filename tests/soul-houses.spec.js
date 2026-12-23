@@ -254,20 +254,124 @@ async function saveShot(page, name) {
   await page.screenshot({ path: path.join(ARTIFACTS, name), fullPage: true });
 }
 
+async function houseIds(page) {
+  return page.evaluate(() => Object.keys((window.__LOADTEST_DB && window.__LOADTEST_DB.houses) || {}).sort());
+}
+
+async function clickMapAt(page, point) {
+  const canvas = page.locator("#map canvas.maplibregl-canvas");
+  await canvas.scrollIntoViewIfNeeded();
+  const box = await canvas.boundingBox();
+  expect(box).toBeTruthy();
+  await page.mouse.click(box.x + point.x, box.y + point.y);
+}
+
+async function findStreetOnly(page) {
+  return page.evaluate(() => {
+    const map = window.__soulMapTest.soulMap.map;
+    const canvas = map.getCanvas();
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    const streetLayers = ["road-motorway", "road-major", "road-minor", "road-path", "road-label"].filter((id) => map.getLayer(id));
+    const buildingLayers = ["building", "building-outline"].filter((id) => map.getLayer(id));
+    const houseLayers = ["soul-houses-circle", "soul-prayer-badge", "soul-leads-circle"].filter((id) => map.getLayer(id));
+    for (let y = 12; y < h - 12; y += 12) {
+      for (let x = 12; x < w - 12; x += 12) {
+        const streets = streetLayers.length ? map.queryRenderedFeatures([x, y], { layers: streetLayers }) : [];
+        const named = streets.find((f) => {
+          const p = f.properties || {};
+          return p.name || p["name:en"] || p.ref;
+        });
+        if (!named) continue;
+        const buildings = buildingLayers.length ? map.queryRenderedFeatures([x, y], { layers: buildingLayers }) : [];
+        if (buildings.length) continue;
+        const pins = houseLayers.length ? map.queryRenderedFeatures([x, y], { layers: houseLayers }) : [];
+        if (pins.length) continue;
+        return { point: { x, y }, feature: named, lngLat: map.unproject([x, y]) };
+      }
+    }
+    return null;
+  });
+}
+
 test.describe("soul winning houses and visits", () => {
   test("open house from building tap", async ({ page }) => {
     await openMap(page);
     await page.evaluate(() => window.__soulMapTest.soulMap.map.jumpTo({ center: [-97.3370, 37.6865], zoom: 16.5 }));
     await page.waitForTimeout(1200);
+    await page.locator("#map").scrollIntoViewIfNeeded();
     const hit = await page.evaluate(() => window.__soulMapTest.soulMap.findRendered("building"));
     expect(hit).toBeTruthy();
-    await page.evaluate((h) => {
-      const sm = window.__soulMapTest.soulMap;
-      sm.onHousePlace({ lat: h.lngLat.lat, lng: h.lngLat.lng, building: h.feature, point: h.point });
-    }, hit);
+    const before = await houseIds(page);
+    await clickMapAt(page, hit.point);
+    await expect(page.locator(".soul-map-popup[data-kind='building']")).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator(".soul-map-place-btn")).toHaveText("Open house here");
+    expect(await houseIds(page)).toEqual(before);
+    await page.locator(".soul-map-place-btn").click();
     await expect(page.locator("#houseSheet.open")).toBeVisible({ timeout: 10_000 });
     await expect(page.locator("#houseSummary")).toBeVisible();
     await saveShot(page, "soul-house-sheet-summary.png");
+  });
+
+  test("tapping a street shows the street popup and does not create a house", async ({ page }) => {
+    await openMap(page);
+    await page.evaluate(() => window.__soulMapTest.soulMap.map.jumpTo({ center: [-97.3370, 37.6865], zoom: 16 }));
+    await page.waitForTimeout(1200);
+    await page.locator("#map").scrollIntoViewIfNeeded();
+    const hit = await findStreetOnly(page);
+    expect(hit, "expected a rendered street that is not a building").toBeTruthy();
+    const before = await houseIds(page);
+    await clickMapAt(page, hit.point);
+    await expect(page.locator(".soul-map-popup[data-kind='street']")).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator(".soul-map-place-btn")).toHaveCount(0);
+    await expect(page.locator("#houseSheet.open")).toHaveCount(0);
+    expect(await houseIds(page)).toEqual(before);
+    await page.locator(".maplibregl-popup-close-button").click();
+    await expect(page.locator(".soul-map-popup[data-kind='street']")).toHaveCount(0);
+    expect(await houseIds(page)).toEqual(before);
+  });
+
+  test("Open house here creates a house doc", async ({ page }) => {
+    await openMap(page);
+    await page.evaluate(() => window.__soulMapTest.soulMap.map.jumpTo({ center: [-97.3370, 37.6865], zoom: 16.5 }));
+    await page.waitForTimeout(1200);
+    await page.locator("#map").scrollIntoViewIfNeeded();
+    const hit = await page.evaluate(() => window.__soulMapTest.soulMap.findRendered("building"));
+    expect(hit).toBeTruthy();
+    const before = await houseIds(page);
+    await clickMapAt(page, hit.point);
+    await expect(page.locator(".soul-map-place-btn")).toHaveText("Open house here", { timeout: 10_000 });
+    expect(await houseIds(page)).toEqual(before);
+    await page.locator(".soul-map-place-btn").click();
+    await expect(page.locator("#houseSheet.open")).toBeVisible({ timeout: 10_000 });
+    const after = await houseIds(page);
+    expect(after.length).toBe(before.length + 1);
+    const created = after.find((id) => before.indexOf(id) === -1);
+    expect(created).toBeTruthy();
+    const doc = await page.evaluate((id) => window.__LOADTEST_DB.houses[id], created);
+    expect(doc.lat).toBeTruthy();
+    expect(doc.lng).toBeTruthy();
+  });
+
+  test("address edit saves and keeps the house coordinates", async ({ page }) => {
+    await openMap(page);
+    await page.evaluate(() => window.openHouseById("LOADTEST-house-seed"));
+    await expect(page.locator("#houseSheet.open")).toBeVisible();
+    await expect(page.locator("#houseAddressEdit")).toBeVisible();
+    const before = await page.evaluate(() => {
+      const h = window.__LOADTEST_DB.houses["LOADTEST-house-seed"];
+      return { lat: h.lat, lng: h.lng, addressKey: h.addressKey };
+    });
+    await page.locator("#houseAddressEdit").fill("LOADTEST 200 Market St");
+    await page.locator("#saveHouseAddressBtn").click();
+    await expect(page.locator("#toast")).toContainText("Address saved", { timeout: 8_000 });
+    await expect(page.locator("#houseSheet .house-sheet-head h3")).toContainText("LOADTEST 200 Market St");
+    const after = await page.evaluate(() => window.__LOADTEST_DB.houses["LOADTEST-house-seed"]);
+    expect(after.address).toBe("LOADTEST 200 Market St");
+    expect(after.normalizedAddress).toBe("loadtest 200 market st");
+    expect(after.lat).toBe(before.lat);
+    expect(after.lng).toBe(before.lng);
+    expect(after.addressKey).toBe(before.addressKey);
   });
 
   test("open house from pin drop", async ({ page }) => {
