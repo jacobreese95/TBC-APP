@@ -103,8 +103,11 @@ async function main() {
     if (snap.size < 1) throw new Error('expected teams');
   });
   await t('manager can list teams', () => allow(getDocs(collection(lead, 'soulWinningTeams'))));
-  await t('team leader can update name and members', () => allow(updateDoc(doc(teamlead, 'soulWinningTeams/LOADTEST-team-1'), {
-    name: 'LOADTEST renamed', memberUids: ['assigned', 'teamlead'], updatedAt: serverTimestamp(),
+  await t('team leader can update name and color', () => allow(updateDoc(doc(teamlead, 'soulWinningTeams/LOADTEST-team-1'), {
+    name: 'LOADTEST renamed', color: '#112233', updatedAt: serverTimestamp(),
+  })));
+  await t('team leader cannot change memberUids', () => deny(updateDoc(doc(teamlead, 'soulWinningTeams/LOADTEST-team-1'), {
+    memberUids: ['assigned', 'teamlead'], updatedAt: serverTimestamp(),
   })));
   await t('member editing a team denied', () => deny(updateDoc(doc(assigned, 'soulWinningTeams/LOADTEST-team-1'), {
     name: 'LOADTEST member edit', updatedAt: serverTimestamp(),

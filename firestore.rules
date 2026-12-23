@@ -918,7 +918,7 @@ service cloud.firestore {
                          (isSoulWinningManager() &&
                           changedKeys().hasOnly(['name', 'leaderUids', 'memberUids', 'territoryIds', 'color', 'updatedAt'])) ||
                          (isApproved() && uid() in resource.data.get('leaderUids', []) &&
-                          changedKeys().hasOnly(['name', 'color', 'memberUids', 'updatedAt']))
+                          changedKeys().hasOnly(['name', 'color', 'updatedAt']))
                        );
       allow delete: if isSoulWinningManager();
     }
