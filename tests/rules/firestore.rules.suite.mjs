@@ -17,9 +17,12 @@ import { after, before, beforeEach, describe, it } from "node:test";
 import fs from "node:fs";
 import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
 import { doc, getDoc, getDocs, collection, setDoc, updateDoc, deleteDoc } from "firebase/firestore";
+import emulatorTarget from "./emulator-target.cjs";
 
 const rulesPath = process.env.FIRESTORE_RULES_PATH || "firestore.rules";
-const port = Number(process.env.FIRESTORE_EMULATOR_PORT || 8089);
+// Same resolution as content.test.cjs: FIRESTORE_EMULATOR_HOST, RULES_EMULATOR_PORT,
+// FIRESTORE_EMULATOR_PORT, then firebase.json (see emulator-target.cjs).
+const { host: emuHost, port } = emulatorTarget.firestoreEmulatorTarget();
 
 const ADMIN = "qa-admin";
 const MEMBER = "qa-member";
@@ -36,7 +39,7 @@ const as = (uid) => env.authenticatedContext(uid, { email: `${uid}@example.com` 
 before(async () => {
   env = await initializeTestEnvironment({
     projectId: "demo-tbc-qa",
-    firestore: { rules: fs.readFileSync(rulesPath, "utf8"), host: "127.0.0.1", port },
+    firestore: { rules: fs.readFileSync(rulesPath, "utf8"), host: emuHost, port },
   });
 });
 after(async () => { if (env) await env.cleanup(); });

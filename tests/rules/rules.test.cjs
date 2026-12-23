@@ -89,7 +89,7 @@ const bytes = (n) => new Uint8Array(n);
 async function main() {
   env = await initializeTestEnvironment({
     projectId: 'demo-tbc',
-    firestore: { rules: fs.readFileSync('../../firestore.rules', 'utf8'), host: '127.0.0.1', port: 8185 },
+    firestore: { rules: fs.readFileSync('../../firestore.rules', 'utf8'), ...require('./emulator-target.cjs').firestoreEmulatorTarget() },
     storage: { rules: fs.readFileSync('../../storage.rules', 'utf8'), host: '127.0.0.1', port: 9299 },
   });
   await env.clearFirestore();
