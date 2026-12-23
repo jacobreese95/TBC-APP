@@ -1343,12 +1343,96 @@ function renderHouseSheet(house) {
     housePeopleHtml(house.id) +
     houseDecisionsHtml(house.id) +
     prayerFormHtml(house) +
+    researchHtml(house) +
     personFormHtml('house') +
     '<button type="button" class="btn-secondary menu-btn" id="toggleHistoryBtn" onclick="toggleHouseHistory()">' +
     (houseHistoryOpen ? 'Hide history' : 'Visit history') + '</button>' +
     '<div id="houseHistory" class="house-history"' + (houseHistoryOpen ? '' : ' hidden') + '>' + historyHtml + '</div>' +
     '</div>';
   sheet.classList.add('open');
+  if (canManageTerritories()) loadHouseResearch(house);
+}
+
+function researchHtml(house) {
+  if (!canManageTerritories()) return '';
+  return '<div id="houseResearch" class="card">' +
+    '<h3 style="margin-top:0">Research</h3>' +
+    '<button type="button" class="menu-btn" id="requestResearchBtn" onclick="requestHouseResearch()">Request research</button>' +
+    '<div id="researchStatus" class="map-hint">No research request yet.</div>' +
+    '<div id="researchNotes"><p class="empty-state">Research is not enabled yet</p></div>' +
+    '</div>';
+}
+
+async function requestHouseResearch() {
+  var house = houses.find(function (h) { return h.id === currentHouseId; });
+  if (!house || !canManageTerritories() || !auth.currentUser) return;
+  try {
+    await db.collection('soulWinningResearchRequests').add({
+      houseId: house.id,
+      personMetId: null,
+      territoryIds: (house.territoryIds || []).slice(0, 4),
+      requestedByUid: auth.currentUser.uid,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+      status: 'queued',
+      note: '',
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+    showToast('Research requested');
+    loadHouseResearch(house);
+  } catch (err) {
+    showToast('Could not request research: ' + err.message);
+  }
+}
+
+async function loadHouseResearch(house) {
+  var statusEl = document.getElementById('researchStatus');
+  var notesEl = document.getElementById('researchNotes');
+  if (!statusEl || !notesEl || !house) return;
+  try {
+    var snap = await db.collection('soulWinningResearchRequests').where('houseId', '==', house.id).get();
+    var latest = null;
+    snap.forEach(function (doc) {
+      var row = Object.assign({ id: doc.id }, doc.data());
+      if (!latest) latest = row;
+    });
+    statusEl.textContent = latest ? ('Request status: ' + latest.status) : 'No research request yet.';
+  } catch (err) {
+    statusEl.textContent = 'Could not load research status.';
+  }
+  try {
+    var token = auth.currentUser ? await auth.currentUser.getIdToken() : '';
+    var res = await fetch('/api/research/notes?houseId=' + encodeURIComponent(house.id), {
+      headers: { Authorization: 'Bearer ' + token }
+    });
+    var body = await res.json();
+    var notes = (body && body.notes) || [];
+    if (!res.ok || !notes.length) {
+      notesEl.innerHTML = '<p class="empty-state">Research is not enabled yet</p>';
+      return;
+    }
+    notesEl.innerHTML = notes.map(function (note) {
+      return '<div class="visit-item"><p>' + escapeHtml(note.summary || '') + '</p>' +
+        '<button type="button" class="btn-secondary menu-btn" onclick="deleteResearchNote(\'' + escapeJsSq(note.id) + '\')">Delete note</button></div>';
+    }).join('');
+  } catch (err) {
+    notesEl.innerHTML = '<p class="empty-state">Research is not enabled yet</p>';
+  }
+}
+
+async function deleteResearchNote(noteId) {
+  if (!canManageTerritories() || !auth.currentUser) return;
+  try {
+    var token = await auth.currentUser.getIdToken();
+    var res = await fetch('/api/research/notes/' + encodeURIComponent(noteId), {
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer ' + token }
+    });
+    if (!res.ok) throw new Error('delete failed');
+    var house = houses.find(function (h) { return h.id === currentHouseId; });
+    if (house) loadHouseResearch(house);
+  } catch (err) {
+    showToast('Could not delete note');
+  }
 }
 
 async function logHouseVisit(outcome) {

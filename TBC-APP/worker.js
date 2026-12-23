@@ -1,4 +1,5 @@
 import { eventAudience, canAnnounceEvent, dedupeTokens, isDeadTokenResult, buildServiceAccountJwt, createRateLimiter, canUseRoom, constantTimeEqual, timestampMs } from './push-core.js';
+import { handleResearch } from './soul-research.js';
 
 /**
  * Cloudflare Worker: static assets + YouTube API proxy + Webster 1828 proxy
@@ -92,6 +93,10 @@ export default {
 
     if (url.pathname === '/api/map' || url.pathname.startsWith('/api/map/')) {
       return handleSoulMapTiles(request, env);
+    }
+
+    if (url.pathname === '/api/research' || url.pathname.startsWith('/api/research/')) {
+      return handleResearch(request, env);
     }
 
     if (url.pathname === '/api/push/status') {

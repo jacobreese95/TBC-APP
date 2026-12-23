@@ -89,6 +89,15 @@ Full comparison: `/workspace/soul-map/soul-map-provider.md` (to become `docs/sou
 6. **P6: outing messaging** using the chat UI patterns and the new outing chat collection.
 7. **P7: research request queue and data model only.** A leader marks an area about a week ahead, which creates a request. Leaders-only notes with sources, kept permanently. Proposal: a separate research bot polls `queued` requests and writes notes from public social media and public listings only. No scraping gets built until the Orchestrator confirms.
 
+## P7 plumbing (built, searching still off)
+
+Firestore `soulWinningResearchRequests` is the queue. Only Soul Winning managers can create or read a request. `territoryIds` must match the house. Notes stay in D1 database `tbc-soul-research` (`SOUL_RESEARCH_DB`). The migration file is `migrations/0001_soul_research.sql`. The Worker serves `/api/research/*`. Leaders are checked with the caller's Firebase token. Bot writes need `SOUL_RESEARCH_BOT_TOKEN`. If that secret is unset, `POST /api/research/notes` returns 503 `research disabled`.
+
+To enable later, and only after the owner says so:
+1. Apply the migration to the remote D1 database: `npx wrangler d1 migrations apply tbc-soul-research --remote --config TBC-APP/wrangler.jsonc`.
+2. Set the Worker secret `SOUL_RESEARCH_BOT_TOKEN`. Do not put the value in git.
+3. Searching, social lookups, and listing lookups still need the owner's explicit go. Until then the UI shows `Research is not enabled yet` and no notes are written.
+
 Test data uses the `LOADTEST` prefix. Tests run one suite at a time with 1 Playwright worker, and servers are stopped afterward.
 
 ## 6. Needs Jacob (through the Orchestrator)

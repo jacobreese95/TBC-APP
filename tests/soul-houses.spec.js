@@ -82,6 +82,7 @@ async function stubFirebase(page) {
           if (name === 'soulWinningHouses' && !houseId) return d.houses;
           if (name === 'soulWinningPeopleMet') { d.people = d.people || {}; return d.people; }
           if (name === 'soulWinningDecisions') { d.decisions = d.decisions || {}; return d.decisions; }
+          if (name === 'soulWinningResearchRequests') { d.research = d.research || {}; return d.research; }
           if (name === 'soulWinningAssignments') { d.assignments = d.assignments || {}; return d.assignments; }
           if (name === 'visits' && houseId) {
             d.visits[houseId] = d.visits[houseId] || [];
@@ -135,6 +136,10 @@ async function stubFirebase(page) {
             },
             set: function (data) {
               if (name === 'soulWinningHouses') db().houses[id] = Object.assign({ addressKey: id }, data);
+              if (name === 'soulWinningResearchRequests') {
+                db().research = db().research || {};
+                db().research[id] = data;
+              }
               notify(name);
               return Promise.resolve();
             },
@@ -466,6 +471,25 @@ test.describe("soul winning houses and visits", () => {
     await page.locator("#coveragePanel").scrollIntoViewIfNeeded();
     fs.mkdirSync(ARTIFACTS, { recursive: true });
     await page.locator("#coveragePanel").screenshot({ path: path.join(ARTIFACTS, "soul-coverage-legend.png") });
+  });
+
+  test("leader can request research and see the empty notes state", async ({ page }) => {
+    await openMap(page);
+    await page.evaluate(() => window.openHouseById("LOADTEST-house-seed"));
+    await expect(page.locator("#houseSheet.open")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Request research" })).toBeVisible();
+    await page.locator("#requestResearchBtn").scrollIntoViewIfNeeded();
+    fs.mkdirSync(ARTIFACTS, { recursive: true });
+    await page.screenshot({ path: path.join(ARTIFACTS, "soul-research-request.png"), fullPage: false });
+    await page.getByRole("button", { name: "Request research" }).click();
+    await expect(page.locator("#researchStatus")).toContainText("Request status: queued");
+    await page.screenshot({ path: path.join(ARTIFACTS, "soul-research-status.png"), fullPage: false });
+    await expect(page.locator("#researchNotes")).toContainText("Research is not enabled yet");
+    await page.screenshot({ path: path.join(ARTIFACTS, "soul-research-empty.png"), fullPage: false });
+    const saved = await page.evaluate(() => Object.values(window.__LOADTEST_DB.research || {})[0]);
+    expect(saved.houseId).toBe("LOADTEST-house-seed");
+    expect(saved.territoryIds).toEqual(["LOADTEST-area-1"]);
+    expect(saved.status).toBe("queued");
   });
 
   test("house pins colored by outcome in light and dark", async ({ page }) => {
