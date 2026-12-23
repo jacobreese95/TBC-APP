@@ -144,7 +144,44 @@ No data migration is needed.
 
 **Interaction with assignment rules.** None. Event create, update, and delete rules, the leaders-only `assignmentStatus` rule, ministry-scoped leaders, `assignedUids` checks, the song lead's song/title edit, and scheduleRequests rules are unchanged.
 
-**Tests.** 271 tests, 271 passed. That is the previous 256, with 2 anonymous public-event expectations flipped to denied, plus 13 new checks:
+**Tests.** 297 tests, 297 passed on `main` at 1d25a27 (the "271" previously written here was stale). That is the previous 256, with 2 anonymous public-event expectations flipped to denied, plus 13 new checks:
 - anonymous and pending users cannot get, query (`public == true`), or list events, including a public event that carries assignee fields;
 - approved members and admins still can;
 - the assignmentStatus rules are unchanged.
+
+## Push notification token rules (branch `security/push-fcmtokens-rules`)
+
+- `users/{uid}/fcmTokens/{tokenId}`: the owner may read and delete. Only the owner who is
+  approved (`isApproved()`, which includes admins) may create or update, and only with the
+  fields `push.js` writes: `token` (non-empty string, max 4096), `platform` (max 120),
+  `userAgent` (max 200), `createdAt`/`lastSeen`/`updatedAt` (timestamps). Other users,
+  admins included, cannot read or write someone else's token docs.
+- The legacy `users/{uid}.fcmTokens` map is no longer writable by the owner (it sits on the
+  profile, which every approved member can read). Existing legacy entries stay readable
+  until an admin removes them.
+- `isPublicEvent()` in `firestore.rules` is unused and annotated as such.
+- `TBC-APP/worker.js` L1b is already fixed on main (`isApproved` requires `approved === true`).
+
+**Tests.** 328 tests, 328 passed (297 previous + 31 new push-token checks).
+
+## Message createdAt rules (branch `security/message-createdat`)
+
+Built on `main` c1aad21 and includes the `security/push-fcmtokens-rules` changes above, so it
+supersedes that branch.
+
+The Worker accepts a chat or DM push only if the stored message's `createdAt` is at most
+5 minutes old. Before this change the rules did not check `createdAt` on message creates, so a
+client could store a future `createdAt` and replay the push later.
+
+- `chats/{room}/messages`, `conversations/{cid}/messages` and top-level `messages/{id}` (legacy
+  compat DMs): a create must include `createdAt` equal to `request.time` (the server time that
+  `serverTimestamp()` writes). A client-chosen future or past date, a string, or a missing
+  `createdAt` is denied.
+- Chat message updates (admins only) may not change, add or remove `createdAt`. DM and legacy DM
+  messages still cannot be updated at all.
+- The app already writes `createdAt: serverTimestamp()` on all three paths
+  (`chat-room-app.js`, `comms.js`), so no client change is needed.
+
+**Tests.** 351 tests, 351 passed (328 previous + 23 new createdAt checks). Three existing
+allowed-create checks that used a client `new Date()` (or no `createdAt`) now use
+`serverTimestamp()`, matching the app.
