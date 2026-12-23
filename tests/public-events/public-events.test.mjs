@@ -33,6 +33,9 @@ function doc(coll, id, data) {
   return { name: 'projects/p/databases/(default)/documents/' + coll + '/' + id, fields };
 }
 
+// Occurrence ids: series occurrences are '<seriesId>@<originalDate>'; one-off events keep the doc id.
+const seriesIds = ev => [...new Set(ev.map(e => e.seriesId || e.id))].sort();
+
 const PRIVATE = { assignedPeople: ['Jane Doe'], assignedToName: 'Jane Doe', assignedUids: ['uid-jane'], notes: 'private note', createdByUid: 'uid-admin', songLeadUid: 'uid-lead' };
 
 function keyOf(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
@@ -88,8 +91,9 @@ test('/api/public-events returns only events with public === true (strict boolea
     const res = await worker.fetch(new Request('https://app.example/api/public-events'), { FCM_SERVICE_ACCOUNT: SA }, {});
     assert.equal(res.status, 200);
     const j = await res.json();
-    const ids = j.events.map(e => e.id).sort();
+    const ids = seriesIds(j.events);
     assert.deepEqual(ids, ['pubMusic', 'pubSeriesOccPrivate', 'pubWC']);
+    assert.equal(j.view, 'occurrences');
     j.events.forEach(e => assert.equal(e.public, true));
   } finally { restore(); }
 });
@@ -103,9 +107,23 @@ test('/api/public-events never includes private fields', async () => {
       assert.ok(!text.includes(s), 'leaked: ' + s);
     }
     const j = JSON.parse(text);
-    const allowed = new Set(['id', 'title', 'date', 'time', 'ministry', 'description', 'location', 'start', 'end', 'endTime', 'recurEnd', 'recurrence', 'exceptions', 'public', 'allDay']);
+    const allowed = new Set(['id', 'title', 'date', 'time', 'ministry', 'description', 'location', 'start', 'end', 'endTime', 'public', 'allDay',
+      'seriesId', 'occurrenceDate', 'isRecurring', 'isException']);
     j.events.forEach(e => Object.keys(e).forEach(k => assert.ok(allowed.has(k), 'unexpected field ' + k)));
-    const series = j.events.find(e => e.id === 'pubSeriesOccPrivate');
+    // The TM occurrence of the public series carries the exception's time override (normalized), nothing private.
+    // TM is not a weekly occurrence date, so the series' own occurrences carry no override.
+    const occs = j.events.filter(e => e.seriesId === 'pubSeriesOccPrivate');
+    assert.ok(occs.length >= 12, 'weekly occurrences in the 90-day window');
+    occs.forEach(e => assert.equal(e.time, null));
+    // ?view=series keeps the old shape, including whitelisted exceptions.
+    const rs = await worker.fetch(new Request('https://app.example/api/public-events?view=series'), { FCM_SERVICE_ACCOUNT: SA }, {});
+    const ts = await rs.text();
+    for (const s of ['Jane Doe', 'uid-jane', 'private note', 'hidden', 'assignedUids', '"secret"']) assert.ok(!ts.includes(s), 'leaked (series): ' + s);
+    const js = JSON.parse(ts);
+    assert.equal(js.view, 'series');
+    const seriesAllowed = new Set(['id', 'title', 'date', 'time', 'ministry', 'description', 'location', 'start', 'end', 'endTime', 'recurEnd', 'recurrence', 'exceptions', 'public', 'allDay']);
+    js.events.forEach(e => Object.keys(e).forEach(k => assert.ok(seriesAllowed.has(k), 'unexpected field ' + k)));
+    const series = js.events.find(e => e.id === 'pubSeriesOccPrivate');
     assert.deepEqual(series.exceptions[TM], { cancelled: false, time: '19:00' });
   } finally { restore(); }
 });
@@ -135,7 +153,7 @@ test('/api/public-events without server credentials falls back to unauthenticate
     const j = JSON.parse(text);
     assert.equal(j.ok, true);
     assert.equal(j.configured, true);
-    assert.deepEqual(j.events.map(e => e.id).sort(), ['pubMusic', 'pubSeriesOccPrivate', 'pubWC']);
+    assert.deepEqual(seriesIds(j.events), ['pubMusic', 'pubSeriesOccPrivate', 'pubWC']);
     j.events.forEach(e => assert.equal(e.public, true));
     assert.equal(log.length, 1);
     assert.equal(log[0].headers.Authorization, undefined);
@@ -249,11 +267,11 @@ test('L1/L1b: reminder cron only includes profiles with approved === true (admin
 });
 
 // ---- Feed shape: dedupe, time mapping, sort (Dec 22 investigation of the main site Events page) ----
-async function feed(docs, env = { FCM_SERVICE_ACCOUNT: SA }) {
+async function feed(docs, env = { FCM_SERVICE_ACCOUNT: SA }, query = '') {
   const log = []; const restore = installFetch(log);
   EVENTS_OVERRIDE = docs;
   try {
-    const res = await worker.fetch(new Request('https://app.example/api/public-events'), env, {});
+    const res = await worker.fetch(new Request('https://app.example/api/public-events' + query), env, {});
     assert.equal(res.status, 200);
     return (await res.json()).events;
   } finally { EVENTS_OVERRIDE = null; restore(); }
@@ -269,17 +287,29 @@ const LIVE_LIKE = [
 
 test('feed dedupe: separate docs with the same title/date/rule are distinct events and are all kept', async () => {
   const ev = await feed(LIVE_LIKE);
-  assert.equal(ev.length, 6);
-  assert.deepEqual(ev.map(e => e.id).sort(), LIVE_LIKE.map(e => e.id).sort());
+  // 3 monthly docs x 3 occurrences (Jan 12, Feb 9, Mar 9) + 3 daily docs x 3 occurrences (Jan 20-22)
+  assert.equal(ev.length, 18);
+  assert.deepEqual(seriesIds(ev), LIVE_LIKE.map(e => e.id).sort());
+  assert.equal(new Set(ev.map(e => e.id)).size, 18);
 });
 
 test('feed dedupe: the same doc id listed twice is returned once', async () => {
   const ev = await feed([LIVE_LIKE[0], LIVE_LIKE[1], LIVE_LIKE[0]]);
-  assert.deepEqual(ev.map(e => e.id), ['3PaNmLqAanXmgvcHwHgD', '0xQjMVCDbcaG2Travmxh']);
+  assert.deepEqual(seriesIds(ev), ['0xQjMVCDbcaG2Travmxh', '3PaNmLqAanXmgvcHwHgD']);
+  assert.equal(ev.filter(e => e.seriesId === '0xQjMVCDbcaG2Travmxh').length, 3);
+  const s = await feed([LIVE_LIKE[0], LIVE_LIKE[1], LIVE_LIKE[0]], undefined, '?view=series');
+  assert.deepEqual(s.map(e => e.id), ['3PaNmLqAanXmgvcHwHgD', '0xQjMVCDbcaG2Travmxh']);
 });
 
-test('feed dedupe: recurring series are returned once each, not expanded (clients expand them)', async () => {
+test('feed: recurring series are expanded into one entry per occurrence by default', async () => {
   const ev = await feed([{ id: 'wk', title: 'Weekly', ministry: 'Whole Church', public: true, date: '2027-01-06', recurrence: { freq: 'weekly', interval: 1, count: 6 } }]);
+  assert.deepEqual(ev.map(e => e.date), ['2027-01-06', '2027-01-13', '2027-01-20', '2027-01-27', '2027-02-03', '2027-02-10']);
+  assert.deepEqual(ev.map(e => e.id), ['2027-01-06', '2027-01-13', '2027-01-20', '2027-01-27', '2027-02-03', '2027-02-10'].map(d => 'wk@' + d));
+  ev.forEach(e => { assert.equal(e.seriesId, 'wk'); assert.equal(e.isRecurring, true); assert.equal(e.recurrence, undefined); assert.equal(e.exceptions, undefined); });
+});
+
+test('?view=series: recurring series are returned once each, not expanded (old format)', async () => {
+  const ev = await feed([{ id: 'wk', title: 'Weekly', ministry: 'Whole Church', public: true, date: '2027-01-06', recurrence: { freq: 'weekly', interval: 1, count: 6 } }], undefined, '?view=series');
   assert.equal(ev.length, 1);
   assert.equal(ev[0].id, 'wk');
   assert.equal(ev[0].recurrence.count, 6);
@@ -318,6 +348,22 @@ test('feed sort: by date, then untimed first, then time, then title, then id (st
     { id: 'tb', title: 'Same time B', ministry: 'Whole Church', public: true, date: '2027-03-01', time: '09:00' },
   ].concat(LIVE_LIKE));
   assert.deepEqual(ev.map(e => e.id), [
+    '3PaNmLqAanXmgvcHwHgD@2027-01-12', '6IOc1dIAiGNEpuP6VLRb@2027-01-12', 'T1Xpb585RVUP81S1CG1m@2027-01-12',
+    '0xQjMVCDbcaG2Travmxh@2027-01-20', '6cL9z7CYOIVifxyj2W9k@2027-01-20', 'bqSy1vCktmV9ADevJiV3@2027-01-20',
+    '0xQjMVCDbcaG2Travmxh@2027-01-21', '6cL9z7CYOIVifxyj2W9k@2027-01-21', 'bqSy1vCktmV9ADevJiV3@2027-01-21',
+    '0xQjMVCDbcaG2Travmxh@2027-01-22', '6cL9z7CYOIVifxyj2W9k@2027-01-22', 'bqSy1vCktmV9ADevJiV3@2027-01-22',
+    '3PaNmLqAanXmgvcHwHgD@2027-02-09', '6IOc1dIAiGNEpuP6VLRb@2027-02-09', 'T1Xpb585RVUP81S1CG1m@2027-02-09',
+    'e1', 'm1', 'm3', 'tb', 'm2', 'z2',
+    '3PaNmLqAanXmgvcHwHgD@2027-03-09', '6IOc1dIAiGNEpuP6VLRb@2027-03-09', 'T1Xpb585RVUP81S1CG1m@2027-03-09']);
+  const s = await feed([
+    { id: 'z2', title: 'Late', ministry: 'Whole Church', public: true, date: '2027-03-02', time: '19:00' },
+    { id: 'm2', title: 'Evening', ministry: 'Whole Church', public: true, date: '2027-03-01', time: '19:00' },
+    { id: 'm3', title: 'Morning', ministry: 'Whole Church', public: true, date: '2027-03-01', time: '09:00' },
+    { id: 'm1', title: 'Untimed', ministry: 'Whole Church', public: true, date: '2027-03-01', time: null },
+    { id: 'e1', title: 'Earlier day', ministry: 'Whole Church', public: true, date: '2027-02-20', time: '20:00' },
+    { id: 'tb', title: 'Same time B', ministry: 'Whole Church', public: true, date: '2027-03-01', time: '09:00' },
+  ].concat(LIVE_LIKE), undefined, '?view=series');
+  assert.deepEqual(s.map(e => e.id), [
     '3PaNmLqAanXmgvcHwHgD', '6IOc1dIAiGNEpuP6VLRb', 'T1Xpb585RVUP81S1CG1m',
     '0xQjMVCDbcaG2Travmxh', '6cL9z7CYOIVifxyj2W9k', 'bqSy1vCktmV9ADevJiV3',
     'e1', 'm1', 'm3', 'tb', 'm2', 'z2']);
@@ -328,7 +374,7 @@ test('feed sort and public filter also apply on the unauthenticated runQuery fal
   EVENTS_OVERRIDE = LIVE_LIKE.concat([{ id: 'priv', title: 'Private', ministry: 'Whole Church', public: false, date: '2027-01-01' }, { id: 'legacy', title: 'Legacy WC', ministry: 'Whole Church', date: '2027-01-02' }]);
   globalThis.fetch = async (input, init = {}) => {
     const url = typeof input === 'string' ? input : input.url;
-    if (url.endsWith('/documents:runQuery')) {
+    if (url.includes('/documents:runQuery')) {
       const rows = EVENTS_OVERRIDE.map(e => { const { id, ...d } = e; return { document: doc('events', id, d) }; });
       return new Response(JSON.stringify(rows), { status: 200 });
     }
@@ -337,6 +383,169 @@ test('feed sort and public filter also apply on the unauthenticated runQuery fal
   try {
     const res = await worker.fetch(new Request('https://app.example/api/public-events'), {}, {});
     const j = await res.json();
-    assert.deepEqual(j.events.map(e => e.id), ['3PaNmLqAanXmgvcHwHgD', '6IOc1dIAiGNEpuP6VLRb', 'T1Xpb585RVUP81S1CG1m', '0xQjMVCDbcaG2Travmxh', '6cL9z7CYOIVifxyj2W9k', 'bqSy1vCktmV9ADevJiV3']);
+    assert.equal(j.events.length, 18);
+    assert.deepEqual(seriesIds(j.events), ['0xQjMVCDbcaG2Travmxh', '3PaNmLqAanXmgvcHwHgD', '6IOc1dIAiGNEpuP6VLRb', '6cL9z7CYOIVifxyj2W9k', 'T1Xpb585RVUP81S1CG1m', 'bqSy1vCktmV9ADevJiV3']);
+    assert.deepEqual(j.events.slice(0, 3).map(e => e.date), ['2027-01-12', '2027-01-12', '2027-01-12']);
   } finally { EVENTS_OVERRIDE = null; globalThis.fetch = real; }
+});
+
+// ---- Default feed: upcoming occurrences (feat/public-feed-occurrences) ----
+import { mock } from 'node:test';
+
+async function feedAt(iso, docs, query = '', env = { FCM_SERVICE_ACCOUNT: SA }) {
+  mock.timers.enable({ apis: ['Date'], now: Date.parse(iso) });
+  try { return await feedFull(docs, query, env); } finally { mock.timers.reset(); }
+}
+async function feedFull(docs, query = '', env = { FCM_SERVICE_ACCOUNT: SA }) {
+  const log = []; const restore = installFetch(log);
+  EVENTS_OVERRIDE = docs;
+  try {
+    const res = await worker.fetch(new Request('https://app.example/api/public-events' + query), env, {});
+    assert.equal(res.status, 200);
+    return await res.json();
+  } finally { EVENTS_OVERRIDE = null; restore(); }
+}
+const NOW = '2026-12-22T18:00:00Z'; // 12:00 PM CST, Chicago date 2026-12-22
+const pub = (id, extra) => Object.assign({ id, title: id, ministry: 'Whole Church', public: true }, extra);
+const dates = j => j.events.map(e => e.date);
+
+test('occurrences: window metadata is today .. today + 90 days (Chicago)', async () => {
+  const j = await feedAt(NOW, []);
+  assert.equal(j.view, 'occurrences');
+  assert.equal(j.from, '2026-12-22');
+  assert.equal(j.to, '2027-03-22');
+  assert.equal(j.days, 90);
+});
+
+test('occurrences: window edges are inclusive; past one-offs and events after day 90 are dropped', async () => {
+  const j = await feedAt(NOW, [
+    pub('past', { date: '2026-12-21' }),
+    pub('today', { date: '2026-12-22' }),
+    pub('day90', { date: '2027-03-22' }),
+    pub('day91', { date: '2027-03-23' }),
+    pub('nodate', {}),
+  ]);
+  assert.deepEqual(j.events.map(e => e.id), ['today', 'day90']);
+  const s = await feedAt(NOW, [pub('past', { date: '2026-12-21' }), pub('day91', { date: '2027-03-23' })], '?view=series');
+  assert.deepEqual(s.events.map(e => e.id).sort(), ['day91', 'past']);
+});
+
+test('occurrences: a weekly series that started months ago lists its upcoming dates, not its start date', async () => {
+  // 2026-09-06 is a Sunday.
+  const j = await feedAt(NOW, [pub('sun', { date: '2026-09-06', recurrence: { freq: 'weekly', interval: 1, byWeekday: [0] } })]);
+  assert.equal(j.events[0].date, '2026-12-27');
+  assert.ok(j.events.every(e => e.date >= '2026-12-22' && e.date <= '2027-03-22'));
+  assert.equal(j.events.length, 13);
+  assert.ok(!dates(j).includes('2026-09-06'));
+});
+
+test('occurrences: an occurrence today is included; earlier occurrences of the series are not', async () => {
+  // Daily series starting 2026-12-20: 20th and 21st are past.
+  const j = await feedAt(NOW, [pub('d', { date: '2026-12-20', recurrence: { freq: 'daily', interval: 1, count: 4 } })]);
+  assert.deepEqual(dates(j), ['2026-12-22', '2026-12-23']);
+});
+
+test('occurrences: Chicago date decides "today" near midnight (UTC is already tomorrow)', async () => {
+  // 2026-12-23T04:30Z = 2026-12-22 10:30 PM CST.
+  const j = await feedAt('2026-12-23T04:30:00Z', [pub('today', { date: '2026-12-22' }), pub('yst', { date: '2026-12-21' })]);
+  assert.equal(j.from, '2026-12-22');
+  assert.deepEqual(j.events.map(e => e.id), ['today']);
+  // 2026-12-23T06:30Z = 2026-12-23 12:30 AM CST.
+  const k = await feedAt('2026-12-23T06:30:00Z', [pub('today', { date: '2026-12-22' })]);
+  assert.equal(k.from, '2026-12-23');
+  assert.deepEqual(k.events, []);
+});
+
+test('occurrences: DST transitions do not shift the window (spring forward, fall back)', async () => {
+  // Spring forward 2027-03-14 02:00 CST -> 03:00 CDT. 06:30Z is 00:30 CST on Mar 14; 05:30Z is 23:30 CST on Mar 13.
+  const a = await feedAt('2027-03-14T05:30:00Z', []);
+  assert.equal(a.from, '2027-03-13'); assert.equal(a.to, '2027-06-11');
+  const b = await feedAt('2027-03-14T08:30:00Z', []); // 03:30 CDT
+  assert.equal(b.from, '2027-03-14'); assert.equal(b.to, '2027-06-12');
+  const c = await feedAt('2027-03-15T04:30:00Z', []); // 23:30 CDT Mar 14 (UTC Mar 15)
+  assert.equal(c.from, '2027-03-14');
+  // Fall back 2026-11-01 02:00 CDT -> 01:00 CST. 05:30Z = 00:30 CDT Nov 1; 06:30Z = 00:30 CST Nov 1; 04:30Z = 23:30 CDT Oct 31.
+  assert.equal((await feedAt('2026-11-01T04:30:00Z', [])).from, '2026-10-31');
+  assert.equal((await feedAt('2026-11-01T05:30:00Z', [])).from, '2026-11-01');
+  assert.equal((await feedAt('2026-11-01T06:30:00Z', [])).from, '2026-11-01');
+  // A daily series across the spring DST change keeps one entry per calendar day.
+  const d = await feedAt('2027-03-10T18:00:00Z', [pub('dst', { date: '2027-03-12', time: '19:00', recurrence: { freq: 'daily', interval: 1, count: 5 } })]);
+  assert.deepEqual(dates(d), ['2027-03-12', '2027-03-13', '2027-03-14', '2027-03-15', '2027-03-16']);
+  d.events.forEach(e => assert.equal(e.time, '19:00'));
+});
+
+test('occurrences: cancelled occurrences are omitted', async () => {
+  const j = await feedAt(NOW, [pub('wk', { date: '2027-01-06', recurrence: { freq: 'weekly', interval: 1, count: 4 },
+    exceptions: { '2027-01-13': { cancelled: true } } })]);
+  assert.deepEqual(dates(j), ['2027-01-06', '2027-01-20', '2027-01-27']);
+});
+
+test('occurrences: moved occurrences appear on their new date with overrides; moved out of the window is excluded', async () => {
+  const j = await feedAt(NOW, [pub('wk', { title: 'Weekly', date: '2027-01-06', time: '18:00', recurrence: { freq: 'weekly', interval: 1, count: 4 },
+    exceptions: {
+      '2027-01-13': { date: '2027-01-15', time: '7:30 PM', title: 'Moved night' },
+      '2027-01-27': { date: '2027-04-10' },
+    } })]);
+  assert.deepEqual(dates(j), ['2027-01-06', '2027-01-15', '2027-01-20']);
+  const m = j.events.find(e => e.date === '2027-01-15');
+  assert.equal(m.id, 'wk@2027-01-13');
+  assert.equal(m.occurrenceDate, '2027-01-13');
+  assert.equal(m.title, 'Moved night');
+  assert.equal(m.time, '19:30');
+  assert.equal(m.isException, true);
+});
+
+test('occurrences: an occurrence moved into the window from an original date before it is included', async () => {
+  const j = await feedAt(NOW, [pub('wk', { date: '2026-12-01', recurrence: { freq: 'weekly', interval: 1, byWeekday: [2] },
+    exceptions: { '2026-12-15': { date: '2026-12-23' } } })]);
+  const m = j.events.find(e => e.occurrenceDate === '2026-12-15');
+  assert.ok(m, 'moved-in occurrence present');
+  assert.equal(m.date, '2026-12-23');
+});
+
+test('occurrences: count and until ends are respected; a series ended before today returns nothing', async () => {
+  const j = await feedAt(NOW, [
+    pub('cnt', { title: 'Count', date: '2027-01-04', recurrence: { freq: 'weekly', interval: 1, count: 2 } }),
+    pub('unt', { title: 'Until', date: '2027-01-05', recurrence: { freq: 'weekly', interval: 1, until: '2027-01-19' } }),
+    pub('ended', { title: 'Ended', date: '2026-10-01', recurrence: { freq: 'weekly', interval: 1, until: '2026-12-01' } }),
+    pub('cntPast', { title: 'Count past', date: '2026-12-01', recurrence: { freq: 'daily', interval: 1, count: 3 } }),
+  ]);
+  assert.deepEqual(j.events.filter(e => e.seriesId === 'cnt').map(e => e.date), ['2027-01-04', '2027-01-11']);
+  assert.deepEqual(j.events.filter(e => e.seriesId === 'unt').map(e => e.date), ['2027-01-05', '2027-01-12', '2027-01-19']);
+  assert.equal(j.events.filter(e => e.seriesId === 'ended' || e.seriesId === 'cntPast').length, 0);
+});
+
+test('occurrences: monthly nth-weekday series gives the right next dates', async () => {
+  const j = await feedAt(NOW, [pub('m', { date: '2026-06-09', recurrence: { freq: 'monthly', interval: 1, monthlyMode: 'nthWeekday', nth: 2, weekday: 2 } })]);
+  assert.deepEqual(dates(j), ['2027-01-12', '2027-02-09', '2027-03-09']);
+});
+
+test('occurrences: non-public series never appear, and a legacy per-occurrence public flag is ignored', async () => {
+  const j = await feedAt(NOW, [
+    { id: 'priv', title: 'Private', ministry: 'Whole Church', public: false, date: '2027-01-06', recurrence: { freq: 'weekly', interval: 1 }, exceptions: { '2027-01-06': { public: true } } },
+    { id: 'legacy', title: 'Legacy', ministry: 'Whole Church', date: '2027-01-06', recurrence: { freq: 'weekly', interval: 1 } },
+  ]);
+  assert.deepEqual(j.events, []);
+});
+
+test('occurrences: the unauthenticated fallback expands the same way', async () => {
+  const real = globalThis.fetch;
+  const docs = [pub('wk', { date: '2027-01-06', recurrence: { freq: 'weekly', interval: 1, count: 3 } }), pub('past', { date: '2026-01-01' })];
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.includes('/documents:runQuery')) return new Response(JSON.stringify(docs.map(e => { const { id, ...d } = e; return { document: doc('events', id, d) }; })), { status: 200 });
+    return new Response('{}', { status: 500 });
+  };
+  mock.timers.enable({ apis: ['Date'], now: Date.parse(NOW) });
+  try {
+    const res = await worker.fetch(new Request('https://app.example/api/public-events'), {}, {});
+    const j = await res.json();
+    assert.equal(j.view, 'occurrences');
+    assert.deepEqual(dates(j), ['2027-01-06', '2027-01-13', '2027-01-20']);
+  } finally { mock.timers.reset(); globalThis.fetch = real; }
+});
+
+test('events.html has a guard against expanding occurrences twice', () => {
+  const html = readFileSync(path.join(appDir, 'events.html'), 'utf8');
+  assert.ok(/\(e\.recurrence \? series : plain\)/.test(html));
 });
