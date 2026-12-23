@@ -458,42 +458,55 @@ service cloud.firestore {
     function soulHouseOutcomes() {
       return ['no_contact', 'left_flyer', 'talked_good', 'talked_bad', 'follow_up'];
     }
-    function assignedToTerritoryId(tid) {
-      return tid is string &&
-        exists(/databases/$(database)/documents/soulWinningTerritories/$(tid)) &&
+    function soulHousePath(houseId) {
+      return /databases/$(database)/documents/soulWinningHouses/$(houseId);
+    }
+    // One get() per territory, and only on member create. Reads use denormalized assignedUids
+    // so list queries stay provable without per-document territory lookups.
+    function memberAssignedToTerritory(tid) {
+      return tid is string && tid.size() > 0 && tid.size() <= 120 &&
         uid() in get(/databases/$(database)/documents/soulWinningTerritories/$(tid)).data.get('assignedUids', []);
     }
-    // Firestore rules cannot loop; unroll a small territoryIds list.
-    function assignedToAnyHouseTerritory(ids) {
-      return ids is list && ids.size() > 0 && ids.size() <= 8 && (
-        assignedToTerritoryId(ids[0]) ||
-        (ids.size() > 1 && assignedToTerritoryId(ids[1])) ||
-        (ids.size() > 2 && assignedToTerritoryId(ids[2])) ||
-        (ids.size() > 3 && assignedToTerritoryId(ids[3])) ||
-        (ids.size() > 4 && assignedToTerritoryId(ids[4])) ||
-        (ids.size() > 5 && assignedToTerritoryId(ids[5])) ||
-        (ids.size() > 6 && assignedToTerritoryId(ids[6])) ||
-        (ids.size() > 7 && assignedToTerritoryId(ids[7]))
-      );
+    function memberAssignedToEveryTerritory(ids) {
+      return ids is list && ids.size() > 0 && ids.size() <= 8 &&
+        memberAssignedToTerritory(ids[0]) &&
+        (ids.size() < 2 || memberAssignedToTerritory(ids[1])) &&
+        (ids.size() < 3 || memberAssignedToTerritory(ids[2])) &&
+        (ids.size() < 4 || memberAssignedToTerritory(ids[3])) &&
+        (ids.size() < 5 || memberAssignedToTerritory(ids[4])) &&
+        (ids.size() < 6 || memberAssignedToTerritory(ids[5])) &&
+        (ids.size() < 7 || memberAssignedToTerritory(ids[6])) &&
+        (ids.size() < 8 || memberAssignedToTerritory(ids[7]));
     }
-    function canAccessSoulHouse(data) {
-      return isSoulWinningManager() || (isApproved() && assignedToAnyHouseTerritory(data.get('territoryIds', [])));
+    function canReadSoulHouse(data) {
+      return isSoulWinningManager() ||
+        (isApproved() && uid() in data.get('assignedUids', []));
+    }
+    function soulHouseMemberUpdateKeys() {
+      return ['lastVisitAt', 'lastOutcome', 'lastVisitorNames', 'summaryBullets',
+              'visitCount', 'legacyLeadIds', 'prayerRequest', 'updatedAt'];
     }
     function soulHouseKeys() {
       return ['address', 'normalizedAddress', 'addressKey', 'lat', 'lng', 'buildingId', 'territoryIds',
-              'prayerRequest', 'lastVisitAt', 'lastOutcome', 'lastVisitorNames', 'summaryBullets',
+              'assignedUids', 'prayerRequest', 'lastVisitAt', 'lastOutcome', 'lastVisitorNames', 'summaryBullets',
               'visitCount', 'legacyLeadIds', 'createdAt', 'createdByUid', 'updatedAt'];
     }
     function validSoulHouseWrite(d) {
       return d.keys().hasOnly(soulHouseKeys()) &&
         isStr(d.get('address', ''), 300) &&
         isStr(d.get('normalizedAddress', ''), 300) &&
-        isStr(d.get('addressKey', ''), 180) &&
-        d.lat is number && d.lng is number &&
+        d.get('addressKey', '') is string && d.addressKey.size() > 0 && d.addressKey.size() <= 180 &&
+        d.lat is number && d.lat >= -90 && d.lat <= 90 &&
+        d.lng is number && d.lng >= -180 && d.lng <= 180 &&
         optStr(d, 'buildingId', 120) &&
         d.get('territoryIds', []) is list && d.get('territoryIds', []).size() <= 8 &&
+        d.get('assignedUids', null) is list && d.assignedUids.size() <= 200 &&
         optBool(d, 'prayerRequest') &&
-        optStr(d, 'lastOutcome', 40) &&
+        (!('lastOutcome' in d) || d.lastOutcome == null || d.lastOutcome in soulHouseOutcomes()) &&
+        d.get('visitCount', null) is int && d.visitCount >= 0 && d.visitCount <= 100000 &&
+        (!('lastVisitAt' in d) || d.lastVisitAt == null || (d.lastVisitAt is timestamp && d.lastVisitAt <= request.time)) &&
+        d.get('createdAt', null) is timestamp &&
+        d.get('updatedAt', null) == request.time &&
         optList(d, 'lastVisitorNames', 20) &&
         optList(d, 'summaryBullets', 2) &&
         optList(d, 'legacyLeadIds', 50) &&
@@ -503,27 +516,39 @@ service cloud.firestore {
       return d.keys().hasOnly(['outcome', 'notes', 'visitorUids', 'visitorNames', 'outingId', 'createdAt', 'createdByUid']) &&
         d.get('createdByUid', '') == uid() &&
         d.get('outcome', '') in soulHouseOutcomes() &&
+        d.get('createdAt', null) == request.time &&
         optStr(d, 'notes', 2000) &&
         optList(d, 'visitorUids', 20) &&
+        uid() in d.get('visitorUids', []) &&
         optList(d, 'visitorNames', 20) &&
         (!(('outingId') in d) || d.outingId == null || isStr(d.outingId, 120));
     }
 
     match /soulWinningHouses/{houseId} {
-      allow read: if canAccessSoulHouse(resource.data);
-      allow create: if canAccessSoulHouse(request.resource.data) &&
+      // Houses that have not been backfilled yet have no assignedUids; managers can still read them.
+      allow read: if canReadSoulHouse(resource.data);
+      allow create: if validSoulHouseWrite(request.resource.data) &&
                        request.resource.data.get('createdByUid', '') == uid() &&
-                       validSoulHouseWrite(request.resource.data);
-      allow update: if canAccessSoulHouse(resource.data) &&
-                       canAccessSoulHouse(request.resource.data) &&
+                       request.resource.data.get('createdAt', null) == request.time &&
+                       request.resource.data.addressKey == houseId &&
+                       (isSoulWinningManager() ||
+                        (isApproved() &&
+                         uid() in request.resource.data.get('assignedUids', []) &&
+                         memberAssignedToEveryTerritory(request.resource.data.get('territoryIds', []))));
+      allow update: if validSoulHouseWrite(request.resource.data) &&
                        request.resource.data.get('createdByUid', '') == resource.data.get('createdByUid', '') &&
                        request.resource.data.get('addressKey', '') == resource.data.get('addressKey', '') &&
-                       validSoulHouseWrite(request.resource.data);
+                       request.resource.data.get('createdAt', null) == resource.data.get('createdAt', null) &&
+                       (isSoulWinningManager() ||
+                        (canReadSoulHouse(resource.data) &&
+                         changedKeys().hasOnly(soulHouseMemberUpdateKeys())));
       allow delete: if isSoulWinningManager();
 
       match /visits/{visitId} {
-        allow read: if canAccessSoulHouse(get(/databases/$(database)/documents/soulWinningHouses/$(houseId)).data);
-        allow create: if canAccessSoulHouse(get(/databases/$(database)/documents/soulWinningHouses/$(houseId)).data) &&
+        allow read: if exists(soulHousePath(houseId)) &&
+                       canReadSoulHouse(get(soulHousePath(houseId)).data);
+        allow create: if exists(soulHousePath(houseId)) &&
+                         canReadSoulHouse(get(soulHousePath(houseId)).data) &&
                          validSoulVisitWrite(request.resource.data);
         allow update, delete: if isAdmin();
       }
