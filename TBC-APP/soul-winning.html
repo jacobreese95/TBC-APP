@@ -119,6 +119,73 @@
         .research-request-error { color: #c0392b; font-weight: 600; }
         #requestResearchBtn:disabled { opacity: 0.65; cursor: not-allowed; }
         #retryResyncBtn[hidden] { display: none; }
+        #mapStyleToggle, #areaToolsToggle, #drawModeBar { display: none; }
+        .map-phone-actions { display: contents; }
+        @media (max-width: 640px) {
+            .container { padding-top: 10px; padding-bottom: 16px; }
+            .tabs { margin: 8px 0 8px; gap: 4px; }
+            .tab-btn { padding: 8px 6px; font-size: 0.85rem; }
+            #panel-map .map-filter-row {
+                flex-wrap: nowrap;
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+                gap: 6px;
+                margin: 0 0 6px;
+                padding-bottom: 2px;
+            }
+            #panel-map .map-filter-row button {
+                flex: 0 0 auto;
+                width: auto;
+                padding: 7px 10px;
+                font-size: 0.82rem;
+                white-space: nowrap;
+            }
+            #mapHint, #mapTools .map-hint { display: none; }
+            #panel-map .map-search-row { margin: 0 0 6px; gap: 6px; }
+            #panel-map .map-search-row input { padding: 8px 10px; font-size: 0.9rem; }
+            #panel-map .map-search-row button { padding: 8px 10px; font-size: 0.85rem; }
+            #mapStyleRow { display: none; }
+            .map-phone-actions { display: flex; gap: 6px; align-items: center; margin: 0 0 6px; }
+            #locateMeBtn { width: auto; flex: 1; margin: 0; padding: 8px 10px; }
+            #mapStyleToggle {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                width: 40px;
+                min-width: 40px;
+                height: 40px;
+                margin: 0;
+                padding: 0;
+                border-radius: 12px;
+                border: 2px solid var(--accent);
+                background: var(--surface);
+                color: var(--text);
+                font-size: 1.1rem;
+            }
+            #areaToolsToggle:not([hidden]) {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                width: auto;
+                margin: 0;
+                padding: 8px 10px;
+                white-space: nowrap;
+            }
+            #mapTools.visible { display: none; margin: 0 0 6px; }
+            #mapTools.visible.open { display: block; }
+            #panel-map.drawing #drawModeBar {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 6px;
+                margin: 0 0 6px;
+            }
+            #drawModeBar button { flex: 1 1 40%; margin: 0; padding: 8px 8px; }
+            #panel-map #map {
+                height: max(50dvh, calc(100dvh - 292px));
+                min-height: 50dvh;
+                margin: 4px 0 8px;
+            }
+        }
     </style>
 </head>
 <body>
@@ -183,7 +250,7 @@
             <div id="researchKeepList"></div>
         </div>
         <div id="panel-map" class="panel">
-            <div class="filter-row">
+            <div class="filter-row map-filter-row">
                 <button type="button" id="filterAll" class="active" onclick="setTerritoryFilter('all')">All areas</button>
                 <button type="button" id="filterMine" onclick="setTerritoryFilter('mine')">My areas</button>
                 <button type="button" id="filterPrayer" onclick="setHouseFilter('prayer')">Prayer list</button>
@@ -199,7 +266,7 @@
                 </div>
             </div>
             <p class="map-hint" id="mapHint">Lead pins stay on the map. House pins are colored by the last visit. Tap a house pin to open it. Tap a building or empty ground, then Open house here or Add house here. Search an address to open a house.</p>
-            <div class="house-search-row">
+            <div class="house-search-row map-search-row">
                 <input type="text" id="houseAddressSearch" placeholder="Search address to open a house">
                 <button type="button" class="menu-btn" onclick="searchHouseAddress()">Open house</button>
             </div>
@@ -207,7 +274,11 @@
                 <button type="button" id="mapStyleLight" class="active" onclick="setSoulMapStyle('light')">Light map</button>
                 <button type="button" id="mapStyleDark" onclick="setSoulMapStyle('dark')">Dark map</button>
             </div>
-            <button type="button" class="menu-btn" id="locateMeBtn" onclick="locateMe()">Locate me</button>
+            <div class="map-phone-actions">
+                <button type="button" class="menu-btn" id="locateMeBtn" onclick="locateMe()">Locate me</button>
+                <button type="button" id="mapStyleToggle" onclick="toggleMapStylePhone()" aria-label="Switch to dark map">☾</button>
+                <button type="button" class="btn-secondary menu-btn" id="areaToolsToggle" hidden aria-expanded="false" aria-controls="mapTools" onclick="toggleAreaTools()">Area tools</button>
+            </div>
             <div class="map-tools" id="mapTools">
                 <p class="map-hint">Leaders: tap Draw area, tap streets to snap the boundary, then Finish area. Use Straight line where no street exists. Existing areas can be re-snapped or removed below.</p>
                 <div class="draw-actions">
@@ -219,6 +290,12 @@
                     <button type="button" class="btn-secondary menu-btn" id="backfillHouseAccessBtn" onclick="backfillHouseAssignedUids()">Backfill house access</button>
                     <button type="button" class="btn-secondary menu-btn" id="retryResyncBtn" onclick="retryHouseAccessResync()" hidden>Retry house access resync</button>
                 </div>
+            </div>
+            <div id="drawModeBar" class="draw-mode-bar" hidden>
+                <button type="button" class="btn-secondary menu-btn" onclick="undoTerritoryVertex()">Undo point</button>
+                <button type="button" class="menu-btn" onclick="finishTerritoryDraw()">Finish area</button>
+                <button type="button" class="btn-secondary menu-btn" id="straightLineTogglePhone" onclick="toggleStraightLineDraw()">Straight line</button>
+                <button type="button" class="btn-secondary menu-btn" onclick="cancelTerritoryDrawMode()">Cancel draw</button>
             </div>
             <div id="map"></div>
             <div id="territoriesList"></div>

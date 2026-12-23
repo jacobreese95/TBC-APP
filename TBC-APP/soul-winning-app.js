@@ -102,6 +102,8 @@ requireApprovedUser().then(function (profile) {
     if (teamsTab) teamsTab.hidden = false;
     var tools = document.getElementById('mapTools');
     if (tools) tools.classList.add('visible');
+    var areaToggle = document.getElementById('areaToolsToggle');
+    if (areaToggle) areaToggle.hidden = false;
     setupDraw();
   }
 });
@@ -119,6 +121,35 @@ function syncStyleButtons(name) {
     var el = document.getElementById(id);
     if (el) el.classList.toggle('active', name === 'dark');
   });
+  var phoneToggle = document.getElementById('mapStyleToggle');
+  if (phoneToggle) {
+    var dark = name === 'dark';
+    phoneToggle.textContent = dark ? '☀' : '☾';
+    phoneToggle.setAttribute('aria-label', dark ? 'Switch to light map' : 'Switch to dark map');
+  }
+}
+
+function toggleMapStylePhone() {
+  setSoulMapStyle(currentMapStyle() === 'dark' ? 'light' : 'dark');
+}
+
+function toggleAreaTools() {
+  var tools = document.getElementById('mapTools');
+  var btn = document.getElementById('areaToolsToggle');
+  if (!tools || !canManageTerritories()) return;
+  var open = !tools.classList.contains('open');
+  tools.classList.toggle('open', open);
+  if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (soulMap) setTimeout(function () { soulMap.resize(); }, 50);
+}
+
+function syncMapDrawUi() {
+  var drawing = !!(soulMap && soulMap.drawing);
+  var panel = document.getElementById('panel-map');
+  if (panel) panel.classList.toggle('drawing', drawing);
+  var bar = document.getElementById('drawModeBar');
+  if (bar) bar.hidden = !drawing;
+  if (soulMap) setTimeout(function () { soulMap.resize(); }, 50);
 }
 
 function setSoulMapStyle(name) {
@@ -234,6 +265,7 @@ function startTerritoryDraw() {
   editingTerritoryId = null;
   soulMap.setStraightLine(straightLineDraw);
   soulMap.startDraw();
+  syncMapDrawUi();
   showToast(straightLineDraw ? 'Straight-line mode: tap corners, then Finish area' : 'Tap streets to snap the area, then Finish area');
 }
 
@@ -242,6 +274,8 @@ function toggleStraightLineDraw() {
   if (soulMap) soulMap.setStraightLine(straightLineDraw);
   var btn = document.getElementById('straightLineToggle');
   if (btn) btn.classList.toggle('active', straightLineDraw);
+  var phoneBtn = document.getElementById('straightLineTogglePhone');
+  if (phoneBtn) phoneBtn.classList.toggle('active', straightLineDraw);
   showToast(straightLineDraw ? 'Straight-line fallback on' : 'Street snapping on');
 }
 
@@ -253,6 +287,7 @@ function resnapTerritory(id) {
   editingTerritoryId = id;
   soulMap.setStraightLine(straightLineDraw);
   soulMap.startDraw(t.points);
+  syncMapDrawUi();
   showToast('Re-snapping this area. Adjust taps if needed, then Finish area');
 }
 
@@ -319,11 +354,13 @@ function finishTerritoryDraw() {
   if (!soulMap) return;
   var pts = soulMap.finishDraw();
   if (!pts) showToast('Area needs at least 3 points');
+  syncMapDrawUi();
 }
 
 function cancelTerritoryDrawMode() {
   if (soulMap) soulMap.cancelDraw();
   pendingShape = null;
+  syncMapDrawUi();
 }
 
 function undoTerritoryVertex() {
