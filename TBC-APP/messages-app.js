@@ -8,6 +8,14 @@
   var currentOther = null, currentCid = null;
   var threadMsgs = [], threadReads = {};
   var sending = false;
+  // Unsend (delete own message) UI state. Keyed by clientId so re-renders (listeners) keep it.
+  var actionMenuFor = null;     // clientId whose Delete menu is open
+  var confirmDeleteFor = null;  // clientId awaiting "Delete this message for everyone?"
+  var deletingIds = {};         // clientId -> true while the delete is in flight
+  var deleteErrors = {};        // clientId -> error text shown under that message
+  var focusAfterRender = null;  // selector to focus after the next renderThread()
+  var LONG_PRESS_MS = 500;
+  var longPressFiredAt = 0;
   var UNAVAILABLE_TEXT = "This person can't receive messages right now.";
   // Recipient availability for the open thread: null = still checking / unknown, true, false.
   var recipientOk = null, recipientSeq = 0, recipientDenied = false;
@@ -153,6 +161,7 @@
     box.textContent = '';
     var lastDay = '';
     var lastMineIdx = -1;
+    pendingBelow = {};
     threadMsgs.forEach(function (m, i) { if (m.senderId === myUid) lastMineIdx = i; });
     threadMsgs.forEach(function (m, i) {
       var ms = m.ms || Date.now();
@@ -171,7 +180,17 @@
       var tm = document.createElement('div'); tm.className = 'dm-msg-time';
       tm.textContent = m.pending ? 'Sending…' : new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
       div.appendChild(tx); div.appendChild(tm);
+      // Own, fully sent messages can be deleted ("unsend"). Not other people's, not while "Sending…".
+      if (mine && !m.pending && m.createdAt) {
+        div.classList.add('dm-can-delete');
+        attachDeleteControls(div, m);
+      }
       box.appendChild(div);
+      // The Delete menu / confirm sit BELOW the bubble (sibling), right-aligned under it.
+      if (mine && !m.pending && m.createdAt) {
+        var below = buildDeleteBelow(m);
+        if (below) box.appendChild(below);
+      }
       if (i === lastMineIdx) {
         var otherRead = threadReads[currentOther] || 0;
         var seen = document.createElement('div'); seen.className = 'dm-seen';
@@ -187,6 +206,213 @@
       box.appendChild(e);
     }
     if (atBottom) box.scrollTop = box.scrollHeight;
+    positionDeletePopover();
+    if (focusAfterRender) {
+      var f = document.querySelector(focusAfterRender);
+      focusAfterRender = null;
+      if (f) { try { f.focus({ preventScroll: true }); } catch (e) { f.focus(); } }
+    }
+  }
+
+  function msgSelector(clientId, suffix) {
+    return '.dm-messages .message[data-client-id="' + String(clientId).replace(/"/g, '\\"') + '"]' + (suffix || '');
+  }
+
+  function belowSelector(clientId, suffix) {
+    return '.dm-messages .dm-msg-below[data-for="' + String(clientId).replace(/"/g, '\\"') + '"]' + (suffix || '');
+  }
+
+  function findMsg(clientId) {
+    for (var i = 0; i < threadMsgs.length; i++) if (threadMsgs[i].clientId === clientId) return threadMsgs[i];
+    return null;
+  }
+
+  function closeDeleteUi(refocus) {
+    var id = actionMenuFor || confirmDeleteFor;
+    actionMenuFor = null; confirmDeleteFor = null;
+    if (refocus && id) focusAfterRender = msgSelector(id, ' .dm-msg-more');
+    renderThread();
+  }
+
+  function openActionMenu(clientId) {
+    actionMenuFor = clientId; confirmDeleteFor = null;
+    focusAfterRender = belowSelector(clientId, ' .dm-msg-menu-delete');
+    renderThread();
+  }
+
+  /* Adds the "⋯" button, long-press / right-click / keyboard handlers, and (when open)
+     the Delete menu, confirm prompt or inline error for one of my own messages. */
+  var pendingBelow = {};
+
+  /* Wraps the open Delete menu or confirm for this message in a right-aligned row placed
+     below the bubble. Returns null when nothing is open for it. */
+  function buildDeleteBelow(m) {
+    var el = pendingBelow[m.clientId];
+    if (!el) return null;
+    delete pendingBelow[m.clientId];
+    var row = document.createElement('div');
+    row.className = 'dm-msg-below';
+    row.setAttribute('data-for', m.clientId);
+    row.appendChild(el);
+    return row;
+  }
+
+  /* Keep the popover visible inside the scrolling thread: if it would be cut off at the
+     bottom (e.g. the last message, just above the composer), flip it above the bubble. */
+  function positionDeletePopover() {
+    var row = document.querySelector('.dm-messages .dm-msg-below');
+    if (!row) return;
+    var box = $('dm-messages');
+    var view = box.getBoundingClientRect();
+    var r = row.getBoundingClientRect();
+    if (r.bottom > view.bottom - 4) {
+      var bubble = document.querySelector(msgSelector(row.getAttribute('data-for'), ''));
+      if (bubble) {
+        row.classList.add('dm-msg-above');
+        box.insertBefore(row, bubble);
+        var r2 = row.getBoundingClientRect();
+        if (r2.top < view.top) row.scrollIntoView({ block: 'nearest' });
+        return;
+      }
+    }
+    if (r.top < view.top) row.scrollIntoView({ block: 'nearest' });
+  }
+
+  function attachDeleteControls(div, m) {
+    var id = m.clientId;
+    var busy = !!deletingIds[id];
+    var more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'dm-msg-more';
+    more.textContent = '\u22ef';
+    more.setAttribute('aria-label', 'Message options: delete your message');
+    more.setAttribute('aria-haspopup', 'menu');
+    more.setAttribute('aria-expanded', actionMenuFor === id ? 'true' : 'false');
+    more.title = 'Message options';
+    if (busy) more.disabled = true;
+    more.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (actionMenuFor === id) closeDeleteUi(true); else openActionMenu(id);
+    });
+    div.appendChild(more);
+
+    // Desktop: right-click. Touch: long-press. Keyboard: the button above (or Shift+F10 / ContextMenu key on the bubble).
+    div.addEventListener('contextmenu', function (e) {
+      if (e.target.closest && e.target.closest('.dm-msg-actions')) return;
+      e.preventDefault();
+      if (!deletingIds[id]) openActionMenu(id);
+    });
+    div.setAttribute('tabindex', '0');
+    div.addEventListener('keydown', function (e) {
+      if (e.target !== div) return;
+      if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10') || e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        if (!deletingIds[id]) openActionMenu(id);
+      }
+    });
+    var pressTimer = null, startX = 0, startY = 0;
+    function cancelPress() { if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; } }
+    div.addEventListener('touchstart', function (e) {
+      if (!e.touches || e.touches.length !== 1) return;
+      if (e.target.closest && e.target.closest('button')) return;
+      startX = e.touches[0].clientX; startY = e.touches[0].clientY;
+      cancelPress();
+      pressTimer = setTimeout(function () {
+        pressTimer = null;
+        if (!deletingIds[id]) { longPressFiredAt = Date.now(); openActionMenu(id); }
+      }, LONG_PRESS_MS);
+    }, { passive: true });
+    div.addEventListener('touchmove', function (e) {
+      if (!pressTimer || !e.touches || !e.touches.length) return;
+      if (Math.abs(e.touches[0].clientX - startX) > 10 || Math.abs(e.touches[0].clientY - startY) > 10) cancelPress();
+    }, { passive: true });
+    div.addEventListener('touchend', cancelPress);
+    div.addEventListener('touchcancel', cancelPress);
+
+    if (busy) {
+      var b = document.createElement('div'); b.className = 'dm-msg-deleting'; b.setAttribute('role', 'status');
+      b.textContent = 'Deleting…';
+      div.appendChild(b);
+    }
+
+    if (actionMenuFor === id && !busy) {
+      var menu = document.createElement('div');
+      menu.className = 'dm-msg-actions dm-msg-menu';
+      menu.setAttribute('role', 'menu');
+      menu.setAttribute('aria-label', 'Message options');
+      var del = document.createElement('button');
+      del.type = 'button'; del.className = 'dm-msg-menu-delete'; del.setAttribute('role', 'menuitem');
+      var ico = document.createElement('span'); ico.className = 'dm-msg-menu-ico'; ico.setAttribute('aria-hidden', 'true');
+      ico.textContent = '\u{1F5D1}';
+      del.appendChild(ico);
+      del.appendChild(document.createTextNode(' Delete'));
+      del.addEventListener('click', function (e) {
+        e.stopPropagation();
+        actionMenuFor = null; confirmDeleteFor = id;
+        focusAfterRender = belowSelector(id, ' .dm-msg-confirm-cancel');
+        renderThread();
+      });
+      menu.appendChild(del);
+      menu.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') { e.preventDefault(); closeDeleteUi(true); }
+      });
+      pendingBelow[id] = menu;
+    }
+
+    if (confirmDeleteFor === id && !busy) {
+      var box = document.createElement('div');
+      box.className = 'dm-msg-actions dm-msg-confirm';
+      box.setAttribute('role', 'alertdialog');
+      var qid = 'dm-del-q-' + id;
+      box.setAttribute('aria-labelledby', qid);
+      var q = document.createElement('p'); q.id = qid; q.className = 'dm-msg-confirm-text';
+      q.textContent = 'Delete this message for everyone?';
+      var row = document.createElement('div'); row.className = 'dm-msg-confirm-row';
+      var cancel = document.createElement('button');
+      cancel.type = 'button'; cancel.className = 'dm-msg-confirm-cancel'; cancel.textContent = 'Cancel';
+      cancel.addEventListener('click', function (e) { e.stopPropagation(); closeDeleteUi(true); });
+      var yes = document.createElement('button');
+      yes.type = 'button'; yes.className = 'dm-msg-confirm-delete'; yes.textContent = 'Delete';
+      yes.addEventListener('click', function (e) { e.stopPropagation(); doDelete(id); });
+      row.appendChild(cancel); row.appendChild(yes);
+      box.appendChild(q); box.appendChild(row);
+      box.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') { e.preventDefault(); closeDeleteUi(true); }
+      });
+      pendingBelow[id] = box;
+    }
+
+    if (deleteErrors[id]) {
+      var err = document.createElement('p');
+      err.className = 'dm-msg-delete-error';
+      err.setAttribute('role', 'alert');
+      err.textContent = deleteErrors[id];
+      div.appendChild(err);
+    }
+  }
+
+  function doDelete(clientId) {
+    var cid = currentCid;
+    if (!cid || deletingIds[clientId]) return;
+    var m = findMsg(clientId);
+    if (!m || m.senderId !== myUid || m.pending) return;
+    confirmDeleteFor = null; actionMenuFor = null;
+    delete deletingIds[clientId]; delete deleteErrors[clientId];
+    deletingIds[clientId] = true;
+    renderThread();
+    C.deleteDM({ cid: cid, clientId: clientId }).then(function () {
+      delete deletingIds[clientId];
+      delete deleteErrors[clientId];
+      // The thread listener removes the message for both participants.
+      if (currentCid === cid) { focusAfterRender = '#dm-input'; renderThread(); }
+    }, function (e) {
+      console.warn('deleteDM', e && e.code);
+      delete deletingIds[clientId];
+      deleteErrors[clientId] = isPermissionDenied(e) || (e && e.code === 'not-own-message')
+        ? "Couldn't delete this message: you don't have permission. It was not deleted."
+        : "Couldn't delete this message. It was not deleted. Check your connection and try again.";
+      if (currentCid === cid) { focusAfterRender = msgSelector(clientId, ' .dm-msg-more'); renderThread(); }
+    });
   }
 
   function markIfVisible() {
@@ -224,6 +450,7 @@
   }
 
   function closeThread() {
+    actionMenuFor = null; confirmDeleteFor = null; deletingIds = {}; deleteErrors = {}; focusAfterRender = null;
     if (threadUnsub) { threadUnsub(); threadUnsub = null; }
     if (readsUnsub) { readsUnsub(); readsUnsub = null; }
     if (currentCid) C.markDMRead(currentCid);
@@ -302,6 +529,17 @@
     $('dm-send-btn').addEventListener('click', send);
     $('dm-input').addEventListener('keydown', function (e) {
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+    });
+    // A long-press is followed by a synthetic click; don't let it close the menu it just opened.
+    // (Chromium does not always fire touchend for that gesture, so key off the click itself.)
+    document.addEventListener('click', function (e) {
+      if (!actionMenuFor) return;
+      if (longPressFiredAt && Date.now() - longPressFiredAt < 1000) { longPressFiredAt = 0; return; }
+      if (e.target.closest && (e.target.closest('.dm-msg-actions') || e.target.closest('.dm-msg-more'))) return;
+      closeDeleteUi(false);
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && (actionMenuFor || confirmDeleteFor)) closeDeleteUi(true);
     });
     document.addEventListener('visibilitychange', markIfVisible);
     window.addEventListener('focus', markIfVisible);

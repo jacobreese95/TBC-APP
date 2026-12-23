@@ -55,7 +55,8 @@ if (portChanged) console.log(`Using Firestore emulator port ${port} (RULES_EMULA
 const firebaseBin = path.join(root, "node_modules", ".bin", "firebase");
 const inner = "node --test --test-reporter=spec tests/rules/firestore.rules.suite.mjs";
 // Also run the visual editor content rules tests (tests/rules/content.test.cjs) against the same emulator.
-const innerAll = inner + " && node tests/rules/content.test.cjs";
+// Also run the DM unsend rules checks (tests/rules/dm-unsend.test.cjs) against the same emulator.
+const innerAll = inner + " && node tests/rules/content.test.cjs && node tests/rules/dm-unsend.test.cjs";
 // Extra firebase args (e.g. `-- --config other.json`) are passed through to emulators:exec.
 const extraArgs = process.argv.slice(2);
 const r = spawnSync(firebaseBin, [

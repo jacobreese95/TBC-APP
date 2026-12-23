@@ -215,3 +215,14 @@ When one occurrence of a series was moved to another date and later cancelled ("
 - `expandEvent` and `expandAll` agree across 3 ranges, with cancelled and moved occurrences.
 
 Checked: changing `calendar-recurrence.js` alone makes 3 of the 4 tests fail. Tests only; no service worker bump.
+
+## Direct messages: delete ("unsend") your own message (branch feat/dm-unsend, Dec 22, 2026)
+
+- In a DM thread, each of **your own** sent messages shows a small "⋯" options button (aria-label "Message options: delete your message"). The Delete menu also opens with a long-press on touch, a right-click on desktop, or the keyboard (focus the message and press Shift+F10, the ContextMenu key, Delete or Backspace). Other people's messages and messages still showing "Sending…" get no control.
+- Choosing **Delete** asks "Delete this message for everyone?" (alertdialog) with Cancel / Delete. Cancel or Escape keeps the message and returns focus to the "⋯" button. The Delete menu is a compact dark pill ("🗑 Delete", dark-theme surface colors in both themes) placed below the bubble and right-aligned under it, not inside it. If it would be cut off at the bottom of the thread (last message, near the composer), it flips above the bubble.
+- Delete removes the message doc at conversations/{cid}/messages/{clientId}. The existing thread and conversation-list listeners remove it for both participants, so the list preview, unread counts and "Seen"/"Delivered" (shown under your latest remaining message) follow the remaining messages. Messages can't be edited.
+- If the conversation doc's lastMessage still describes the deleted message, TBCComms.deleteDM moves lastMessage / lastSenderId / lastMessageAt back to the newest remaining message, or clears them ('', '', null) if none remain. This runs in a transaction that re-checks the preview, so a newer send is not overwritten. The current rules allow this: a participant may update conversations/{cid} while participants stays the same and lastMessage is a string of at most 200 characters. Since #56 the other participant must also still be approved; if they are not, the preview update is refused, which is ignored, and the message itself is still deleted. The message delete rule allows the sender or an admin. No rules change was needed; firestore.rules is untouched.
+- If the delete fails, an inline role=alert error appears under the message and the message stays.
+- Not covered: a push notification already delivered to the recipient's device can't be recalled.
+- Service worker cache name tbc-app-v50 (main 017cef6) -> tbc-app-v52 (v51 is taken by the header-overlap fix branch).
+- Tests: tests/dm-unsend.spec.js (Playwright, stubbed Firebase, 390 and 1280 px) and tests/rules/dm-unsend.test.cjs (emulator rules checks; not wired into the rules test script, which QA owns).
