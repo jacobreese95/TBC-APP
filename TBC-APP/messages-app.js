@@ -123,10 +123,45 @@
     return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   }
 
+  /* ---------- read receipts in the conversation list ---------- */
+  // cid -> other participant's lastReadAt (ms), filled by one reads listener per conversation
+  // whose latest message is mine. Same data the thread uses for "Seen" / "Delivered".
+  var otherReadAt = {}, receiptSubs = {};
+
+  function receiptFor(c) {
+    if (!c.last || c.last.senderId !== myUid) return '';
+    if (c.last.pending || !c.last.ms) return '';
+    if (!Object.prototype.hasOwnProperty.call(otherReadAt, c.cid)) return '';
+    return otherReadAt[c.cid] >= c.last.ms ? 'Seen' : 'Delivered';
+  }
+
+  function syncReceiptListeners(convs) {
+    var want = {};
+    convs.forEach(function (c) {
+      if (c.last && c.last.senderId === myUid && c.otherUid) want[c.cid] = c.otherUid;
+    });
+    Object.keys(receiptSubs).forEach(function (cid) {
+      if (!want[cid]) {
+        try { receiptSubs[cid](); } catch (e) {}
+        delete receiptSubs[cid];
+        delete otherReadAt[cid];
+      }
+    });
+    Object.keys(want).forEach(function (cid) {
+      if (receiptSubs[cid]) return;
+      var other = want[cid];
+      receiptSubs[cid] = C.listenDMReads(cid, [myUid, other], function (r) {
+        otherReadAt[cid] = (r && r[other]) || 0;
+        renderList();
+      });
+    });
+  }
+
   /* ---------- conversation list ---------- */
   function renderList() {
     var box = $('dm-conv-list');
     var convs = C.summarizeConversations(allMsgs, myUid, readMap);
+    syncReceiptListeners(convs);
     box.textContent = '';
     if (!convs.length) {
       if (window.TBCListState) { TBCListState.empty(box, 'No messages yet. Tap "New message" to start a conversation.'); return; }
@@ -148,6 +183,14 @@
       var meta = document.createElement('div'); meta.className = 'dm-conv-meta';
       var t = document.createElement('span'); t.textContent = c.last ? fmtTime(c.last.ms) : '';
       meta.appendChild(t);
+      // Read receipt for my own last message, so the list shows whether it was seen.
+      var rcpt = receiptFor(c);
+      if (rcpt) {
+        var rs = document.createElement('span');
+        rs.className = 'dm-conv-receipt' + (rcpt === 'Seen' ? ' is-seen' : '');
+        rs.textContent = rcpt;
+        meta.appendChild(rs);
+      }
       if (c.unread) { var u = document.createElement('span'); u.className = 'dm-unread'; u.textContent = c.unread > 99 ? '99+' : String(c.unread); meta.appendChild(u); }
       btn.appendChild(body); btn.appendChild(meta);
       btn.addEventListener('click', function () { openThread(c.otherUid); });
