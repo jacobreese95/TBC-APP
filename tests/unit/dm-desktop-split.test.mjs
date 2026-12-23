@@ -40,8 +40,8 @@ test('messages-app.js marks the open conversation and the idle state', () => {
   assert.match(js, /classList\.toggle\('dm-split-idle', currentView === 'dm-list-view'\)/);
 });
 
-test('sw.js cache is tbc-app-v59 (comms.css is precached)', () => {
+test('sw.js cache is tbc-app-v61 (comms.css/comms.js are precached)', () => {
   const sw = read('sw.js');
-  assert.match(sw, /CACHE_NAME = 'tbc-app-v59'/);
+  assert.match(sw, /CACHE_NAME = 'tbc-app-v61'/);
   assert.match(sw, /'\/comms\.css'/);
 });
