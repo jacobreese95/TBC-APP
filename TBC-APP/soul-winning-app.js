@@ -26,6 +26,7 @@ var peopleUnsub = null;
 var decisionUnsub = null;
 var houseFilter = 'all';
 var currentPersonId = null;
+var personCardReturnHouseId = null;
 var pendingStreetPerson = null;
 
 function toggleDrawer() {
@@ -1138,6 +1139,8 @@ function refreshOpenHouse() {
 
 function closeHouseSheet() {
   currentHouseId = null;
+  currentPersonId = null;
+  personCardReturnHouseId = null;
   houseVisits = [];
   houseHistoryOpen = false;
   var sheet = document.getElementById('houseSheet');
@@ -1184,7 +1187,7 @@ function renderHouseSheet(house) {
     '<div class="outcome-grid">' + outcomeBtns + '</div>' +
     '<label for="visitNotes">Note (optional)</label>' +
     '<textarea id="visitNotes" placeholder="What happened at the door…"></textarea>' +
-    '<label><input type="checkbox" id="logDecisionCheck"> Log a decision with a good conversation</label>' +
+    '<label class="check-row"><input type="checkbox" id="logDecisionCheck"> <span>Log a decision with a good conversation</span></label>' +
     '<select id="decisionType">' +
     SoulPeople.DECISION_TYPES.map(function (t) { return '<option value="' + t + '">' + escapeHtml(SoulPeople.decisionLabel(t)) + '</option>'; }).join('') +
     '</select>' +
@@ -1314,7 +1317,7 @@ function prayerFormHtml(house) {
   return '<div id="prayerForm">' +
     '<label for="prayerText">Prayer request</label>' +
     '<textarea id="prayerText" placeholder="What should we pray for?">' + escapeHtml(text) + '</textarea>' +
-    '<label><input type="checkbox" id="prayerActive"' + (active ? ' checked' : '') + '> Prayer request active</label>' +
+    '<label class="check-row"><input type="checkbox" id="prayerActive"' + (active ? ' checked' : '') + '> <span>Prayer request active</span></label>' +
     '<button type="button" class="menu-btn" onclick="saveHousePrayer()">Save prayer request</button>' +
     '</div>';
 }
@@ -1332,7 +1335,7 @@ function personFormHtml(mode) {
     '<input type="tel" id="personPhone">' +
     '<label for="personNotes">Notes</label>' +
     '<textarea id="personNotes"></textarea>' +
-    '<label><input type="checkbox" id="personFollowUp"> Follow-up wanted</label>' +
+    '<label class="check-row"><input type="checkbox" id="personFollowUp"> <span>Follow-up wanted</span></label>' +
     '<button type="button" class="menu-btn" onclick="savePersonMet()">Save person met</button>' +
     '</div>';
 }
@@ -1477,15 +1480,17 @@ function renderPeopleList() {
   var rows = peopleMet.filter(function (p) { return canAccessAssigned(p) && SoulPeople.matchesSearch(p, q); });
   el.innerHTML = rows.map(function (p) {
     return '<button type="button" class="lead-item person-link" onclick="openPersonCard(\'' + escapeJsSq(p.id) + '\')"><strong>' +
-      escapeHtml(SoulPeople.personName(p)) + '</strong><div>' + escapeHtml(p.approxAgeGroup || '') +
-      (p.followUpWanted ? ' · Follow up' : '') + '</div></button>';
+      escapeHtml(SoulPeople.personName(p)) + '</strong>' +
+      (p.approxAgeGroup ? '<span class="age-pill">' + escapeHtml(p.approxAgeGroup) + '</span>' : '') +
+      (p.followUpWanted ? '<div>Follow up</div>' : '') + '</button>';
   }).join('') || '<div class="empty-state">No people met yet.</div>';
 }
 
 function openPersonCard(id) {
   var person = peopleMet.find(function (p) { return p.id === id; });
-  var sheet = document.getElementById('personSheet');
+  var sheet = document.getElementById('houseSheet');
   if (!person || !sheet) return;
+  if (currentHouseId) personCardReturnHouseId = currentHouseId;
   currentPersonId = id;
   var house = person.homeHouseId ? houses.find(function (h) { return h.id === person.homeHouseId; }) : null;
   var badges = decisions.filter(function (d) { return d.personMetId === id || (person.homeHouseId && d.houseId === person.homeHouseId); })
@@ -1493,25 +1498,38 @@ function openPersonCard(id) {
   var mentions = houseVisits.filter(function (v) {
     return (v.notes || '').toLowerCase().indexOf(String(person.firstName || '').toLowerCase()) !== -1;
   }).map(function (v) {
-    return '<div class="visit-item">' + escapeHtml(SoulHouses.outcomeLabel(v.outcome)) + ': ' + escapeHtml(v.notes || '') + '</div>';
-  }).join('') || '<p class="map-hint">No visit notes mention this person yet.</p>';
+    return '<div class="visit-item visit-mentions">' + escapeHtml(SoulHouses.outcomeLabel(v.outcome)) + ': ' + escapeHtml(v.notes || '') + '</div>';
+  }).join('') || '<p class="visit-mentions-empty">No visit notes mention this person yet.</p>';
+  var back = personCardReturnHouseId
+    ? '<button type="button" class="btn-secondary menu-btn" id="personBackBtn" onclick="backFromPersonCard()">Back</button>'
+    : '<button type="button" class="btn-secondary menu-btn" onclick="closePersonCard()">Close</button>';
   sheet.innerHTML =
-    '<div class="house-sheet-card">' +
-    '<div class="house-sheet-head"><h3>' + escapeHtml(SoulPeople.personName(person)) + '</h3>' +
-    '<button type="button" class="btn-secondary menu-btn" onclick="closePersonCard()">Close</button></div>' +
-    '<p>' + escapeHtml(person.approxAgeGroup || '') + (person.followUpWanted ? ' · Follow-up wanted' : '') + '</p>' +
-    (person.notes ? '<p>' + escapeHtml(person.notes) + '</p>' : '') +
-    (house ? '<button type="button" class="menu-btn" onclick="openHouseById(\'' + escapeJsSq(house.id) + '\')">Open house: ' + escapeHtml(house.address || 'House') + '</button>' : '<p class="map-hint">Met on the street</p>') +
+    '<div class="house-sheet-card" id="personCard">' +
+    '<div class="house-sheet-head"><h3>' + escapeHtml(SoulPeople.personName(person)) + '</h3>' + back + '</div>' +
+    '<p>' + (person.approxAgeGroup ? '<span class="age-pill">' + escapeHtml(person.approxAgeGroup) + '</span>' : '') +
+    (person.followUpWanted ? ' Follow-up wanted' : '') + '</p>' +
+    (person.notes ? '<p class="visit-mentions">' + escapeHtml(person.notes) + '</p>' : '') +
+    (house ? '<button type="button" class="menu-btn" onclick="openHouseById(\'' + escapeJsSq(house.id) + '\')">Open house: ' + escapeHtml(house.address || 'House') + '</button>' : '<p class="visit-mentions">Met on the street</p>') +
     badges +
-    '<p class="map-hint">Visit history mentions</p>' + mentions +
+    '<p class="visit-mentions">Visit history mentions</p>' + mentions +
     '</div>';
   sheet.classList.add('open');
+  var personSheet = document.getElementById('personSheet');
+  if (personSheet) personSheet.classList.remove('open');
+}
+
+function backFromPersonCard() {
+  var houseId = personCardReturnHouseId;
+  currentPersonId = null;
+  personCardReturnHouseId = null;
+  if (houseId) openHouseById(houseId);
+  else closeHouseSheet();
 }
 
 function closePersonCard() {
   currentPersonId = null;
-  var sheet = document.getElementById('personSheet');
-  if (sheet) sheet.classList.remove('open');
+  personCardReturnHouseId = null;
+  closeHouseSheet();
 }
 
 document.addEventListener('DOMContentLoaded', function () {
