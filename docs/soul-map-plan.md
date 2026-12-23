@@ -91,10 +91,10 @@ Full comparison: `/workspace/soul-map/soul-map-provider.md` (to become `docs/sou
 
 ## P7 plumbing (built, searching still off)
 
-Firestore `soulWinningResearchRequests` is the queue. Only Soul Winning managers can create or read a request. `territoryIds` must match the house. Notes stay in D1 database `tbc-soul-research` (`SOUL_RESEARCH_DB`). The migration file is `migrations/0001_soul_research.sql`. The Worker serves `/api/research/*`. Leaders are checked with the caller's Firebase token. Bot writes need `SOUL_RESEARCH_BOT_TOKEN`. If that secret is unset, `POST /api/research/notes` returns 503 `research disabled`.
+Firestore `soulWinningResearchRequests` is the queue. Only Soul Winning managers can create or read a request. `territoryIds` must match the house. A `personMetId` must be an existing person at that house, and a teen is refused. Notes stay in D1 database `tbc-soul-research` (`SOUL_RESEARCH_DB`). Migrations are `migrations/0001_soul_research.sql` and `migrations/0002_soul_research_append_only.sql`. Storage is permanent. The Worker serves `/api/research/*`. Leaders are checked with the caller's Firebase token. Bot writes need `SOUL_RESEARCH_BOT_TOKEN` and a manager Firebase token in `X-Firebase-Authorization` so the Worker can read the house. If the bot secret is unset, `POST /api/research/notes` returns 503 `research disabled`. `/api/research` allows 30 requests per minute per user and per IP, counted in the Worker isolate.
 
 To enable later, and only after the owner says so:
-1. Apply the migration to the remote D1 database: `npx wrangler d1 migrations apply tbc-soul-research --remote --config TBC-APP/wrangler.jsonc`.
+1. Apply the migrations to the remote D1 database: `npx wrangler d1 migrations apply tbc-soul-research --remote --config TBC-APP/wrangler.jsonc`.
 2. Set the Worker secret `SOUL_RESEARCH_BOT_TOKEN`. Do not put the value in git.
 3. Searching, social lookups, and listing lookups still need the owner's explicit go. Until then the UI shows `Research is not enabled yet` and no notes are written.
 

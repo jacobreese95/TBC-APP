@@ -4,7 +4,19 @@ import { webcrypto } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { verifyFirebaseIdToken, isResearchLeader, handleResearch } from '../../TBC-APP/soul-research.js';
+import {
+  verifyFirebaseIdToken,
+  isResearchLeader,
+  handleResearch,
+  mentionsMinor,
+  safeSourceUrl,
+} from '../../TBC-APP/soul-research.js';
+
+if (!globalThis.crypto) globalThis.crypto = webcrypto;
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const migration = path.resolve(here, '../../migrations/0001_soul_research.sql');
+const migrationAppend = path.resolve(here, '../../migrations/0002_soul_research_append_only.sql');
 
 let DatabaseSync = null;
 let sqliteSkip = '';
@@ -13,12 +25,6 @@ try {
 } catch (e) {
   sqliteSkip = 'node:sqlite is unavailable in this Node runtime';
 }
-
-if (!globalThis.crypto) globalThis.crypto = webcrypto;
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const migration = path.resolve(here, '../../migrations/0001_soul_research.sql');
-const migrationAppend = path.resolve(here, '../../migrations/0002_soul_research_append_only.sql');
 
 function b64url(buf) {
   return Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
@@ -40,25 +46,128 @@ async function signedToken(claims) {
   return { token: header + '.' + payload + '.' + b64url(sig), jwk };
 }
 
-test('token verification accepts a mocked JWKS signature and rejects a bad audience', async () => {
+function claims(extra) {
   const now = Math.floor(Date.now() / 1000);
-  const good = await signedToken({
+  return Object.assign({
     aud: 'tbc-app-60125',
     iss: 'https://securetoken.google.com/tbc-app-60125',
     sub: 'LOADTEST-leader',
     iat: now - 10,
     exp: now + 600,
+    auth_time: now - 10,
+  }, extra || {});
+}
+
+function firestoreDoc(fields) {
+  const out = {};
+  Object.keys(fields).forEach((key) => {
+    const value = fields[key];
+    if (typeof value === 'boolean') out[key] = { booleanValue: value };
+    else if (Array.isArray(value)) out[key] = { arrayValue: { values: value.map((item) => ({ stringValue: item })) } };
+    else out[key] = { stringValue: String(value) };
   });
+  return { fields: out };
+}
+
+function leaderFetch(docs) {
+  return async (url) => {
+    const href = String(url);
+    const id = decodeURIComponent(href.split('/').pop());
+    if (href.includes('/users/')) {
+      return new Response(JSON.stringify(firestoreDoc({
+        role: 'leader',
+        approved: true,
+        leaderOf: ['Soul Winning'],
+      })), { status: 200 });
+    }
+    const doc = docs[id];
+    if (!doc) return new Response('{}', { status: 404 });
+    return new Response(JSON.stringify(firestoreDoc(doc)), { status: 200 });
+  };
+}
+
+function fakeDb(options) {
+  options = options || {};
+  const calls = [];
+  function statement(sql, args) {
+    return {
+      sql,
+      args: args || [],
+      bind(...next) { return statement(sql, next); },
+      async run() {
+        calls.push({ sql, args });
+        if (options.fail) throw new Error(options.fail);
+        return { success: true };
+      },
+      async all() {
+        calls.push({ sql, args });
+        if (options.fail) throw new Error(options.fail);
+        if (/FROM research_notes/.test(sql)) return { results: options.notes || [] };
+        if (/FROM research_sources/.test(sql)) return { results: options.sources || [] };
+        return { results: [] };
+      },
+      async first() {
+        calls.push({ sql, args });
+        if (options.fail) throw new Error(options.fail);
+        return options.first || null;
+      },
+    };
+  }
+  return {
+    calls,
+    prepare(sql) { return statement(sql); },
+    async batch(statements) {
+      calls.push({ batch: statements.map((item) => item.sql) });
+      if (options.batchFail) throw new Error(options.batchFail);
+      return statements.map(() => ({ success: true }));
+    },
+  };
+}
+
+async function leaderToken() {
+  return signedToken(claims());
+}
+
+test('token verification accepts a mocked JWKS signature and rejects a bad audience', async () => {
+  const good = await signedToken(claims());
   const verified = await verifyFirebaseIdToken(good.token, { fetchJwks: async () => ({ keys: [good.jwk] }) });
   assert.equal(verified.uid, 'LOADTEST-leader');
-  const bad = await signedToken({
-    aud: 'other-project',
-    iss: 'https://securetoken.google.com/tbc-app-60125',
-    sub: 'LOADTEST-leader',
-    iat: now - 10,
-    exp: now + 600,
-  });
+  const bad = await signedToken(claims({ aud: 'other-project' }));
   assert.equal(await verifyFirebaseIdToken(bad.token, { fetchJwks: async () => ({ keys: [bad.jwk] }) }), null);
+});
+
+test('SM-25 token check requires exp, iat, and auth_time', async () => {
+  const missing = await signedToken(claims({ auth_time: undefined }));
+  assert.equal(await verifyFirebaseIdToken(missing.token, { fetchJwks: async () => ({ keys: [missing.jwk] }) }), null);
+  const skewed = await signedToken(claims({ exp: Math.floor(Date.now() / 1000) - 30 }));
+  const ok = await verifyFirebaseIdToken(skewed.token, { fetchJwks: async () => ({ keys: [skewed.jwk] }) });
+  assert.equal(ok.uid, 'LOADTEST-leader');
+});
+
+test('SM-25 verification errors return 401 and JWKS honor Cache-Control max-age', async () => {
+  const good = await signedToken(claims());
+  let fetches = 0;
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => {
+    fetches += 1;
+    return new Response(JSON.stringify({ keys: [good.jwk] }), {
+      status: 200,
+      headers: { 'Cache-Control': 'public, max-age=3600' },
+    });
+  };
+  try {
+    const first = await verifyFirebaseIdToken(good.token, {});
+    const second = await verifyFirebaseIdToken(good.token, {});
+    assert.equal(first.uid, 'LOADTEST-leader');
+    assert.equal(second.uid, 'LOADTEST-leader');
+    assert.equal(fetches, 1);
+  } finally {
+    globalThis.fetch = original;
+  }
+  const res = await handleResearch(new Request('https://app.example/api/research/notes?houseId=LOADTEST-house', {
+    headers: { Authorization: 'Bearer not-a-token' },
+  }), { SOUL_RESEARCH_DB: fakeDb() });
+  assert.equal(res.status, 401);
 });
 
 test('leader check allows admin and Soul Winning leaders only', () => {
@@ -84,6 +193,199 @@ test('bot write rejects a wrong bearer token', async () => {
     body: JSON.stringify({ houseId: 'LOADTEST-house', sources: [{ kind: 'public_listing', url: 'https://example.invalid' }] }),
   }), { SOUL_RESEARCH_BOT_TOKEN: 'LOADTEST-bot-token', SOUL_RESEARCH_DB: {} });
   assert.equal(res.status, 401);
+});
+
+test('SM-23 minor wording is rejected and adult wording is kept', () => {
+  assert.equal(mentionsMinor('Spoke with a child at the door'), true);
+  assert.equal(mentionsMinor('16-year-old resident'), true);
+  assert.equal(mentionsMinor('age 15'), true);
+  assert.equal(mentionsMinor('son (12)'), true);
+  assert.equal(mentionsMinor('daughter (9)'), true);
+  assert.equal(mentionsMinor('adult neighbor on Main'), false);
+  assert.equal(mentionsMinor('age 18'), false);
+});
+
+test('SM-24 source URLs reject private and non-http hosts', () => {
+  assert.equal(safeSourceUrl('https://example.com/listing'), true);
+  assert.equal(safeSourceUrl('http://example.com/listing'), true);
+  assert.equal(safeSourceUrl('javascript:alert(1)'), false);
+  assert.equal(safeSourceUrl('https://127.0.0.1/secret'), false);
+  assert.equal(safeSourceUrl('https://10.0.0.8/secret'), false);
+  assert.equal(safeSourceUrl('https://192.168.1.4/secret'), false);
+  assert.equal(safeSourceUrl('https://169.254.1.1/secret'), false);
+  assert.equal(safeSourceUrl('https://printer.local/secret'), false);
+  assert.equal(safeSourceUrl('https://db.internal/secret'), false);
+  assert.equal(safeSourceUrl('https://localhost/secret'), false);
+});
+
+async function botWrite(body, db, fetchImpl) {
+  return handleResearch(new Request('https://app.example/api/research/notes', {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer LOADTEST-bot-token',
+      'X-Firebase-Authorization': 'Bearer LOADTEST-leader-token',
+      'CF-Connecting-IP': '203.0.113.10',
+    },
+    body: JSON.stringify(body),
+  }), { SOUL_RESEARCH_BOT_TOKEN: 'LOADTEST-bot-token', SOUL_RESEARCH_DB: db }, { fetchImpl });
+}
+
+test('SM-23 bot write rejects a missing contains_minor flag', async () => {
+  const res = await botWrite({
+    houseId: 'LOADTEST-house',
+    summary: 'Public listing',
+    sources: [{ kind: 'public_listing', url: 'https://example.com/a', title: 'Listing' }],
+  }, fakeDb(), leaderFetch({ 'LOADTEST-house': { territoryIds: ['LOADTEST-area-1'] } }));
+  assert.equal(res.status, 400);
+});
+
+test('SM-23 bot write rejects a teen summary', async () => {
+  const res = await botWrite({
+    houseId: 'LOADTEST-house',
+    contains_minor: false,
+    summary: 'teen at the house',
+    sources: [{ kind: 'public_listing', url: 'https://example.com/a', title: 'Listing' }],
+  }, fakeDb(), leaderFetch({ 'LOADTEST-house': { territoryIds: ['LOADTEST-area-1'] } }));
+  assert.equal(res.status, 400);
+});
+
+test('SM-24 bot write rejects a private source URL and a mismatched territory', async () => {
+  const fetchImpl = leaderFetch({ 'LOADTEST-house': { territoryIds: ['LOADTEST-area-1'] } });
+  const badUrl = await botWrite({
+    houseId: 'LOADTEST-house',
+    contains_minor: false,
+    summary: 'Public listing',
+    sources: [{ kind: 'public_listing', url: 'https://127.0.0.1/a', title: 'Listing' }],
+  }, fakeDb(), fetchImpl);
+  assert.equal(badUrl.status, 400);
+  const badTerritory = await botWrite({
+    houseId: 'LOADTEST-house',
+    territoryId: 'LOADTEST-other',
+    contains_minor: false,
+    summary: 'Public listing',
+    sources: [{ kind: 'public_listing', url: 'https://example.com/a', title: 'Listing' }],
+  }, fakeDb(), fetchImpl);
+  assert.equal(badTerritory.status, 400);
+});
+
+test('SM-26 and SM-23 worker refuse a teen or foreign person', async () => {
+  const signed = await leaderToken();
+  const fetchImpl = leaderFetch({
+    'LOADTEST-house': { territoryIds: ['LOADTEST-area-1'] },
+    'LOADTEST-teen': { homeHouseId: 'LOADTEST-house', approxAgeGroup: 'teen' },
+    'LOADTEST-other': { homeHouseId: 'LOADTEST-other-house', approxAgeGroup: 'adult' },
+  });
+  const teen = await handleResearch(new Request('https://app.example/api/research/requests', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + signed.token, 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.11' },
+    body: JSON.stringify({ houseId: 'LOADTEST-house', personMetId: 'LOADTEST-teen' }),
+  }), {}, { fetchJwks: async () => ({ keys: [signed.jwk] }), fetchImpl });
+  assert.equal(teen.status, 400);
+  const foreign = await handleResearch(new Request('https://app.example/api/research/requests', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + signed.token, 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.12' },
+    body: JSON.stringify({ houseId: 'LOADTEST-house', personMetId: 'LOADTEST-other' }),
+  }), {}, { fetchJwks: async () => ({ keys: [signed.jwk] }), fetchImpl });
+  assert.equal(foreign.status, 400);
+});
+
+test('SM-21 create, read-log, and delete each use one D1 batch', async () => {
+  const fetchImpl = leaderFetch({ 'LOADTEST-house': { territoryIds: ['LOADTEST-area-1'] } });
+  const created = fakeDb();
+  const write = await botWrite({
+    id: 'LOADTEST-note',
+    houseId: 'LOADTEST-house',
+    territoryId: 'LOADTEST-area-1',
+    contains_minor: false,
+    summary: 'Public listing',
+    sources: [{ kind: 'public_listing', url: 'https://example.com/a', title: 'Listing' }],
+  }, created, fetchImpl);
+  assert.equal(write.status, 201);
+  assert.equal(created.calls.filter((call) => call.batch).length, 1);
+  assert.equal(created.calls.some((call) => call.sql && /INSERT/.test(call.sql)), false);
+
+  const signed = await leaderToken();
+  const readDb = fakeDb({
+    notes: [{ id: 'LOADTEST-note', house_id: 'LOADTEST-house', summary: 'Public listing' }],
+    sources: [{ kind: 'public_listing', url: 'https://example.com/a', title: 'Listing' }],
+  });
+  const read = await handleResearch(new Request('https://app.example/api/research/notes?houseId=LOADTEST-house', {
+    headers: { Authorization: 'Bearer ' + signed.token, 'CF-Connecting-IP': '203.0.113.13' },
+  }), { SOUL_RESEARCH_DB: readDb }, { fetchJwks: async () => ({ keys: [signed.jwk] }), fetchImpl });
+  assert.equal(read.status, 200);
+  assert.equal(readDb.calls.filter((call) => call.batch).length, 1);
+
+  const delDb = fakeDb({ first: { id: 'LOADTEST-note', house_id: 'LOADTEST-house' } });
+  const del = await handleResearch(new Request('https://app.example/api/research/notes/LOADTEST-note', {
+    method: 'DELETE',
+    headers: { Authorization: 'Bearer ' + signed.token, 'CF-Connecting-IP': '203.0.113.14' },
+  }), { SOUL_RESEARCH_DB: delDb }, { fetchJwks: async () => ({ keys: [signed.jwk] }), fetchImpl });
+  assert.equal(del.status, 200);
+  const batch = delDb.calls.find((call) => call.batch);
+  assert.ok(batch.batch.some((sql) => /DELETE FROM research_sources/.test(sql)));
+  assert.ok(batch.batch.some((sql) => /DELETE FROM research_notes/.test(sql)));
+  assert.ok(batch.batch.some((sql) => /INSERT INTO research_audit/.test(sql)));
+});
+
+test('SM-21 a failed read-log batch returns 500 and no notes', async () => {
+  const signed = await leaderToken();
+  const db = fakeDb({
+    notes: [{ id: 'LOADTEST-note', house_id: 'LOADTEST-house', summary: 'Public listing' }],
+    batchFail: 'D1_ERROR: constraint failed: INSERT INTO research_note_access',
+  });
+  const res = await handleResearch(new Request('https://app.example/api/research/notes?houseId=LOADTEST-house', {
+    headers: { Authorization: 'Bearer ' + signed.token, 'CF-Connecting-IP': '203.0.113.15' },
+  }), { SOUL_RESEARCH_DB: db }, {
+    fetchJwks: async () => ({ keys: [signed.jwk] }),
+    fetchImpl: leaderFetch({}),
+  });
+  assert.equal(res.status, 500);
+  const body = await res.json();
+  assert.equal(body.notes, undefined);
+  assert.equal(JSON.stringify(body).includes('INSERT'), false);
+});
+
+test('SM-28 constraint errors return 409 without SQL text', async () => {
+  const signed = await leaderToken();
+  const db = fakeDb({ fail: 'D1_ERROR: UNIQUE constraint failed: research_notes.id' });
+  const res = await handleResearch(new Request('https://app.example/api/research/notes?houseId=LOADTEST-house', {
+    headers: { Authorization: 'Bearer ' + signed.token, 'CF-Connecting-IP': '203.0.113.16' },
+  }), { SOUL_RESEARCH_DB: db }, {
+    fetchJwks: async () => ({ keys: [signed.jwk] }),
+    fetchImpl: leaderFetch({}),
+  });
+  assert.equal(res.status, 409);
+  const body = await res.json();
+  assert.deepEqual(body, { error: 'Conflict' });
+  assert.equal(JSON.stringify(body).includes('UNIQUE'), false);
+});
+
+test('SM-28 D1 errors return JSON without SQL text', async () => {
+  const db = fakeDb({ batchFail: 'D1_ERROR: near "SELECT": syntax error in INSERT INTO research_notes' });
+  const res = await botWrite({
+    houseId: 'LOADTEST-house',
+    contains_minor: false,
+    summary: 'Public listing',
+    sources: [{ kind: 'public_listing', url: 'https://example.com/a', title: 'Listing' }],
+  }, db, leaderFetch({ 'LOADTEST-house': { territoryIds: ['LOADTEST-area-1'] } }));
+  assert.equal(res.status, 500);
+  const body = await res.json();
+  assert.deepEqual(body, { error: 'Research store error' });
+  assert.equal(JSON.stringify(body).includes('INSERT'), false);
+});
+
+test('research rate limit trips per IP', async () => {
+  const db = fakeDb();
+  let last = 0;
+  for (let i = 0; i < 31; i++) {
+    const res = await handleResearch(new Request('https://app.example/api/research/notes', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer LOADTEST-bot-token', 'CF-Connecting-IP': '203.0.113.99' },
+      body: JSON.stringify({ houseId: 'LOADTEST-house' }),
+    }), { SOUL_RESEARCH_BOT_TOKEN: 'LOADTEST-bot-token', SOUL_RESEARCH_DB: db });
+    last = res.status;
+  }
+  assert.equal(last, 429);
 });
 
 test('schema rejects a minor flag and a disallowed source kind', { skip: sqliteSkip || false }, () => {
@@ -113,4 +415,9 @@ test('SM-22 audit and access logs reject update and delete', { skip: sqliteSkip 
   assert.throws(() => db.exec("DELETE FROM research_audit WHERE id = 'LOADTEST-audit';"));
   assert.throws(() => db.exec("UPDATE research_note_access SET uid = 'other' WHERE id = 'LOADTEST-access';"));
   assert.throws(() => db.exec("DELETE FROM research_note_access WHERE id = 'LOADTEST-access';"));
+});
+
+test('SM-27 schema test uses node:sqlite or skips clearly', () => {
+  if (!DatabaseSync) assert.equal(sqliteSkip, 'node:sqlite is unavailable in this Node runtime');
+  else assert.equal(typeof DatabaseSync, 'function');
 });

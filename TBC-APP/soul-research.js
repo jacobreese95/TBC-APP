@@ -1,9 +1,18 @@
-/* Soul winning research access. No search, social, or listing calls live here. */
-import { constantTimeEqual } from './push-core.js';
+/* Soul winning research access. No search, social, or listing calls live here.
+   Rate limits: in-memory fixed window, 30 requests per minute per user and per IP.
+   The window lives in the Worker isolate, so each isolate counts separately. */
+import { constantTimeEqual, createRateLimiter } from './push-core.js';
 
 const PROJECT_ID = 'tbc-app-60125';
 const JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 const SOURCE_KINDS = new Set(['public_social', 'public_listing']);
+const CLOCK_SKEW_SEC = 60;
+const MINOR_WORD = /\b(child|children|kid|kids|minor|minors|teen|teens|teenager|teenagers)\b/i;
+const MINOR_AGE = /\b(?:age\s*(?:[0-9]|1[0-7])\b|(?:[0-9]|1[0-7])\s*-?\s*year\s*-?\s*olds?\b|(?:son|daughter)\s*\(\s*(?:[0-9]|1[0-7])\s*\))/i;
+
+const userLimit = createRateLimiter(30, 60 * 1000);
+const ipLimit = createRateLimiter(30, 60 * 1000);
+let jwksCache = { keys: null, expiresAt: 0 };
 
 function json(obj, status) {
   return new Response(JSON.stringify(obj), {
@@ -28,6 +37,26 @@ function decodeJwtPart(part) {
   return JSON.parse(new TextDecoder().decode(b64urlToBytes(part)));
 }
 
+function maxAgeMs(cacheControl) {
+  const match = String(cacheControl || '').match(/max-age=(\d+)/i);
+  const seconds = match ? Number(match[1]) : 3600;
+  return Math.max(0, seconds) * 1000;
+}
+
+async function loadJwks(options) {
+  const now = options.now || Date.now();
+  if (!options.fetchJwks && jwksCache.keys && jwksCache.expiresAt > now) return jwksCache.keys;
+  if (options.fetchJwks) {
+    const jwks = await options.fetchJwks();
+    return (jwks && jwks.keys) || [];
+  }
+  const res = await fetch(JWKS_URL);
+  if (!res.ok) throw new Error('jwks');
+  const jwks = await res.json();
+  jwksCache = { keys: (jwks && jwks.keys) || [], expiresAt: now + maxAgeMs(res.headers.get('Cache-Control')) };
+  return jwksCache.keys;
+}
+
 export async function verifyFirebaseIdToken(token, options) {
   options = options || {};
   if (!token || token.split('.').length !== 3) return null;
@@ -43,10 +72,12 @@ export async function verifyFirebaseIdToken(token, options) {
   if (header.alg !== 'RS256' || !header.kid) return null;
   const now = Math.floor((options.now || Date.now()) / 1000);
   if (payload.aud !== PROJECT_ID || payload.iss !== 'https://securetoken.google.com/' + PROJECT_ID) return null;
-  if (!payload.sub || payload.exp <= now || (payload.iat && payload.iat > now + 60)) return null;
-  const fetchJwks = options.fetchJwks || (() => fetch(JWKS_URL).then((r) => r.json()));
-  const jwks = await fetchJwks();
-  const jwk = ((jwks && jwks.keys) || []).find((k) => k.kid === header.kid);
+  if (!payload.sub) return null;
+  if (!Number.isFinite(payload.exp) || !Number.isFinite(payload.iat) || !Number.isFinite(payload.auth_time)) return null;
+  if (payload.exp <= now - CLOCK_SKEW_SEC) return null;
+  if (payload.iat > now + CLOCK_SKEW_SEC || payload.auth_time > now + CLOCK_SKEW_SEC) return null;
+  const keys = await loadJwks(options);
+  const jwk = keys.find((k) => k.kid === header.kid);
   if (!jwk) return null;
   const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
   const ok = await crypto.subtle.verify(
@@ -72,17 +103,60 @@ export function isResearchLeader(userDoc) {
   return Array.isArray(userDoc.leaderOf) && userDoc.leaderOf.indexOf('Soul Winning') !== -1;
 }
 
-export async function readCallerProfile(uid, idToken, fetchImpl) {
+export function mentionsMinor(text) {
+  const value = String(text || '');
+  return MINOR_WORD.test(value) || MINOR_AGE.test(value);
+}
+
+function ipv4Parts(host) {
+  const parts = host.split('.');
+  if (parts.length !== 4 || parts.some((p) => !/^\d{1,3}$/.test(p) || Number(p) > 255)) return null;
+  return parts.map(Number);
+}
+
+function privateHost(host) {
+  const name = host.toLowerCase().replace(/^\[|\]$/g, '');
+  if (!name || name === 'localhost' || name.endsWith('.localhost') || name.endsWith('.local') || name.endsWith('.internal') || name === 'internal') return true;
+  const v4 = ipv4Parts(name);
+  if (v4) {
+    const [a, b] = v4;
+    if (a === 0 || a === 10 || a === 127 || a === 169 && b === 254) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    return false;
+  }
+  if (name === '::1' || name.startsWith('fe80:') || name.startsWith('fc') || name.startsWith('fd')) return true;
+  return false;
+}
+
+export function safeSourceUrl(raw) {
+  if (typeof raw !== 'string' || raw.length < 8 || raw.length > 2048) return false;
+  let parsed;
+  try { parsed = new URL(raw); } catch (e) { return false; }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+  if (parsed.username || parsed.password) return false;
+  return !privateHost(parsed.hostname);
+}
+
+async function readFirestoreDoc(collection, id, idToken, fetchImpl) {
   const doFetch = fetchImpl || fetch;
-  const url = 'https://firestore.googleapis.com/v1/projects/' + PROJECT_ID + '/databases/(default)/documents/users/' + encodeURIComponent(uid);
+  const url = 'https://firestore.googleapis.com/v1/projects/' + PROJECT_ID + '/databases/(default)/documents/' + collection + '/' + encodeURIComponent(id);
   const res = await doFetch(url, { headers: { Authorization: 'Bearer ' + idToken } });
   if (!res.ok) return null;
   const body = await res.json();
   const fields = (body && body.fields) || {};
+  const out = {};
+  Object.keys(fields).forEach((key) => { out[key] = firestoreValue(fields[key]); });
+  return out;
+}
+
+export async function readCallerProfile(uid, idToken, fetchImpl) {
+  const fields = await readFirestoreDoc('users', uid, idToken, fetchImpl);
+  if (!fields) return null;
   return {
-    role: firestoreValue(fields.role) || '',
-    leaderOf: firestoreValue(fields.leaderOf) || [],
-    approved: firestoreValue(fields.approved) === true,
+    role: fields.role || '',
+    leaderOf: Array.isArray(fields.leaderOf) ? fields.leaderOf : [],
+    approved: fields.approved === true,
   };
 }
 
@@ -91,9 +165,24 @@ function bearer(request) {
   return header.startsWith('Bearer ') ? header.slice(7).trim() : '';
 }
 
+function clientIp(request) {
+  return request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For') || 'unknown';
+}
+
+function limited(request, uid, now) {
+  if (!ipLimit('ip:' + clientIp(request), now)) return true;
+  if (uid && !userLimit('user:' + uid, now)) return true;
+  return false;
+}
+
 async function requireLeader(request, options) {
   const token = bearer(request);
-  const verified = await verifyFirebaseIdToken(token, options);
+  let verified = null;
+  try {
+    verified = await verifyFirebaseIdToken(token, options);
+  } catch (e) {
+    return { error: json({ error: 'Sign in required' }, 401) };
+  }
   if (!verified) return { error: json({ error: 'Sign in required' }, 401) };
   const profile = await readCallerProfile(verified.uid, token, options && options.fetchImpl);
   if (!profile || !profile.approved || !isResearchLeader(profile)) return { error: json({ error: 'Leaders only' }, 403) };
@@ -104,73 +193,157 @@ function newId(prefix) {
   return prefix + '-' + crypto.randomUUID();
 }
 
-async function audit(db, action, actor, noteId, detail) {
-  await db.prepare('INSERT INTO research_audit (id, action, actor, note_id, at, detail) VALUES (?, ?, ?, ?, ?, ?)')
-    .bind(newId('audit'), action, actor, noteId || null, new Date().toISOString(), detail || '')
-    .run();
+function d1Failure(err) {
+  const message = String(err && err.message || '');
+  if (/constraint|CHECK|UNIQUE|FOREIGN KEY|ABORT|append-only/i.test(message)) {
+    return json({ error: 'Conflict' }, 409);
+  }
+  return json({ error: 'Research store error' }, 500);
+}
+
+async function personAllowed(personMetId, houseId, token, fetchImpl) {
+  if (!personMetId) return true;
+  const person = await readFirestoreDoc('soulWinningPeopleMet', personMetId, token, fetchImpl);
+  if (!person) return false;
+  if (person.homeHouseId !== houseId) return false;
+  if (person.approxAgeGroup === 'teen') return false;
+  return true;
 }
 
 export async function handleResearch(request, env, options) {
   options = options || {};
   const url = new URL(request.url);
   const db = env && env.SOUL_RESEARCH_DB;
+  const now = options.now || Date.now();
+
+  if (url.pathname === '/api/research/requests' && request.method === 'POST') {
+    const authz = await requireLeader(request, options);
+    if (authz.error) return authz.error;
+    if (limited(request, authz.uid, now)) return json({ error: 'Too many requests' }, 429);
+    let body;
+    try { body = await request.json(); } catch (e) { return json({ error: 'Invalid JSON' }, 400); }
+    const houseId = String((body && body.houseId) || '');
+    if (!houseId) return json({ error: 'houseId required' }, 400);
+    const house = await readFirestoreDoc('soulWinningHouses', houseId, authz.token, options.fetchImpl);
+    if (!house) return json({ error: 'House not found' }, 400);
+    if (body.personMetId && !(await personAllowed(body.personMetId, houseId, authz.token, options.fetchImpl))) {
+      return json({ error: 'Person cannot be researched' }, 400);
+    }
+    return json({ ok: true }, 200);
+  }
 
   if (url.pathname === '/api/research/notes' && request.method === 'POST') {
     const secret = env && env.SOUL_RESEARCH_BOT_TOKEN;
     if (!secret) return json({ error: 'research disabled' }, 503);
     const given = bearer(request);
     if (!given || !(await constantTimeEqual(given, secret))) return json({ error: 'Unauthorized' }, 401);
+    if (limited(request, 'bot', now)) return json({ error: 'Too many requests' }, 429);
     if (!db) return json({ error: 'research disabled' }, 503);
     let body;
     try { body = await request.json(); } catch (e) { return json({ error: 'Invalid JSON' }, 400); }
-    if (!body || body.contains_minor) return json({ error: 'Notes about minors are not allowed' }, 400);
+    if (!body || body.contains_minor !== false) return json({ error: 'Notes about minors are not allowed' }, 400);
+    const houseId = String(body.houseId || '');
+    if (!houseId) return json({ error: 'houseId required' }, 400);
+    const summary = String(body.summary || '');
+    const title = String(body.title || '');
+    if (summary.length > 4000 || title.length > 300) return json({ error: 'Note is too long' }, 400);
+    if (mentionsMinor(summary) || mentionsMinor(title)) return json({ error: 'Notes about minors are not allowed' }, 400);
     const sources = Array.isArray(body.sources) ? body.sources : [];
-    if (!sources.length || sources.some((s) => !s || !SOURCE_KINDS.has(s.kind) || !s.url)) {
-      return json({ error: 'Sources must be public social or public listings' }, 400);
+    if (!sources.length || sources.length > 20) return json({ error: 'Sources must be public social or public listings' }, 400);
+    for (const source of sources) {
+      if (!source || !SOURCE_KINDS.has(source.kind) || !safeSourceUrl(source.url)) {
+        return json({ error: 'Sources must be public social or public listings' }, 400);
+      }
+      const sourceTitle = String(source.title || '');
+      if (sourceTitle.length > 300 || mentionsMinor(sourceTitle)) return json({ error: 'Notes about minors are not allowed' }, 400);
+    }
+    const lookupToken = (request.headers.get('X-Firebase-Authorization') || '').replace(/^Bearer\s+/i, '').trim();
+    if (!lookupToken) return json({ error: 'House lookup required' }, 400);
+    const house = await readFirestoreDoc('soulWinningHouses', houseId, lookupToken, options.fetchImpl);
+    if (!house) return json({ error: 'House not found' }, 400);
+    const territoryId = body.territoryId ? String(body.territoryId) : '';
+    const houseTerritories = Array.isArray(house.territoryIds) ? house.territoryIds : [];
+    if (territoryId && houseTerritories.indexOf(territoryId) === -1) return json({ error: 'Territory does not match the house' }, 400);
+    if (body.personMetId && !(await personAllowed(body.personMetId, houseId, lookupToken, options.fetchImpl))) {
+      return json({ error: 'Person cannot be researched' }, 400);
     }
     const id = String(body.id || newId('note'));
-    const now = new Date().toISOString();
-    await db.prepare('INSERT INTO research_notes (id, house_id, territory_id, request_id, address_key, summary, status, contains_minor, created_at, created_by, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL)')
-      .bind(id, String(body.houseId || ''), body.territoryId || null, body.requestId || null, body.addressKey || null, String(body.summary || ''), 'draft', now, 'bot')
-      .run();
+    const stamp = new Date().toISOString();
+    const statements = [
+      db.prepare('INSERT INTO research_notes (id, house_id, territory_id, request_id, address_key, summary, status, contains_minor, created_at, created_by, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL)')
+        .bind(id, houseId, territoryId || null, body.requestId || null, body.addressKey || null, summary, 'draft', stamp, 'bot'),
+    ];
     for (const source of sources) {
-      await db.prepare('INSERT INTO research_sources (id, note_id, kind, url, title, retrieved_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .bind(newId('src'), id, source.kind, String(source.url), source.title || '', now)
-        .run();
+      statements.push(db.prepare('INSERT INTO research_sources (id, note_id, kind, url, title, retrieved_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .bind(newId('src'), id, source.kind, String(source.url), source.title || '', stamp));
     }
-    await audit(db, 'create', 'bot', id, 'bot note');
+    statements.push(db.prepare('INSERT INTO research_audit (id, action, actor, note_id, house_id, at, detail) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .bind(newId('audit'), 'create', 'bot', id, houseId, stamp, 'bot note'));
+    try {
+      await db.batch(statements);
+    } catch (err) {
+      return json({ error: 'Research store error' }, 500);
+    }
     return json({ ok: true, id }, 201);
   }
 
   if (url.pathname === '/api/research/notes' && request.method === 'GET') {
     const authz = await requireLeader(request, options);
     if (authz.error) return authz.error;
+    if (limited(request, authz.uid, now)) return json({ error: 'Too many requests' }, 429);
     const houseId = url.searchParams.get('houseId') || '';
     if (!houseId) return json({ error: 'houseId required' }, 400);
     if (!db) return json({ notes: [], enabled: false, message: 'Research is not enabled yet' }, 200);
-    const rows = await db.prepare('SELECT id, house_id, territory_id, request_id, address_key, summary, status, created_at, created_by FROM research_notes WHERE house_id = ? AND deleted_at IS NULL')
-      .bind(houseId).all();
-    const notes = [];
-    for (const row of (rows.results || [])) {
-      const sources = await db.prepare('SELECT kind, url, title, retrieved_at FROM research_sources WHERE note_id = ?').bind(row.id).all();
-      await db.prepare('INSERT INTO research_note_access (id, note_id, uid, accessed_at) VALUES (?, ?, ?, ?)')
-        .bind(newId('access'), row.id, authz.uid, new Date().toISOString()).run();
-      notes.push(Object.assign({}, row, { sources: sources.results || [] }));
+    try {
+      const rows = await db.prepare('SELECT id, house_id, territory_id, request_id, address_key, summary, status, created_at, created_by FROM research_notes WHERE house_id = ? AND deleted_at IS NULL')
+        .bind(houseId).all();
+      const notes = [];
+      const access = [];
+      const stamp = new Date().toISOString();
+      for (const row of (rows.results || [])) {
+        const sources = await db.prepare('SELECT kind, url, title, retrieved_at FROM research_sources WHERE note_id = ?').bind(row.id).all();
+        access.push(db.prepare('INSERT INTO research_note_access (id, note_id, uid, accessed_at) VALUES (?, ?, ?, ?)')
+          .bind(newId('access'), row.id, authz.uid, stamp));
+        notes.push(Object.assign({}, row, { sources: sources.results || [] }));
+      }
+      if (access.length) {
+        try {
+          await db.batch(access);
+        } catch (err) {
+          return json({ error: 'Research store error' }, 500);
+        }
+      }
+      return json({ notes, enabled: true }, 200);
+    } catch (err) {
+      return d1Failure(err);
     }
-    return json({ notes, enabled: true }, 200);
   }
 
   const del = url.pathname.match(/^\/api\/research\/notes\/([^/]+)$/);
   if (del && request.method === 'DELETE') {
     const authz = await requireLeader(request, options);
     if (authz.error) return authz.error;
+    if (limited(request, authz.uid, now)) return json({ error: 'Too many requests' }, 429);
     if (!db) return json({ error: 'research disabled' }, 503);
     const noteId = decodeURIComponent(del[1]);
-    const now = new Date().toISOString();
-    await db.prepare('UPDATE research_notes SET deleted_at = ?, status = ? WHERE id = ? AND deleted_at IS NULL')
-      .bind(now, 'deleted', noteId).run();
-    await audit(db, 'delete', authz.uid, noteId, 'soft delete');
-    return json({ ok: true }, 200);
+    try {
+      const found = await db.prepare('SELECT id, house_id FROM research_notes WHERE id = ?').bind(noteId).first();
+      if (!found) return json({ error: 'Not found' }, 404);
+      const stamp = new Date().toISOString();
+      try {
+        await db.batch([
+          db.prepare('DELETE FROM research_sources WHERE note_id = ?').bind(noteId),
+          db.prepare('DELETE FROM research_notes WHERE id = ?').bind(noteId),
+          db.prepare('INSERT INTO research_audit (id, action, actor, note_id, house_id, at, detail) VALUES (?, ?, ?, ?, ?, ?, ?)')
+            .bind(newId('audit'), 'delete', authz.uid, noteId, found.house_id, stamp, 'hard delete'),
+        ]);
+      } catch (err) {
+        return json({ error: 'Research store error' }, 500);
+      }
+      return json({ ok: true }, 200);
+    } catch (err) {
+      return d1Failure(err);
+    }
   }
 
   return json({ error: 'Not found' }, 404);
