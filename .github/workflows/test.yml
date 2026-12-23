@@ -45,16 +45,42 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}-wk1
 
       # Cache hit: browsers are restored, only the OS libraries are needed.
+      # Configure short apt timeouts/retries and retry up to 3 times (using sudo timeout so a
+      # stalled root apt-get is cleanly killed and falls back from azure.archive.ubuntu.com).
       - name: Install Playwright system dependencies (cache hit)
         if: steps.playwright-cache.outputs.cache-hit == 'true'
-        timeout-minutes: 10
-        run: npx playwright install-deps chromium webkit
+        timeout-minutes: 15
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          printf 'Acquire::Retries "3";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' | sudo tee /etc/apt/apt.conf.d/99-ci-retry >/dev/null
+          for attempt in 1 2 3; do
+            if sudo -E timeout -k 10 360 "$(command -v npx)" playwright install-deps chromium webkit; then exit 0; fi
+            echo "Playwright install-deps attempt $attempt failed; cleaning up and switching mirror..." >&2
+            sudo pkill -9 apt-get || true
+            sudo dpkg --configure -a || true
+            sudo sed -i 's|azure\.archive\.ubuntu\.com|archive.ubuntu.com|g' /etc/apt/apt-mirrors.txt /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list 2>/dev/null || true
+            sleep 5
+          done
+          exit 1
 
-      # Cache miss (or stale restore): download Chromium and its OS libraries.
+      # Cache miss (or stale restore): download Chromium/WebKit and their OS libraries.
       - name: Install Playwright Chromium (cache miss)
         if: steps.playwright-cache.outputs.cache-hit != 'true'
-        timeout-minutes: 10
-        run: npx playwright install --with-deps chromium webkit
+        timeout-minutes: 15
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          printf 'Acquire::Retries "3";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' | sudo tee /etc/apt/apt.conf.d/99-ci-retry >/dev/null
+          for attempt in 1 2 3; do
+            if sudo -E timeout -k 10 360 "$(command -v npx)" playwright install-deps chromium webkit && timeout 240 npx playwright install chromium webkit; then exit 0; fi
+            echo "Playwright install attempt $attempt failed; cleaning up and switching mirror..." >&2
+            sudo pkill -9 apt-get || true
+            sudo dpkg --configure -a || true
+            sudo sed -i 's|azure\.archive\.ubuntu\.com|archive.ubuntu.com|g' /etc/apt/apt-mirrors.txt /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list 2>/dev/null || true
+            sleep 5
+          done
+          exit 1
 
       # WebKit (tests/header-overlap.spec.js, tests/ios-date-input-sizing.spec.js) is installed
       # together with Chromium above, so it is saved in the Playwright browser cache. It used to
