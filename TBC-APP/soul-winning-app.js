@@ -2147,10 +2147,11 @@ function openTeamEditor(teamId) {
   var editor = document.getElementById('teamEditor');
   if (!editor) return;
   editor.hidden = false;
-  var people = directory.map(function (p) {
+  var manager = canManageTerritories();
+  var people = manager ? directory.map(function (p) {
     var checked = (team.memberUids || []).indexOf(p.uid) !== -1 ? ' checked' : '';
     return '<label class="check-row"><input type="checkbox" class="team-member" value="' + escapeHtml(p.uid) + '"' + checked + '> <span>' + escapeHtml(p.name) + '</span></label>';
-  }).join('');
+  }).join('') : '';
   var leaders = directory.map(function (p) {
     var selected = (team.leaderUids || [])[0] === p.uid ? ' selected' : '';
     return '<option value="' + escapeHtml(p.uid) + '"' + selected + '>' + escapeHtml(p.name) + '</option>';
@@ -2161,22 +2162,37 @@ function openTeamEditor(teamId) {
   }).join('');
   editor.innerHTML = '<h3 style="margin-top:0">' + (teamId ? 'Edit team' : 'New team') + '</h3>' +
     '<label for="teamName">Team name</label><input id="teamName" maxlength="60" value="' + escapeHtml(team.name || '') + '">' +
-    '<label for="teamLeader">Leader</label><select id="teamLeader"><option value="">Choose a leader</option>' + leaders + '</select>' +
+    (manager ? '<label for="teamLeader">Leader</label><select id="teamLeader"><option value="">Choose a leader</option>' + leaders + '</select>' : '') +
     '<label for="teamColor">Color</label><input id="teamColor" value="' + escapeHtml(team.color || '#4f7394') + '">' +
-    '<label for="teamArea">Area</label><select id="teamArea"><option value="">No area</option>' + areas + '</select>' +
-    '<p class="map-hint">Members</p>' + people +
+    (manager ? '<label for="teamArea">Area</label><select id="teamArea"><option value="">No area</option>' + areas + '</select>' : '') +
+    (manager ? '<p class="map-hint">Members</p>' + people : '<p class="map-hint">A manager chooses team members.</p>') +
     '<button type="button" class="menu-btn" onclick="saveTeam()">Save team</button>' +
-    (teamId ? '<button type="button" class="btn-secondary menu-btn" onclick="assignTeamToArea()">Assign team to area</button>' : '');
+    (teamId && manager ? '<button type="button" class="btn-secondary menu-btn" onclick="assignTeamToArea()">Assign team to area</button>' : '');
 }
 
 async function saveTeam() {
   if (!auth.currentUser) return;
   var name = ((document.getElementById('teamName') || {}).value || '').trim();
-  var leader = ((document.getElementById('teamLeader') || {}).value || '').trim();
   var color = ((document.getElementById('teamColor') || {}).value || '').trim();
+  if (!name || name.length > 60) { showToast('Team name must be 1 to 60 characters'); return; }
+  if (!canManageTerritories()) {
+    if (!editingTeamId) return;
+    try {
+      await db.collection('soulWinningTeams').doc(editingTeamId).update({
+        name: name,
+        color: color || null,
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+      showToast('Team saved');
+      openTeamEditor(editingTeamId);
+    } catch (err) {
+      showToast('Could not save team: ' + err.message);
+    }
+    return;
+  }
+  var leader = ((document.getElementById('teamLeader') || {}).value || '').trim();
   var area = ((document.getElementById('teamArea') || {}).value || '').trim();
   var members = Array.prototype.map.call(document.querySelectorAll('.team-member:checked'), function (el) { return el.value; });
-  if (!name || name.length > 60) { showToast('Team name must be 1 to 60 characters'); return; }
   if (!leader) { showToast('Choose a team leader'); return; }
   if (members.indexOf(leader) === -1) members.push(leader);
   var payload = {
