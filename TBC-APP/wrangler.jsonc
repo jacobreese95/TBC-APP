@@ -10,5 +10,13 @@
   "workers_dev": true,
   "triggers": {
     "crons": ["*/15 * * * *"]
-  }
+  },
+  "d1_databases": [
+    {
+      "binding": "SOUL_RESEARCH_DB",
+      "database_name": "tbc-soul-research",
+      "database_id": "c6e1a76d-bd89-43a2-9e87-f3a5b8e53573",
+      "migrations_dir": "../migrations"
+    }
+  ]
 }
