@@ -148,7 +148,18 @@ async function stubFirebase(page) {
               var src = collectionMap(name, houseId);
               window.__LOADTEST_WRITES = window.__LOADTEST_WRITES || [];
               window.__LOADTEST_WRITES.push({ collection: name, id: id, data: data });
-              if (src[id]) Object.assign(src[id], data);
+              if (src[id]) {
+                Object.keys(data).forEach(function (key) {
+                  var val = data[key];
+                  if (val && val.__arrayUnion) {
+                    var cur = Array.isArray(src[id][key]) ? src[id][key].slice() : [];
+                    val.__arrayUnion.forEach(function (item) { if (cur.indexOf(item) === -1) cur.push(item); });
+                    src[id][key] = cur;
+                  } else {
+                    src[id][key] = val;
+                  }
+                });
+              }
               notify(name);
               return Promise.resolve();
             },
@@ -184,7 +195,7 @@ async function stubFirebase(page) {
             settings: function () {}
           };
         }
-        firestore.FieldValue = { serverTimestamp: function () { return new Date().toISOString(); }, arrayUnion: function () { return {}; }, arrayRemove: function () { return {}; }, delete: function () { return {}; } };
+        firestore.FieldValue = { serverTimestamp: function () { return new Date().toISOString(); }, arrayUnion: function () { return { __arrayUnion: Array.prototype.slice.call(arguments) }; }, arrayRemove: function () { return {}; }, delete: function () { return {}; } };
         var _docSet = docRef;
         docRef = function (name, id, houseId) {
           var ref = _docSet(name, id, houseId);
@@ -473,6 +484,90 @@ test.describe("soul winning houses and visits", () => {
     await page.locator("#coveragePanel").screenshot({ path: path.join(ARTIFACTS, "soul-coverage-legend.png") });
   });
 
+  test("request research on a house with no area shows the area hint and does not write", async ({ page }) => {
+    await openMap(page);
+    await page.evaluate(() => {
+      window.__LOADTEST_DB.houses["LOADTEST-house-no-area"] = {
+        address: "LOADTEST No Area House",
+        normalizedAddress: "loadtest no area house",
+        addressKey: "LOADTEST-house-no-area",
+        lat: 37.7000,
+        lng: -97.3301,
+        territoryIds: [],
+        assignedUids: ["qa-admin"],
+        visitCount: 0,
+      };
+      window.houses = Object.keys(window.__LOADTEST_DB.houses).map((id) => Object.assign({ id }, window.__LOADTEST_DB.houses[id]));
+    });
+    await page.evaluate(() => window.openHouseById("LOADTEST-house-no-area"));
+    await expect(page.locator("#houseSheet.open")).toBeVisible();
+    await expect(page.locator("#researchAreaHint")).toHaveText("Add this house to an area first: draw or edit an area around it, then try again.");
+    await expect(page.locator("#requestResearchBtn")).toBeDisabled();
+    await page.evaluate(() => window.requestHouseResearch());
+    const writes = await page.evaluate(() => Object.keys(window.__LOADTEST_DB.research || {}).length);
+    expect(writes).toBe(0);
+    await expect(page.locator("#researchAreaHint")).toBeVisible();
+  });
+
+  test("drawing an area adds houses inside it and does not remove existing tags", async ({ page }) => {
+    await openMap(page);
+    await page.evaluate(() => {
+      const db = window.__LOADTEST_DB;
+      db.houses["LOADTEST-house-inside-empty"] = {
+        address: "LOADTEST Inside Empty",
+        addressKey: "LOADTEST-house-inside-empty",
+        lat: 37.6872,
+        lng: -97.3301,
+        territoryIds: [],
+        assignedUids: ["qa-admin"],
+        visitCount: 0,
+      };
+      db.houses["LOADTEST-house-inside-keep"] = {
+        address: "LOADTEST Inside Keep",
+        addressKey: "LOADTEST-house-inside-keep",
+        lat: 37.6880,
+        lng: -97.3310,
+        territoryIds: ["LOADTEST-area-keep"],
+        assignedUids: ["qa-admin"],
+        visitCount: 0,
+      };
+      db.houses["LOADTEST-house-capped"] = {
+        address: "LOADTEST Capped",
+        addressKey: "LOADTEST-house-capped",
+        lat: 37.6868,
+        lng: -97.3304,
+        territoryIds: ["a", "b", "c", "d"],
+        assignedUids: ["qa-admin"],
+        visitCount: 0,
+      };
+      db.houses["LOADTEST-house-outside"] = {
+        address: "LOADTEST Outside",
+        addressKey: "LOADTEST-house-outside",
+        lat: 37.7000,
+        lng: -97.3301,
+        territoryIds: [],
+        assignedUids: ["qa-admin"],
+        visitCount: 0,
+      };
+    });
+    await page.evaluate(async () => {
+      await window.retagHousesInsideTerritory("LOADTEST-area-1", window.__LOADTEST_DB.territories["LOADTEST-area-1"].points);
+    });
+    const after = await page.evaluate(() => ({
+      empty: window.__LOADTEST_DB.houses["LOADTEST-house-inside-empty"].territoryIds,
+      keep: window.__LOADTEST_DB.houses["LOADTEST-house-inside-keep"].territoryIds,
+      capped: window.__LOADTEST_DB.houses["LOADTEST-house-capped"].territoryIds,
+      outside: window.__LOADTEST_DB.houses["LOADTEST-house-outside"].territoryIds,
+      seed: window.__LOADTEST_DB.houses["LOADTEST-house-seed"].territoryIds,
+    }));
+    expect(after.empty).toEqual(["LOADTEST-area-1"]);
+    expect(after.keep).toEqual(["LOADTEST-area-keep", "LOADTEST-area-1"]);
+    expect(after.capped).toEqual(["a", "b", "c", "d"]);
+    expect(after.outside).toEqual([]);
+    expect(after.seed).toEqual(["LOADTEST-area-1"]);
+    await expect(page.locator("#toast")).toContainText("Added 2 houses to this area.");
+  });
+
   test("leader can request research and see the empty notes state", async ({ page }) => {
     await openMap(page);
     await page.evaluate(() => window.openHouseById("LOADTEST-house-seed"));
@@ -482,9 +577,10 @@ test.describe("soul winning houses and visits", () => {
     fs.mkdirSync(ARTIFACTS, { recursive: true });
     await page.screenshot({ path: path.join(ARTIFACTS, "soul-research-request.png"), fullPage: false });
     await page.getByRole("button", { name: "Request research" }).click();
-    await expect(page.locator("#researchStatus")).toContainText("Request status: queued");
+    await expect(page.locator("#researchStatus")).toContainText("Research requested — waiting for the helper");
     await page.screenshot({ path: path.join(ARTIFACTS, "soul-research-status.png"), fullPage: false });
-    await expect(page.locator("#researchNotes")).toContainText("Research is not enabled yet");
+    await expect(page.locator("#researchNotes")).toContainText("Research requested — waiting for the helper");
+    await expect(page.locator("#researchNotes")).not.toContainText("Research is not enabled yet");
     await page.screenshot({ path: path.join(ARTIFACTS, "soul-research-empty.png"), fullPage: false });
     const saved = await page.evaluate(() => Object.values(window.__LOADTEST_DB.research || {})[0]);
     expect(saved.houseId).toBe("LOADTEST-house-seed");

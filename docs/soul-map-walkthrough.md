@@ -130,21 +130,23 @@ How to try it:
 
 ## Research requests
 
-A manager can request research for a house. The request is saved as queued. **Searching is not enabled yet.** The house sheet says **Research is not enabled yet**, and no outside search runs.
+Research is live. A Soul Winning leader opens a house that is inside an area and taps **Request research**. If the house is not in an area yet, the sheet asks you to draw or edit an area around it first.
 
-When research is turned on, each note lasts **30 days**. After that it is deleted. The record that it was deleted is kept.
+An automated helper looks up public social media and public listings only. It never looks up minors, and it never uses criminal or people-search sites.
 
-Research notes are leaders-only. A leader can tap **Keep research** only after someone at that house had a real conversation: talked — good, talked — bad, or follow up. The area leader then approves or lets it go. The note is not kept longer until a different leader says yes.
+Research notes are visible to leaders only. Each note expires after **30 days** unless the area leader keeps it. Wrong notes can be deleted.
+
+A leader can tap **Keep research** only after someone at that house had a real conversation: talked — good, talked — bad, or follow up. The area leader then approves or lets it go. The note is not kept longer until a different leader says yes.
 
 About 7 days before a note would expire, the area leader sees **Keep this research or let it go?** on the Soul Winning page. **Keep** starts another 30 days. **Let it go** deletes the note. If the leader does not answer before the 30 days are up, the note is deleted. A keep request that is still waiting also expires then.
 
 Who can use it: Soul Winning leaders. Members do not see research notes. The leader assigned to that area, or an admin, can keep or let the note go. A leader cannot approve their own keep request.
 
 How to try it:
-1. Open a house.
+1. Open a house that sits inside a drawn area.
 2. Tap **Request research**.
-3. Confirm the status says queued.
-4. Confirm the notes area still says research is not enabled yet.
+3. Confirm the status says Research requested — waiting for the helper.
+4. Read any notes that come back. Delete a wrong note if you see one.
 
 ![Research request with searching still off](soul-map-walkthrough/10-research-requests.png)
 
@@ -161,5 +163,4 @@ Existing assigned people stay the source of who can open an area's houses. Teams
 ## Not turned on yet
 
 - The Overture addresses layer needs R2 enabled.
-- Research searching needs Jacob's go-ahead plus a secret.
 - The D1 research database migration is not applied.

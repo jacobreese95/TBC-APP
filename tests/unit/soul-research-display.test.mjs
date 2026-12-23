@@ -45,3 +45,31 @@ test('keep-state labels cover pending, kept, and none', () => {
   assert.equal(display.keepStateLabel({ keep_state: 'none' }), '');
   assert.equal(display.keepStateLabel({}), '');
 });
+
+test('research request state labels cover queued, in progress, done, failed, and canceled', () => {
+  assert.equal(display.researchStateLabel(null, []), 'No research request yet.');
+  assert.equal(
+    display.researchStateLabel({ status: 'queued' }, []),
+    'Research requested — waiting for the helper'
+  );
+  assert.equal(display.researchStateLabel({ status: 'in_progress' }, []), 'Research in progress');
+  assert.equal(
+    display.researchStateLabel({ status: 'done' }, [{ summary: 'LOADTEST public listing' }]),
+    ''
+  );
+  assert.equal(display.researchStateLabel({ status: 'done' }, []), 'No confident public match found');
+  assert.equal(
+    display.researchStateLabel({ status: 'failed', note: 'LOADTEST helper timeout' }, []),
+    'Research failed: LOADTEST helper timeout'
+  );
+  assert.equal(display.researchStateLabel({ status: 'failed', note: '' }, []), 'Research failed');
+  assert.equal(display.researchStateLabel({ status: 'canceled' }, []), 'Research canceled');
+});
+
+test('latest research request prefers the newest updatedAt', () => {
+  const latest = display.latestResearchRequest([
+    { id: 'old', status: 'queued', createdAt: '2026-12-22T10:00:00.000Z', updatedAt: '2026-12-22T10:00:00.000Z' },
+    { id: 'new', status: 'done', createdAt: '2026-12-22T11:00:00.000Z', updatedAt: '2026-12-23T12:00:00.000Z' },
+  ]);
+  assert.equal(latest.id, 'new');
+});

@@ -277,6 +277,7 @@ async function saveResnappedTerritory(pts, snap) {
     if (local) local.points = pts;
     await recomputeRecordsForTerritories();
     showToast('Area re-snapped to streets');
+    await retagHousesInsideTerritory(id, pts);
   } catch (err) {
     showResyncFailure('Could not update area: ' + err.message);
   }
@@ -646,6 +647,7 @@ async function saveTerritory() {
       showResyncFailure('Area saved, but house access resync failed: ' + e.message);
     }
     showToast('Area assigned — notifications sent');
+    await retagHousesInsideTerritory(ref.id, pendingShape);
     var corridor = window.SoulStreets ? SoulStreets.corridorFromPoints(pendingShape) : null;
     if (corridor) {
       try { await ref.update({ corridorGeoJSON: corridor }); } catch (e) { console.warn('corridor', e); }
@@ -1018,6 +1020,57 @@ async function detachTerritoryFromRecords(territoryId) {
   if (decisionUpdates.length) await commitRecordUpdates('soulWinningDecisions', decisionUpdates);
 }
 
+async function loadHousesForTerritoryRetag() {
+  var docs = [];
+  try {
+    var snap = await db.collection('soulWinningHouses').get();
+    snap.forEach(function (doc) { docs.push(Object.assign({ id: doc.id }, doc.data())); });
+    return docs;
+  } catch (err) {
+    console.warn('retag could not list every house', err);
+  }
+  if (!auth.currentUser) throw new Error('Sign in to tag houses');
+  var scoped = await db.collection('soulWinningHouses').where('assignedUids', 'array-contains', auth.currentUser.uid).get();
+  scoped.forEach(function (doc) { docs.push(Object.assign({ id: doc.id }, doc.data())); });
+  return docs;
+}
+
+async function retagHousesInsideTerritory(territoryId, points) {
+  if (!canManageTerritories() || !territoryId || !points || points.length < 3) return 0;
+  try {
+    var houseDocs = await loadHousesForTerritoryRetag();
+    var selection = SoulHouses.housesToAddToTerritory(houseDocs, territoryId, points, 4);
+    (selection.skippedCap || []).forEach(function (houseId) {
+      console.warn('skip house already in 4 areas', houseId, territoryId);
+    });
+    var ids = selection.add || [];
+    var chunks = SoulHouses.chunkItems(ids, 400);
+    for (var c = 0; c < chunks.length; c++) {
+      var batch = db.batch();
+      chunks[c].forEach(function (houseId) {
+        batch.update(db.collection('soulWinningHouses').doc(houseId), {
+          territoryIds: firebase.firestore.FieldValue.arrayUnion(territoryId),
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+      });
+      await batch.commit();
+    }
+    ids.forEach(function (houseId) {
+      var local = houses.find(function (h) { return h.id === houseId; });
+      if (!local) return;
+      var next = (local.territoryIds || []).slice();
+      if (next.indexOf(territoryId) === -1) next.push(territoryId);
+      local.territoryIds = next;
+    });
+    if (ids.length) showToast('Added ' + ids.length + ' houses to this area.');
+    return ids.length;
+  } catch (err) {
+    console.warn('retag houses', err);
+    showToast('Area saved, but some houses could not be added to this area.');
+    return 0;
+  }
+}
+
 async function recomputeRecordsForTerritories() {
   if (!canManageTerritories()) return;
   async function recompute(collectionName) {
@@ -1367,27 +1420,52 @@ function houseHasContactVisit() {
   });
 }
 
+function showResearchSectionMessage(text, isError) {
+  var hint = document.getElementById('researchAreaHint');
+  var errEl = document.getElementById('researchRequestError');
+  if (isError) {
+    if (errEl) {
+      errEl.hidden = false;
+      errEl.textContent = text;
+    }
+    return;
+  }
+  if (hint) {
+    hint.hidden = false;
+    hint.textContent = text;
+  }
+}
+
 function researchHtml(house) {
+  var hasArea = SoulHouses.houseHasTerritory(house);
   var requestBtn = canManageTerritories()
-    ? '<button type="button" class="menu-btn" id="requestResearchBtn" onclick="requestHouseResearch()">Request research</button>' +
+    ? '<button type="button" class="menu-btn" id="requestResearchBtn" onclick="requestHouseResearch()"' +
+      (hasArea ? '' : ' disabled') + '>Request research</button>' +
+      '<div id="researchAreaHint" class="research-area-hint"' + (hasArea ? ' hidden' : '') + '>' +
+      escapeHtml(SoulHouses.RESEARCH_NEEDS_AREA_MESSAGE) + '</div>' +
+      '<div id="researchRequestError" class="research-request-error" hidden></div>' +
       '<div id="researchStatus" class="map-hint">No research request yet.</div>'
     : '';
   if (!canManageTerritories()) return '';
   return '<div id="houseResearch" class="card">' +
     '<h3 style="margin-top:0">Research</h3>' +
     requestBtn +
-    '<div id="researchNotes"><p class="empty-state">Research is not enabled yet</p></div>' +
+    '<div id="researchNotes"></div>' +
     '</div>';
 }
 
 async function requestHouseResearch() {
   var house = houses.find(function (h) { return h.id === currentHouseId; });
   if (!house || !canManageTerritories() || !auth.currentUser) return;
+  if (!SoulHouses.houseHasTerritory(house)) {
+    showResearchSectionMessage(SoulHouses.RESEARCH_NEEDS_AREA_MESSAGE, false);
+    return;
+  }
   try {
     await db.collection('soulWinningResearchRequests').add({
       houseId: house.id,
       personMetId: null,
-      territoryIds: (house.territoryIds || []).slice(0, 4),
+      territoryIds: SoulHouses.houseTerritoryIds(house).slice(0, 4),
       requestedByUid: auth.currentUser.uid,
       createdAt: firebase.firestore.FieldValue.serverTimestamp(),
       status: 'queued',
@@ -1397,7 +1475,9 @@ async function requestHouseResearch() {
     showToast('Research requested');
     loadHouseResearch(house);
   } catch (err) {
-    showToast('Could not request research: ' + err.message);
+    var friendly = SoulHouses.researchRequestErrorMessage(err);
+    showResearchSectionMessage(friendly, true);
+    showToast(friendly);
   }
 }
 
@@ -1405,44 +1485,48 @@ async function loadHouseResearch(house) {
   var statusEl = document.getElementById('researchStatus');
   var notesEl = document.getElementById('researchNotes');
   if (!notesEl || !house) return;
-  if (statusEl) {
-    try {
-      var snap = await db.collection('soulWinningResearchRequests').where('houseId', '==', house.id).get();
-      var latest = null;
-      snap.forEach(function (doc) {
-        var row = Object.assign({ id: doc.id }, doc.data());
-        if (!latest) latest = row;
-      });
-      statusEl.textContent = latest ? ('Request status: ' + latest.status) : 'No research request yet.';
-    } catch (err) {
-      statusEl.textContent = 'Could not load research status.';
-    }
+  var latest = null;
+  try {
+    var snap = await db.collection('soulWinningResearchRequests').where('houseId', '==', house.id).get();
+    var rows = [];
+    snap.forEach(function (doc) {
+      rows.push(Object.assign({ id: doc.id }, doc.data()));
+    });
+    latest = window.SoulResearchDisplay
+      ? SoulResearchDisplay.latestResearchRequest(rows)
+      : (rows[0] || null);
+  } catch (err) {
+    if (statusEl) statusEl.textContent = 'Could not load research status.';
   }
+  var notes = [];
   try {
     var token = auth.currentUser ? await auth.currentUser.getIdToken() : '';
     var res = await fetch('/api/research/notes?houseId=' + encodeURIComponent(house.id), {
       headers: { Authorization: 'Bearer ' + token }
     });
     var body = await res.json();
-    var notes = (body && body.notes) || [];
-    if (!res.ok || !notes.length) {
-      notesEl.replaceChildren();
-      var empty = document.createElement('p');
-      empty.className = 'empty-state';
-      empty.textContent = 'Research is not enabled yet';
-      notesEl.appendChild(empty);
-      return;
-    }
-    notesEl.replaceChildren();
+    notes = (res.ok && body && body.notes) ? body.notes : [];
+  } catch (err) {
+    notes = [];
+  }
+  var label = window.SoulResearchDisplay
+    ? SoulResearchDisplay.researchStateLabel(latest, notes)
+    : (latest ? String(latest.status || '') : 'No research request yet.');
+  if (statusEl && statusEl.textContent !== 'Could not load research status.') {
+    statusEl.textContent = label || (notes.length ? '' : 'No research request yet.');
+  }
+  notesEl.replaceChildren();
+  if (notes.length) {
     notes.forEach(function (note) {
       notesEl.appendChild(renderResearchNote(note));
     });
-  } catch (err) {
-    notesEl.replaceChildren();
-    var failed = document.createElement('p');
-    failed.className = 'empty-state';
-    failed.textContent = 'Research is not enabled yet';
-    notesEl.appendChild(failed);
+    return;
+  }
+  if (label) {
+    var empty = document.createElement('p');
+    empty.className = 'empty-state';
+    empty.textContent = label;
+    notesEl.appendChild(empty);
   }
 }
 
