@@ -205,6 +205,21 @@ test('SM-23 minor wording is rejected and adult wording is kept', () => {
   assert.equal(mentionsMinor('age 18'), false);
 });
 
+test('SM-29 minor probes cover words, ages, zero-width, and fullwidth digits', () => {
+  const probes = [
+    'child', 'children', 'kid', 'kids', 'minor', 'teen', 'teenager', 'toddler', 'infant',
+    'baby', 'babies', 'grandchild', 'grandchildren', 'juvenile', 'youth', 'preschool',
+    'elementary', 'middle school', 'high school', 'son', 'daughter',
+    '16-year-old', '16 years old', '16yo', '16 y/o', '16 yrs', '16 yr',
+    'aged 16', 'age: 16', 'age=16', 'sixteen-year-old', 'age sixteen',
+    'ch\u200bild at home', '１６-year-old',
+  ];
+  probes.forEach((probe) => assert.equal(mentionsMinor(probe), true, probe));
+  assert.equal(mentionsMinor('adult neighbor on Main'), false);
+  assert.equal(mentionsMinor('age 18'), false);
+  assert.equal(mentionsMinor('eighteen years old'), false);
+});
+
 test('SM-24 source URLs reject private and non-http hosts', () => {
   assert.equal(safeSourceUrl('https://example.com/listing'), true);
   assert.equal(safeSourceUrl('http://example.com/listing'), true);
@@ -216,15 +231,30 @@ test('SM-24 source URLs reject private and non-http hosts', () => {
   assert.equal(safeSourceUrl('https://printer.local/secret'), false);
   assert.equal(safeSourceUrl('https://db.internal/secret'), false);
   assert.equal(safeSourceUrl('https://localhost/secret'), false);
+  assert.equal(safeSourceUrl('https://localhost./secret'), false);
+  assert.equal(safeSourceUrl('https://100.64.0.8/secret'), false);
+  assert.equal(safeSourceUrl('https://[::]/secret'), false);
+  assert.equal(safeSourceUrl('https://[::1]/secret'), false);
+  assert.equal(safeSourceUrl('https://[::ffff:127.0.0.1]/secret'), false);
+  assert.equal(safeSourceUrl('https://[::ffff:7f00:1]/secret'), false);
+  assert.equal(safeSourceUrl('https://[fe80::1]/secret'), false);
+  assert.equal(safeSourceUrl('https://[fc00::1]/secret'), false);
+  assert.equal(safeSourceUrl('https://[fd12::1]/secret'), false);
+  assert.equal(safeSourceUrl('https://fdic.gov/listing'), true);
+  assert.equal(safeSourceUrl('https://fcbarcelona.com/listing'), true);
+  assert.equal(safeSourceUrl('https://example.com/teen-club'), false);
+  assert.equal(safeSourceUrl('https://example.com/%E0%A4%A'), false);
 });
 
+let botWriteSeq = 0;
 async function botWrite(body, db, fetchImpl) {
+  botWriteSeq += 1;
   return handleResearch(new Request('https://app.example/api/research/notes', {
     method: 'POST',
     headers: {
       Authorization: 'Bearer LOADTEST-bot-token',
       'X-Firebase-Authorization': 'Bearer LOADTEST-leader-token',
-      'CF-Connecting-IP': '203.0.113.10',
+      'CF-Connecting-IP': '203.0.113.' + (10 + botWriteSeq),
     },
     body: JSON.stringify(body),
   }), { SOUL_RESEARCH_BOT_TOKEN: 'LOADTEST-bot-token', SOUL_RESEARCH_DB: db }, { fetchImpl });
@@ -245,6 +275,16 @@ test('SM-23 bot write rejects a teen summary', async () => {
     contains_minor: false,
     summary: 'teen at the house',
     sources: [{ kind: 'public_listing', url: 'https://example.com/a', title: 'Listing' }],
+  }, fakeDb(), leaderFetch({ 'LOADTEST-house': { territoryIds: ['LOADTEST-area-1'] } }));
+  assert.equal(res.status, 400);
+});
+
+test('SM-29 bot write rejects a minor mention in a decoded source URL', async () => {
+  const res = await botWrite({
+    houseId: 'LOADTEST-house',
+    contains_minor: false,
+    summary: 'Public listing',
+    sources: [{ kind: 'public_listing', url: 'https://example.com/teen%20club', title: 'Listing' }],
   }, fakeDb(), leaderFetch({ 'LOADTEST-house': { territoryIds: ['LOADTEST-area-1'] } }));
   assert.equal(res.status, 400);
 });
@@ -339,10 +379,34 @@ test('SM-21 a failed read-log batch returns 500 and no notes', async () => {
     fetchJwks: async () => ({ keys: [signed.jwk] }),
     fetchImpl: leaderFetch({}),
   });
-  assert.equal(res.status, 500);
+  assert.equal(res.status, 409);
   const body = await res.json();
   assert.equal(body.notes, undefined);
   assert.equal(JSON.stringify(body).includes('INSERT'), false);
+});
+
+test('SM-33 a duplicate batch error returns JSON 409', async () => {
+  const db = fakeDb({ batchFail: 'D1_ERROR: UNIQUE constraint failed: research_notes.id' });
+  const res = await botWrite({
+    houseId: 'LOADTEST-house',
+    contains_minor: false,
+    summary: 'Public listing',
+    sources: [{ kind: 'public_listing', url: 'https://example.com/a', title: 'Listing' }],
+  }, db, leaderFetch({ 'LOADTEST-house': { territoryIds: ['LOADTEST-area-1'] } }));
+  assert.equal(res.status, 409);
+  assert.deepEqual(await res.json(), { error: 'Conflict' });
+});
+
+test('SM-32 malformed DELETE ids return 400', async () => {
+  const signed = await leaderToken();
+  const res = await handleResearch(new Request('https://app.example/api/research/notes/%E0%A4%A', {
+    method: 'DELETE',
+    headers: { Authorization: 'Bearer ' + signed.token, 'CF-Connecting-IP': '203.0.113.17' },
+  }), { SOUL_RESEARCH_DB: fakeDb() }, {
+    fetchJwks: async () => ({ keys: [signed.jwk] }),
+    fetchImpl: leaderFetch({}),
+  });
+  assert.equal(res.status, 400);
 });
 
 test('SM-28 constraint errors return 409 without SQL text', async () => {
@@ -372,6 +436,23 @@ test('SM-28 D1 errors return JSON without SQL text', async () => {
   const body = await res.json();
   assert.deepEqual(body, { error: 'Research store error' });
   assert.equal(JSON.stringify(body).includes('INSERT'), false);
+});
+
+test('SM-34 rate limit ignores X-Forwarded-For', async () => {
+  let last = 0;
+  for (let i = 0; i < 31; i++) {
+    const res = await handleResearch(new Request('https://app.example/api/research/notes', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer LOADTEST-bot-token',
+        'CF-Connecting-IP': '203.0.113.40',
+        'X-Forwarded-For': '198.51.100.' + i,
+      },
+      body: JSON.stringify({ houseId: 'LOADTEST-house' }),
+    }), { SOUL_RESEARCH_BOT_TOKEN: 'LOADTEST-bot-token', SOUL_RESEARCH_DB: fakeDb() });
+    last = res.status;
+  }
+  assert.equal(last, 429);
 });
 
 test('research rate limit trips per IP', async () => {

@@ -7,8 +7,18 @@ const PROJECT_ID = 'tbc-app-60125';
 const JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 const SOURCE_KINDS = new Set(['public_social', 'public_listing']);
 const CLOCK_SKEW_SEC = 60;
-const MINOR_WORD = /\b(child|children|kid|kids|minor|minors|teen|teens|teenager|teenagers)\b/i;
-const MINOR_AGE = /\b(?:age\s*(?:[0-9]|1[0-7])\b|(?:[0-9]|1[0-7])\s*-?\s*year\s*-?\s*olds?\b|(?:son|daughter)\s*\(\s*(?:[0-9]|1[0-7])\s*\))/i;
+const MINOR_WORD = /\b(?:children|child|kids?|minors?|teens?|teenagers?|toddlers?|infants?|bab(?:y|ies)|grandchildren|grandchild|juveniles?|youths?|preschool|elementary|middle\s+school|high\s+school|sons?|daughters?)\b/;
+const AGE_TOKEN = '(?:1[0-7]|[0-9]|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)';
+const MINOR_AGE = new RegExp(
+  '\\b' + AGE_TOKEN + '\\s*-?\\s*year\\s*-?\\s*olds?\\b' +
+  '|\\b' + AGE_TOKEN + '\\s+years?\\s+old\\b' +
+  '|\\b' + AGE_TOKEN + '\\s*yo\\b' +
+  '|\\b' + AGE_TOKEN + '\\s*y\\s*/\\s*o\\b' +
+  '|\\b' + AGE_TOKEN + '\\s*yrs?\\b' +
+  '|\\baged\\s+' + AGE_TOKEN + '\\b' +
+  '|\\bage\\s*[:=]?\\s*' + AGE_TOKEN + '\\b' +
+  '|\\b(?:son|daughter)\\s*\\(\\s*' + AGE_TOKEN + '\\s*\\)',
+);
 
 const userLimit = createRateLimiter(30, 60 * 1000);
 const ipLimit = createRateLimiter(30, 60 * 1000);
@@ -104,8 +114,16 @@ export function isResearchLeader(userDoc) {
 }
 
 export function mentionsMinor(text) {
-  const value = String(text || '');
+  const value = String(text || '').normalize('NFKC').replace(/\p{Cf}/gu, '').toLowerCase();
   return MINOR_WORD.test(value) || MINOR_AGE.test(value);
+}
+
+function decodedSourceUrl(raw) {
+  try {
+    return decodeURIComponent(String(raw || ''));
+  } catch (e) {
+    return null;
+  }
 }
 
 function ipv4Parts(host) {
@@ -114,18 +132,36 @@ function ipv4Parts(host) {
   return parts.map(Number);
 }
 
+function mappedIpv4(name) {
+  const dotted = name.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
+  if (dotted) return dotted[1];
+  const hex = name.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (!hex) return '';
+  const hi = parseInt(hex[1], 16);
+  const lo = parseInt(hex[2], 16);
+  return [(hi >> 8) & 255, hi & 255, (lo >> 8) & 255, lo & 255].join('.');
+}
+
 function privateHost(host) {
-  const name = host.toLowerCase().replace(/^\[|\]$/g, '');
+  let name = String(host || '').toLowerCase().replace(/^\[|\]$/g, '');
+  while (name.endsWith('.')) name = name.slice(0, -1);
   if (!name || name === 'localhost' || name.endsWith('.localhost') || name.endsWith('.local') || name.endsWith('.internal') || name === 'internal') return true;
   const v4 = ipv4Parts(name);
   if (v4) {
     const [a, b] = v4;
-    if (a === 0 || a === 10 || a === 127 || a === 169 && b === 254) return true;
+    if (a === 0 || a === 10 || a === 127 || (a === 169 && b === 254)) return true;
     if (a === 192 && b === 168) return true;
     if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
     return false;
   }
-  if (name === '::1' || name.startsWith('fe80:') || name.startsWith('fc') || name.startsWith('fd')) return true;
+  if (!name.includes(':')) return false;
+  if (name === '::' || name === '::1') return true;
+  const mapped = mappedIpv4(name);
+  if (mapped) return privateHost(mapped);
+  const first = name.split(':')[0];
+  if (/^fe[89ab][0-9a-f]$/.test(first)) return true;
+  if (/^f[cd][0-9a-f]{2}$/.test(first)) return true;
   return false;
 }
 
@@ -135,6 +171,9 @@ export function safeSourceUrl(raw) {
   try { parsed = new URL(raw); } catch (e) { return false; }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
   if (parsed.username || parsed.password) return false;
+  const decoded = decodedSourceUrl(raw);
+  if (decoded == null) return false;
+  if (mentionsMinor(raw) || mentionsMinor(decoded)) return false;
   return !privateHost(parsed.hostname);
 }
 
@@ -166,7 +205,7 @@ function bearer(request) {
 }
 
 function clientIp(request) {
-  return request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For') || 'unknown';
+  return request.headers.get('CF-Connecting-IP') || 'unknown';
 }
 
 function limited(request, uid, now) {
@@ -282,7 +321,7 @@ export async function handleResearch(request, env, options) {
     try {
       await db.batch(statements);
     } catch (err) {
-      return json({ error: 'Research store error' }, 500);
+      return d1Failure(err);
     }
     return json({ ok: true, id }, 201);
   }
@@ -310,7 +349,7 @@ export async function handleResearch(request, env, options) {
         try {
           await db.batch(access);
         } catch (err) {
-          return json({ error: 'Research store error' }, 500);
+          return d1Failure(err);
         }
       }
       return json({ notes, enabled: true }, 200);
@@ -325,7 +364,12 @@ export async function handleResearch(request, env, options) {
     if (authz.error) return authz.error;
     if (limited(request, authz.uid, now)) return json({ error: 'Too many requests' }, 429);
     if (!db) return json({ error: 'research disabled' }, 503);
-    const noteId = decodeURIComponent(del[1]);
+    let noteId;
+    try {
+      noteId = decodeURIComponent(del[1]);
+    } catch (e) {
+      return json({ error: 'Invalid note id' }, 400);
+    }
     try {
       const found = await db.prepare('SELECT id, house_id FROM research_notes WHERE id = ?').bind(noteId).first();
       if (!found) return json({ error: 'Not found' }, 404);
@@ -338,7 +382,7 @@ export async function handleResearch(request, env, options) {
             .bind(newId('audit'), 'delete', authz.uid, noteId, found.house_id, stamp, 'hard delete'),
         ]);
       } catch (err) {
-        return json({ error: 'Research store error' }, 500);
+        return d1Failure(err);
       }
       return json({ ok: true }, 200);
     } catch (err) {
