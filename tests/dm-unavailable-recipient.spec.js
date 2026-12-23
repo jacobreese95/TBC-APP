@@ -11,8 +11,8 @@ const SHOTS = process.env.DM_SHOTS || (fs.existsSync("/workspace/tbc-orchestrato
 const NOTICE = "This person can't receive messages right now.";
 
 const USERS = {
-  "qa-user": { name: "Jane Doe", email: "jane@example.invalid", approved: true, role: "member" },
-  "approved-bob": { name: "Bob Approved", email: "bob@example.invalid", approved: true, role: "member" },
+  "qa-user": { name: "Jane Doe", email: "jane@example.invalid", approved: true, role: "leader", leaderOf: ["LOADTEST DM Group"] },
+  "approved-bob": { name: "Bob Approved", email: "bob@example.invalid", approved: true, role: "leader", leaderOf: ["LOADTEST DM Group"] },
   "pending-pat": { name: "Pat Pending", email: "pat@example.invalid", approved: false, role: "member" },
 };
 

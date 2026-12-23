@@ -204,8 +204,9 @@
     var q = String(filter || '').trim().toLowerCase();
     var box = $('dm-picker-list');
     box.textContent = '';
-    var list = directory.filter(function (p) { return p.uid !== myUid && (!q || p.name.toLowerCase().indexOf(q) !== -1); });
-    if (!list.length) { var e = document.createElement('p'); e.className = 'dm-empty'; e.textContent = 'No members found.'; box.appendChild(e); return; }
+    // Only leaders and admins can receive direct messages.
+    var list = directory.filter(function (p) { return p.uid !== myUid && C.canUseDMs(p) && (!q || p.name.toLowerCase().indexOf(q) !== -1); });
+    if (!list.length) { var e = document.createElement('p'); e.className = 'dm-empty'; e.textContent = 'No leaders or admins found.'; box.appendChild(e); return; }
     list.forEach(function (p) {
       var btn = document.createElement('button');
       btn.type = 'button'; btn.className = 'dm-conv'; btn.setAttribute('data-uid', p.uid);
@@ -574,6 +575,11 @@
   /* ---------- init ---------- */
   requireApprovedUser().then(function (p) {
     if (!p) return;
+    // Direct messages are for leaders and admins only. Everyone else goes to Ministry Chats.
+    if (!C || typeof C.canUseDMs !== 'function' || !C.canUseDMs(p)) {
+      window.location.replace('chat.html');
+      return;
+    }
     profile = p; myUid = p.uid; myName = p.name || p.email || 'Member';
     C.loadDirectory().then(function (list) {
       directory = list;

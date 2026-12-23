@@ -60,7 +60,7 @@
       snap.forEach(function (doc) {
         var d = doc.data() || {};
         if (d.approved === false) return;
-        list.push({ uid: doc.id, name: d.name || d.email || 'Member', photoURL: d.photoURL || '', ministries: d.ministries || [], role: d.role || 'member' });
+        list.push({ uid: doc.id, name: d.name || d.email || 'Member', photoURL: d.photoURL || '', ministries: d.ministries || [], role: d.role || 'member', leaderOf: Array.isArray(d.leaderOf) ? d.leaderOf : [] });
       });
       list.sort(function (a, b) { return a.name.localeCompare(b.name); });
       dirCache = list;
@@ -528,8 +528,23 @@
     } catch (e) {}
   }
 
+  /* ---------- direct messages: leaders and admins only ---------- */
+  // Same notion of "leader" as the admin screen and firestore.rules: an approved user whose
+  // leaderOf lists at least one group (leadership is per group). Admins: role 'admin'.
+  // Used for the signed-in profile and for directory entries (both carry role + leaderOf).
+  function canUseDMs(p) {
+    if (!p) return false;
+    if (p.role === 'admin') return p.approved !== false;
+    if (p.approved === false) return false;
+    return Array.isArray(p.leaderOf) && p.leaderOf.length > 0;
+  }
+
   /* ---------- drawer + home tile injection ---------- */
+  // null = profile not loaded yet (nothing injected, so members never see a flash of Messages).
+  var dmNavAllowed = null;
+  var dmNavProfile = null;
   function injectNav() {
+    if (dmNavAllowed !== true) return;
     var prefix = (typeof getAssetPrefixForPage === 'function') ? getAssetPrefixForPage() : '';
     document.querySelectorAll('.nav-drawer').forEach(function (drawer) {
       if (drawer.querySelector('[data-tbc-dm]')) return;
@@ -571,7 +586,41 @@
     }
   }
 
+  /* Members and pending users get no Messages entry. The group-chat unread count that used to
+     ride on the Messages badge moves to the Chats entry for them, so group chat stays visible. */
+  function removeDmNav() {
+    document.querySelectorAll('[data-tbc-dm]').forEach(function (a) { if (a.parentNode) a.parentNode.removeChild(a); });
+    var t = document.getElementById('btn-messages');
+    if (t && t.parentNode) t.parentNode.removeChild(t);
+  }
+  function ensureGroupBadges() {
+    document.querySelectorAll('#drawer-chats').forEach(function (a) {
+      if (a.querySelector('.dm-group-badge')) return;
+      var b = document.createElement('span');
+      b.className = 'dm-nav-badge dm-group-badge';
+      b.style.display = 'none';
+      a.appendChild(b);
+    });
+    var chatsTile = document.getElementById('btn-chats');
+    if (chatsTile && !chatsTile.querySelector('.dm-group-badge')) {
+      var tb = document.createElement('span');
+      tb.className = 'dm-tile-badge dm-group-badge';
+      tb.style.display = 'none';
+      chatsTile.appendChild(tb);
+    }
+  }
+
   function setNavBadge(n) {
+    if (dmNavAllowed === false) {
+      removeDmNav();
+      ensureGroupBadges();
+      n = groupUnread;
+      document.querySelectorAll('.dm-group-badge').forEach(function (el) {
+        if (n > 0) { el.style.display = 'inline-flex'; el.textContent = n > 99 ? '99+' : String(n); }
+        else el.style.display = 'none';
+      });
+      return;
+    }
     document.querySelectorAll('.dm-nav-badge, .dm-tile-badge').forEach(function (el) {
       if (n > 0) { el.style.display = 'inline-flex'; el.textContent = n > 99 ? '99+' : String(n); }
       else el.style.display = 'none';
@@ -589,6 +638,7 @@
     groupUnread = 0;
     if (!profile || profile.approved === false) { setNavBadge(0); return; }
     var msgs = [], reads = {};
+    var dmOk = canUseDMs(profile);
     function recompute() {
       var user = me(); if (!user) return;
       var convs = summarizeConversations(msgs, user.uid, reads);
@@ -599,8 +649,11 @@
       window.__tbcGroupUnread = groupUnread;
       window.__tbcNavUnread = total;
     }
-    navUnsubs.push(listenMyDMs(function (m) { msgs = m; recompute(); }, function () {}));
-    navUnsubs.push(listenMyDMReadMap(function (r) { reads = r; recompute(); }));
+    // Members can't read DM conversations under the leaders-only rules: skip those listeners.
+    if (dmOk) {
+      navUnsubs.push(listenMyDMs(function (m) { msgs = m; recompute(); }, function () {}));
+      navUnsubs.push(listenMyDMReadMap(function (r) { reads = r; recompute(); }));
+    }
     startGroupUnread(profile, function (n) { groupUnread = n; recompute(); });
   }
 
@@ -667,12 +720,16 @@
     auth.onAuthStateChanged(function (user) {
       injectNav();
       resetMode();
-      if (!user) { groupUnread = 0; window.__tbcNavUnread = 0; setNavBadge(0); return; }
+      if (!user) { groupUnread = 0; window.__tbcNavUnread = 0; dmNavAllowed = null; dmNavProfile = null; removeDmNav(); setNavBadge(0); return; }
       var p = (typeof ensureUserProfile === 'function') ? ensureUserProfile(user) : Promise.resolve(null);
       p.then(function (profile) {
-        injectNav();
+        dmNavProfile = profile;
+        dmNavAllowed = canUseDMs(profile);
+        if (dmNavAllowed) injectNav();
+        else { removeDmNav(); ensureGroupBadges(); }
         // Only approved users start DM listeners (pending users cannot read messages)
         if (profile && profile.approved !== false) startNavBadges(profile);
+        else setNavBadge(0);
       }).catch(function () {});
     });
     setInterval(function () { setNavBadge(window.__tbcNavUnread != null ? window.__tbcNavUnread : (window.__tbcDMUnread || 0)); }, 2000);
@@ -697,6 +754,7 @@
     listenMyDMReadMap: listenMyDMReadMap,
     summarizeConversations: summarizeConversations,
     notifyPush: notifyPush,
+    canUseDMs: canUseDMs,
     sortMsgs: sortMsgs
   };
 

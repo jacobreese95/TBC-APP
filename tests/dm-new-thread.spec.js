@@ -13,8 +13,8 @@ const SHOTS = process.env.DM_NEW_SHOTS || (fs.existsSync("/workspace/tbc-orchest
 const PREFIX = process.env.DM_NEW_PREFIX || "after";
 
 const USERS = {
-  "qa-user": { name: "Jane Doe", email: "jane@example.invalid", approved: true, role: "member" },
-  "approved-bob": { name: "Bob Approved", email: "bob@example.invalid", approved: true, role: "member" },
+  "qa-user": { name: "Jane Doe", email: "jane@example.invalid", approved: true, role: "leader", leaderOf: ["LOADTEST DM Group"] },
+  "approved-bob": { name: "Bob Approved", email: "bob@example.invalid", approved: true, role: "leader", leaderOf: ["LOADTEST DM Group"] },
 };
 const CID = "approved-bob__qa-user";
 

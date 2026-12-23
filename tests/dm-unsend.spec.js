@@ -11,8 +11,8 @@ const path = require("node:path");
 const SHOTS = process.env.DM_UNSEND_SHOTS || (fs.existsSync("/workspace/tbc-orchestrator/screenshots") ? "/workspace/tbc-orchestrator/screenshots/feat/dm-unsend" : null);
 
 const USERS = {
-  "qa-user": { name: "Jane Doe", email: "jane@example.invalid", approved: true, role: "member" },
-  "approved-bob": { name: "Bob Approved", email: "bob@example.invalid", approved: true, role: "member" },
+  "qa-user": { name: "Jane Doe", email: "jane@example.invalid", approved: true, role: "leader", leaderOf: ["LOADTEST DM Group"] },
+  "approved-bob": { name: "Bob Approved", email: "bob@example.invalid", approved: true, role: "leader", leaderOf: ["LOADTEST DM Group"] },
 };
 const CID = "approved-bob__qa-user";
 

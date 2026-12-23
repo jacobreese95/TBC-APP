@@ -16,9 +16,9 @@
 const { test, expect } = require("@playwright/test");
 
 const USERS = {
-  "qa-m1": { name: "LOADTEST-feat-m1", email: "m1@example.invalid", approved: true, role: "member" },
-  "qa-m2": { name: "LOADTEST-feat-m2", email: "m2@example.invalid", approved: true, role: "member" },
-  "qa-m3": { name: "LOADTEST-feat-m3", email: "m3@example.invalid", approved: true, role: "member" },
+  "qa-m1": { name: "LOADTEST-feat-m1", email: "m1@example.invalid", approved: true, role: "leader", leaderOf: ["LOADTEST DM Group"] },
+  "qa-m2": { name: "LOADTEST-feat-m2", email: "m2@example.invalid", approved: true, role: "leader", leaderOf: ["LOADTEST DM Group"] },
+  "qa-m3": { name: "LOADTEST-feat-m3", email: "m3@example.invalid", approved: true, role: "leader", leaderOf: ["LOADTEST DM Group"] },
 };
 const CID12 = "qa-m1__qa-m2";
 const CID13 = "qa-m1__qa-m3";
