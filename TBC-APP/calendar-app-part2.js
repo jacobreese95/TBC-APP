@@ -38,6 +38,7 @@ if(F)F.setBusy(saveBtn,false);
 }
 }
 async function tbcAddEventInner(){
+var F=window.TBCForm;
 const date=document.getElementById('event-date').value;
 const timeEl=document.getElementById('event-time');
 const time=(timeEl&&timeEl.value)?timeEl.value:'';
@@ -59,7 +60,7 @@ else{title=selectedPeople.map(p=>p.name).join(', ')+(song?' — '+song:'');}
 const isAdmin=currentProfile.role==='admin';
 const leaderOf=currentProfile.leaderOf||[];
 if(editingEventId){
-var existing=allEvents.find(function(e){return e.id===editingEventId});
+var existing=allEvents.find(function(e){return e.id===editingEventId||e.seriesId===editingEventId});
 if(!existing||!canEditEvent(existing)){if(F)F.status('eventFormStatus','You cannot edit this event.','error');else alert('You cannot edit this event.');return}
 }else if(!isAdmin&&!leaderOf.includes(ministry)){if(F)F.status('eventFormStatus','You can only create events for ministries you lead.','error');else alert('You can only create events for ministries you lead.');return}
 if(isSchedule&&ministry!=='Media'&&ministry!=='Nursery'&&ministry!=='Sentry'&&!selectedPeople.length){if(F)F.fieldError('personSearch','Please assign at least one person for this schedule.');else alert('Please assign at least one person for this schedule.');return}
