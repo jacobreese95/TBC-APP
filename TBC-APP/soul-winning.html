@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Permissions-Policy" content="geolocation=(self)">
     <title>Soul Winning - TBC Church App</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -160,13 +161,15 @@
                 <button type="button" id="mapStyleLight" class="active" onclick="setSoulMapStyle('light')">Light map</button>
                 <button type="button" id="mapStyleDark" onclick="setSoulMapStyle('dark')">Dark map</button>
             </div>
+            <button type="button" class="menu-btn" id="locateMeBtn" onclick="locateMe()">Locate me</button>
             <div class="map-tools" id="mapTools">
-                <p class="map-hint">Leaders: tap Draw area, tap the map to add corners, then Finish area. Existing areas can be removed from the list below.</p>
+                <p class="map-hint">Leaders: tap Draw area, tap streets to snap the boundary, then Finish area. Use Straight line where no street exists. Existing areas can be re-snapped or removed below.</p>
                 <div class="draw-actions">
                     <button type="button" class="menu-btn" onclick="startTerritoryDraw()">Draw area</button>
                     <button type="button" class="btn-secondary menu-btn" onclick="undoTerritoryVertex()">Undo point</button>
                     <button type="button" class="menu-btn" onclick="finishTerritoryDraw()">Finish area</button>
                     <button type="button" class="btn-secondary menu-btn" onclick="cancelTerritoryDrawMode()">Cancel draw</button>
+                    <button type="button" class="btn-secondary menu-btn" id="straightLineToggle" onclick="toggleStraightLineDraw()">Straight line</button>
                 </div>
             </div>
             <div id="map"></div>
@@ -241,6 +244,7 @@
     <script src="soul-map-config.js"></script>
     <script src="soul-map.js"></script>
     <script src="soul-houses.js"></script>
+    <script src="soul-streets.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>

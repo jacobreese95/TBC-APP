@@ -11,6 +11,10 @@ var pinLat = null, pinLng = null;
 var territoryFilter = 'all';
 var myAssignments = [];
 var mapsReady = null;
+var pendingStreetSnap = null;
+var editingTerritoryId = null;
+var selectedTerritoryId = null;
+var straightLineDraw = false;
 var houses = [];
 var currentHouseId = null;
 var houseVisits = [];
@@ -148,6 +152,8 @@ function initMaps() {
     },
     onTerritoryClick: function (feature, lngLat) {
       var id = feature.properties && feature.properties.id;
+      selectedTerritoryId = id || null;
+      renderTerritoriesOnMap();
       var t = territories.find(function (x) { return x.id === id; });
       if (!t || !soulMap.map) return;
       soulMap.popup.setLngLat(lngLat).setHTML(
@@ -158,8 +164,13 @@ function initMaps() {
       ).addTo(soulMap.map);
     }
   });
-  soulMap.onDrawComplete = function (pts) {
+  soulMap.onDrawComplete = function (pts, snap) {
     pendingShape = pts;
+    pendingStreetSnap = snap || null;
+    if (editingTerritoryId) {
+      saveResnappedTerritory(pts, snap);
+      return;
+    }
     openTerritoryModal();
   };
 
@@ -192,8 +203,68 @@ function setupDraw() {
 function startTerritoryDraw() {
   if (!soulMap) return;
   switchTab('map');
+  editingTerritoryId = null;
+  soulMap.setStraightLine(straightLineDraw);
   soulMap.startDraw();
-  showToast('Tap the map to add corners, then Finish area');
+  showToast(straightLineDraw ? 'Straight-line mode: tap corners, then Finish area' : 'Tap streets to snap the area, then Finish area');
+}
+
+function toggleStraightLineDraw() {
+  straightLineDraw = !straightLineDraw;
+  if (soulMap) soulMap.setStraightLine(straightLineDraw);
+  var btn = document.getElementById('straightLineToggle');
+  if (btn) btn.classList.toggle('active', straightLineDraw);
+  showToast(straightLineDraw ? 'Straight-line fallback on' : 'Street snapping on');
+}
+
+function resnapTerritory(id) {
+  if (!soulMap || !canManageTerritories()) return;
+  var t = territories.find(function (x) { return x.id === id; });
+  if (!t || !t.points || t.points.length < 3) return;
+  switchTab('map');
+  editingTerritoryId = id;
+  soulMap.setStraightLine(straightLineDraw);
+  soulMap.startDraw(t.points);
+  showToast('Re-snapping this area. Adjust taps if needed, then Finish area');
+}
+
+async function saveResnappedTerritory(pts, snap) {
+  var id = editingTerritoryId;
+  editingTerritoryId = null;
+  if (!id || !pts || pts.length < 3) return;
+  var payload = {
+    points: pts,
+    streetSnap: {
+      version: 1,
+      segments: (snap && snap.segments) || [],
+      snappedAt: firebase.firestore.FieldValue.serverTimestamp(),
+      snappedByUid: auth.currentUser.uid
+    }
+  };
+  var corridor = window.SoulStreets ? SoulStreets.corridorFromPoints(pts) : null;
+  if (corridor) payload.corridorGeoJSON = corridor;
+  try {
+    await db.collection('soulWinningTerritories').doc(id).update(payload);
+    showToast('Area re-snapped to streets');
+  } catch (err) {
+    showToast('Could not update area: ' + err.message);
+  }
+}
+
+function locateMe() {
+  if (!navigator.geolocation) {
+    showToast('Location is not available in this browser');
+    return;
+  }
+  showToast('Finding your location…');
+  navigator.geolocation.getCurrentPosition(function (pos) {
+    var lat = pos.coords.latitude, lng = pos.coords.longitude;
+    if (soulMap) soulMap.setLocate(lat, lng, pos.coords.accuracy || 0);
+    showToast('Location found');
+  }, function (err) {
+    var msg = (err && err.code === 1) ? 'Location permission denied' : 'Could not get your location';
+    showToast(msg);
+  }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 10000 });
 }
 
 function finishTerritoryDraw() {
@@ -367,7 +438,8 @@ function renderTerritoriesList() {
     }).join('<br>');
     var mine = isAssignedToMe(t) ? ' <span class="badge open">Yours</span>' : '';
     var del = canManageTerritories()
-      ? '<button type="button" class="btn-secondary menu-btn" style="margin-top:8px" onclick="deleteTerritory(\'' + escapeJsSq(t.id) + '\')">Remove area</button>'
+      ? '<button type="button" class="btn-secondary menu-btn" style="margin-top:8px" onclick="resnapTerritory(\'' + escapeJsSq(t.id) + '\')">Re-snap to streets</button>' +
+        '<button type="button" class="btn-secondary menu-btn" style="margin-top:8px" onclick="deleteTerritory(\'' + escapeJsSq(t.id) + '\')">Remove area</button>'
       : '';
     return '<div class="territory-item">' +
       '<h3>' + escapeHtml(t.name || 'Area') + mine + '</h3>' +
@@ -385,13 +457,17 @@ function territoryFeatures(list) {
     var ring = t.points.map(function (p) { return [p.lng, p.lat]; });
     var first = ring[0], last = ring[ring.length - 1];
     if (first[0] !== last[0] || first[1] !== last[1]) ring.push(first);
+    var status = t.status || 'open';
+    var color = status === 'completed' ? '#27ae60' : (isAssignedToMe(t) ? '#8845a5' : '#4f7394');
     return {
       type: 'Feature',
       properties: {
         id: t.id,
         name: t.name || 'Area',
         mine: isAssignedToMe(t),
-        status: t.status || 'open'
+        selected: selectedTerritoryId === t.id,
+        status: status,
+        color: color
       },
       geometry: { type: 'Polygon', coordinates: [ring] }
     };
@@ -419,6 +495,8 @@ function openTerritoryModal() {
 }
 function cancelTerritoryDraw() {
   pendingShape = null;
+  pendingStreetSnap = null;
+  editingTerritoryId = null;
   terrSelected = [];
   if (soulMap) soulMap.cancelDraw();
   document.getElementById('territoryModal').classList.remove('open');
@@ -491,6 +569,12 @@ async function saveTerritory() {
       name: name,
       notes: notes,
       points: pendingShape,
+      streetSnap: pendingStreetSnap ? {
+        version: 1,
+        segments: pendingStreetSnap.segments || [],
+        snappedAt: firebase.firestore.FieldValue.serverTimestamp(),
+        snappedByUid: auth.currentUser.uid
+      } : null,
       assignedPeople: terrSelected.map(function (p) { return { uid: p.uid, name: p.name, responseStatus: 'pending' }; }),
       assignedUids: terrSelected.map(function (p) { return p.uid; }),
       status: 'open',
@@ -513,6 +597,11 @@ async function saveTerritory() {
       });
     }
     showToast('Area assigned — notifications sent');
+    var corridor = window.SoulStreets ? SoulStreets.corridorFromPoints(pendingShape) : null;
+    if (corridor) {
+      try { await ref.update({ corridorGeoJSON: corridor }); } catch (e) { console.warn('corridor', e); }
+    }
+    pendingStreetSnap = null;
     cancelTerritoryDraw();
     switchTab('map');
   } catch (err) {

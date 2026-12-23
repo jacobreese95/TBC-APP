@@ -4,7 +4,7 @@
 
   var BUILDING_LAYERS = ['building', 'building-outline'];
   var STREET_LAYERS = ['road-motorway', 'road-major', 'road-minor', 'road-path', 'road-label'];
-  var OVERLAY_SOURCES = ['soul-territories', 'soul-leads', 'soul-houses', 'soul-draw', 'soul-highlight'];
+  var OVERLAY_SOURCES = ['soul-territories', 'soul-leads', 'soul-houses', 'soul-draw', 'soul-highlight', 'soul-locate'];
 
   function cfg() {
     return root.SOUL_MAP_CONFIG || {};
@@ -97,8 +97,8 @@
         type: 'fill',
         source: 'soul-territories',
         paint: {
-          'fill-color': ['case', ['==', ['get', 'mine'], true], '#8845a5', '#4f7394'],
-          'fill-opacity': ['case', ['==', ['get', 'mine'], true], 0.35, 0.2]
+          'fill-color': ['coalesce', ['get', 'color'], '#4f7394'],
+          'fill-opacity': ['case', ['==', ['get', 'selected'], true], 0.28, ['==', ['get', 'mine'], true], 0.18, 0.12]
         }
       });
     }
@@ -108,8 +108,10 @@
         type: 'line',
         source: 'soul-territories',
         paint: {
-          'line-color': ['case', ['==', ['get', 'mine'], true], '#8845a5', '#4f7394'],
-          'line-width': 2
+          'line-color': ['coalesce', ['get', 'color'], '#4f7394'],
+          'line-width': ['case', ['==', ['get', 'selected'], true], 4, 2.5],
+          'line-blur': 1.6,
+          'line-opacity': 0.85
         }
       });
     }
@@ -150,6 +152,24 @@
           'circle-stroke-width': 2,
           'circle-stroke-color': '#ffffff'
         }
+      });
+    }
+    if (!map.getLayer('soul-locate-accuracy')) {
+      map.addLayer({
+        id: 'soul-locate-accuracy',
+        type: 'fill',
+        source: 'soul-locate',
+        filter: ['==', ['geometry-type'], 'Polygon'],
+        paint: { 'fill-color': '#2b7de9', 'fill-opacity': 0.15 }
+      });
+    }
+    if (!map.getLayer('soul-locate-dot')) {
+      map.addLayer({
+        id: 'soul-locate-dot',
+        type: 'circle',
+        source: 'soul-locate',
+        filter: ['==', ['geometry-type'], 'Point'],
+        paint: { 'circle-radius': 7, 'circle-color': '#2b7de9', 'circle-stroke-width': 2, 'circle-stroke-color': '#fff' }
       });
     }
     if (!map.getLayer('soul-houses-circle')) {
@@ -245,6 +265,10 @@
     this.pinMarker = null;
     this.drawing = false;
     this.drawPoints = [];
+    this.drawAnchors = [];
+    this.drawSegments = [];
+    this.straightLine = false;
+    this.streetGraph = null;
     this._ready = null;
     this._styleWaiters = [];
   }
@@ -420,30 +444,102 @@
     });
   };
 
-  SoulMap.prototype.startDraw = function () {
+  SoulMap.prototype.setStraightLine = function (on) {
+    this.straightLine = !!on;
+  };
+
+  SoulMap.prototype._rebuildStreetGraph = function () {
+    if (!root.SoulStreets) { this.streetGraph = null; return; }
+    var feats = root.SoulStreets.featuresFromMap(this.map);
+    this.streetGraph = root.SoulStreets.buildGraph(feats);
+  };
+
+  SoulMap.prototype.startDraw = function (seedPoints) {
     this.drawing = true;
     this.drawPoints = [];
-    this._renderDraw();
+    this.drawAnchors = [];
+    this.drawSegments = [];
+    this._rebuildStreetGraph();
     if (this.map) this.map.doubleClickZoom.disable();
     if (this.map) this.map.getCanvas().style.cursor = 'crosshair';
+    var self = this;
+    (seedPoints || []).forEach(function (p) {
+      self._addDrawVertex({ lat: p.lat, lng: p.lng });
+    });
+    this._renderDraw();
   };
 
   SoulMap.prototype.cancelDraw = function () {
     this.drawing = false;
     this.drawPoints = [];
+    this.drawAnchors = [];
+    this.drawSegments = [];
     this._renderDraw();
     if (this.map) this.map.doubleClickZoom.enable();
     if (this.map) this.map.getCanvas().style.cursor = '';
   };
 
   SoulMap.prototype.undoDrawVertex = function () {
-    this.drawPoints.pop();
+    if (!this.drawAnchors.length) return;
+    this.drawAnchors.pop();
+    this._rebuildDrawPath();
+  };
+
+  SoulMap.prototype._snapTap = function (lngLat) {
+    var raw = { lat: lngLat.lat, lng: lngLat.lng, snapped: false };
+    if (this.straightLine || !root.SoulStreets || !this.streetGraph) return raw;
+    if (!this.streetGraph.edges.length) this._rebuildStreetGraph();
+    var snap = root.SoulStreets.snapPoint(this.streetGraph, lngLat.lng, lngLat.lat, 50);
+    if (!snap) return raw;
+    var nodeId = root.SoulStreets.ensureNode(this.streetGraph, snap);
+    return { lat: snap.lat, lng: snap.lng, snapped: true, nodeId: nodeId, wayId: snap.wayId || snap.name || null, name: snap.name || null };
+  };
+
+  SoulMap.prototype._pathBetween = function (from, to) {
+    if (this.straightLine || !from.snapped || !to.snapped || !root.SoulStreets || !this.streetGraph) {
+      return { points: [{ lat: from.lat, lng: from.lng }, { lat: to.lat, lng: to.lng }], ways: [{ wayId: null, name: 'straight' }] };
+    }
+    var path = root.SoulStreets.shortestPath(this.streetGraph, from.nodeId, to.nodeId);
+    if (!path || !path.points.length) {
+      return { points: [{ lat: from.lat, lng: from.lng }, { lat: to.lat, lng: to.lng }], ways: [{ wayId: null, name: 'straight' }] };
+    }
+    return path;
+  };
+
+  SoulMap.prototype._rebuildDrawPath = function () {
+    this.drawPoints = [];
+    this.drawSegments = [];
+    if (!this.drawAnchors.length) {
+      this._renderDraw();
+      return;
+    }
+    this.drawPoints.push({ lat: this.drawAnchors[0].lat, lng: this.drawAnchors[0].lng });
+    for (var i = 1; i < this.drawAnchors.length; i++) {
+      var path = this._pathBetween(this.drawAnchors[i - 1], this.drawAnchors[i]);
+      var fromIdx = this.drawPoints.length - 1;
+      for (var j = 1; j < path.points.length; j++) this.drawPoints.push(path.points[j]);
+      var way = (path.ways && path.ways[0]) || {};
+      this.drawSegments.push({
+        wayId: way.wayId || way.name || null,
+        name: way.name || null,
+        fromIdx: fromIdx,
+        toIdx: this.drawPoints.length - 1
+      });
+    }
     this._renderDraw();
   };
 
   SoulMap.prototype._addDrawVertex = function (lngLat) {
-    this.drawPoints.push({ lat: lngLat.lat, lng: lngLat.lng });
-    this._renderDraw();
+    this.drawAnchors.push(this._snapTap(lngLat));
+    this._rebuildDrawPath();
+  };
+
+  SoulMap.prototype.getStreetSnap = function () {
+    return {
+      version: 1,
+      segments: this.drawSegments.slice(),
+      anchors: this.drawAnchors.map(function (a) { return { lat: a.lat, lng: a.lng, snapped: !!a.snapped }; })
+    };
   };
 
   SoulMap.prototype._renderDraw = function () {
@@ -469,11 +565,46 @@
 
   SoulMap.prototype.finishDraw = function () {
     if (!this.drawing) return null;
-    if (this.drawPoints.length < 3) return null;
+    if (this.drawAnchors.length < 3) return null;
+    var close = this._pathBetween(this.drawAnchors[this.drawAnchors.length - 1], this.drawAnchors[0]);
+    var fromIdx = this.drawPoints.length - 1;
+    for (var j = 1; j < close.points.length; j++) this.drawPoints.push(close.points[j]);
+    var way = (close.ways && close.ways[0]) || {};
+    this.drawSegments.push({
+      wayId: way.wayId || way.name || null,
+      name: way.name || null,
+      fromIdx: fromIdx,
+      toIdx: this.drawPoints.length - 1
+    });
     var pts = this.drawPoints.slice();
+    if (pts.length > 1) {
+      var a = pts[0], b = pts[pts.length - 1];
+      if (a.lat === b.lat && a.lng === b.lng) pts.pop();
+    }
+    var snap = this.getStreetSnap();
     this.cancelDraw();
-    if (this.onDrawComplete) this.onDrawComplete(pts);
+    if (this.onDrawComplete) this.onDrawComplete(pts, snap);
     return pts;
+  };
+
+  SoulMap.prototype.setLocate = function (lat, lng, accuracy) {
+    var self = this;
+    this.whenReady().then(function () {
+      ensureOverlaySources(self.map);
+      var features = [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [lng, lat] } }];
+      if (accuracy && accuracy > 0) {
+        var ring = [];
+        var dLat = accuracy / 111320;
+        var dLng = accuracy / (111320 * Math.cos(lat * Math.PI / 180) || 1);
+        for (var i = 0; i <= 32; i++) {
+          var ang = (i / 32) * Math.PI * 2;
+          ring.push([lng + dLng * Math.cos(ang), lat + dLat * Math.sin(ang)]);
+        }
+        features.push({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } });
+      }
+      setGeoJson(self.map, 'soul-locate', { type: 'FeatureCollection', features: features });
+      self.map.easeTo({ center: [lng, lat], zoom: Math.max(self.map.getZoom(), 15) });
+    });
   };
 
   SoulMap.prototype.findRendered = function (kind) {
