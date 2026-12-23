@@ -59,9 +59,24 @@ export default {
 
     const url = new URL(request.url);
 
+    // CORS preflight for any /api/* route (POST /api/push/send keeps its own handler below).
+    if (request.method === 'OPTIONS' && url.pathname.startsWith('/api/') && url.pathname !== '/api/push/send') {
+      const isPublicFeed = url.pathname === '/api/public-events';
+      const headers = Object.assign(
+        {
+          'Access-Control-Allow-Methods': isPublicFeed ? 'GET, HEAD, OPTIONS' : 'GET, HEAD, POST, OPTIONS',
+          'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Reminder-Secret',
+          'Access-Control-Max-Age': '86400',
+          'X-Content-Type-Options': 'nosniff'
+        },
+        corsHeaders(request, isPublicFeed ? { publicRead: true } : undefined),
+      );
+      return new Response(null, { status: 204, headers });
+    }
+
     // Health check — confirms this worker.js is the active entrypoint
     if (url.pathname === '/api/health') {
-      return json({ ok: true, worker: 'tbc-app', hasAssets: !!env.ASSETS }, 200);
+      return json({ ok: true, worker: 'tbc-app', hasAssets: !!env.ASSETS }, 200, null, corsHeaders(request));
     }
 
     if (url.pathname.startsWith('/api/youtube/')) {
@@ -69,21 +84,22 @@ export default {
     }
 
     if (url.pathname === '/api/webster1828' || url.pathname.startsWith('/api/webster1828/')) {
-      return proxyWebster1828(url);
+      return proxyWebster1828(url, request);
     }
 
     if (url.pathname === '/api/push/send') {
       return handlePushSend(request, env);
     }
     if (url.pathname === '/api/push/run-reminders') {
-      if (request.method !== 'POST') return json({ error: 'POST only' }, 405);
+      const cors = corsHeaders(request);
+      if (request.method !== 'POST') return json({ error: 'POST only' }, 405, null, cors);
       const given = request.headers.get('X-Reminder-Secret') || '';
       // P-7: constant-time comparison. Still fails closed when the secret is not configured.
       const secretOk = !!env.REMINDER_TRIGGER_SECRET && given !== '' && await constantTimeEqual(given, env.REMINDER_TRIGGER_SECRET);
-      if (!secretOk) return json({ error: 'Forbidden' }, 403);
-      try { return json(await runEventReminders(env, Date.now()), 200); }
+      if (!secretOk) return json({ error: 'Forbidden' }, 403, null, cors);
+      try { return json(await runEventReminders(env, Date.now()), 200, null, cors); }
       // P-8: log only the message; return a generic body.
-      catch (err) { console.error('run reminders failed', err && err.message); return json({ ok: false, error: 'reminders failed' }, 502); }
+      catch (err) { console.error('run reminders failed', err && err.message); return json({ ok: false, error: 'reminders failed' }, 502, null, cors); }
     }
 
     if (url.pathname === '/api/public-events') {
@@ -91,7 +107,7 @@ export default {
     }
 
     if (url.pathname === '/api/push/status') {
-      return json({ ok: true, configured: !!env.FCM_SERVICE_ACCOUNT, compatMode: String(env.PUSH_COMPAT_MODE || '').toLowerCase() === 'true' }, 200);
+      return json({ ok: true, configured: !!env.FCM_SERVICE_ACCOUNT, compatMode: String(env.PUSH_COMPAT_MODE || '').toLowerCase() === 'true' }, 200, null, corsHeaders(request));
     }
 
     if (env.ASSETS) {
@@ -101,18 +117,19 @@ export default {
   }
 };
 
-async function proxyWebster1828(url) {
+async function proxyWebster1828(url, request) {
+  const cors = corsHeaders(request);
   let word = (url.searchParams.get('word') || '').trim();
   if (!word && url.pathname.startsWith('/api/webster1828/')) {
     try {
       word = decodeURIComponent(url.pathname.replace(/^\/api\/webster1828\/?/, '') || '');
     } catch {
-      return json({ error: 'Missing or invalid word' }, 400);
+      return json({ error: 'Missing or invalid word' }, 400, null, cors);
     }
   }
   word = word.replace(/[^a-zA-Z'\-\s]/g, ' ').trim().split(/\s+/)[0] || '';
   if (!word || word.length > 40) {
-    return json({ error: 'Missing or invalid word' }, 400);
+    return json({ error: 'Missing or invalid word' }, 400, null, cors);
   }
 
   const target =
@@ -128,7 +145,9 @@ async function proxyWebster1828(url) {
     if (!res.ok) {
       return json(
         { word: word, found: false, error: 'Dictionary lookup failed (' + res.status + ')' },
-        200
+        200,
+        null,
+        cors
       );
     }
     const html = await res.text();
@@ -142,14 +161,17 @@ async function proxyWebster1828(url) {
         source: "Webster's 1828"
       },
       200,
-      'public, max-age=86400'
+      'public, max-age=86400',
+      cors
     );
   } catch (err) {
     // F-3: generic error body; details only in the log.
     console.error('webster proxy failed', err && err.message);
     return json(
       { word: word, found: false, error: 'Webster proxy failed' },
-      502
+      502,
+      null,
+      cors
     );
   }
 }
@@ -206,24 +228,24 @@ const YT_ALLOWED = {
 };
 const YT_TIMEOUT_MS = 10000;
 
-function ytError(message, status) {
-  return json({ error: { message } }, status, 'no-store');
+function ytError(message, status, request) {
+  return json({ error: { message } }, status, 'no-store', corsHeaders(request));
 }
 
 async function proxyYouTube(url, env, request) {
-  if (request && request.method !== 'GET') return ytError('GET only', 405);
+  if (request && request.method !== 'GET') return ytError('GET only', 405, request);
   const key = env.YOUTUBE_API_KEY;
-  if (!key) return ytError('Sermons are not configured on the server', 503);
+  if (!key) return ytError('Sermons are not configured on the server', 503, request);
 
   const rest = url.pathname.replace(/^\/api\/youtube\/?/, '').replace(/\/+$/, '');
   if (!rest || rest.includes('/') || !Object.prototype.hasOwnProperty.call(YT_ALLOWED, rest)) {
-    return ytError('Invalid YouTube API path', 400);
+    return ytError('Invalid YouTube API path', 400, request);
   }
   const allowedParams = YT_ALLOWED[rest];
   for (const name of url.searchParams.keys()) {
     // A client-supplied key is ignored; anything else unknown is refused.
     if (name.toLowerCase() === 'key') continue;
-    if (!allowedParams.includes(name)) return ytError('Unsupported YouTube API parameter', 400);
+    if (!allowedParams.includes(name)) return ytError('Unsupported YouTube API parameter', 400, request);
   }
 
   const gUrl = new URL('https://www.googleapis.com/youtube/v3/' + rest);
@@ -251,10 +273,10 @@ async function proxyYouTube(url, env, request) {
     if (!res.ok) {
       // Generic body: never forward Google's error payload. Log only the status.
       console.error('youtube proxy upstream status', res.status, rest);
-      return ytError('YouTube is unavailable right now', res.status >= 500 ? 502 : res.status);
+      return ytError('YouTube is unavailable right now', res.status >= 500 ? 502 : res.status, request);
     }
     let parsed;
-    try { parsed = JSON.parse(body); } catch (e) { return ytError('YouTube is unavailable right now', 502); }
+    try { parsed = JSON.parse(body); } catch (e) { return ytError('YouTube is unavailable right now', 502, request); }
     // Live status changes quickly; completed streams and video details can be cached longer.
     const live = rest === 'search' && url.searchParams.get('eventType') === 'live';
     const ttl = live ? 60 : 300;
@@ -266,21 +288,55 @@ async function proxyYouTube(url, env, request) {
     return out;
   } catch (err) {
     console.error('youtube proxy failed', err && err.name === 'AbortError' ? 'timeout' : (err && err.message));
-    return ytError('YouTube is unavailable right now', 502);
+    return ytError('YouTube is unavailable right now', 502, request);
   } finally {
     if (timer) clearTimeout(timer);
   }
 }
 
-function json(obj, status, cache) {
-  return new Response(JSON.stringify(obj), {
-    status: status || 200,
-    headers: {
+// Allowed browser origins for non-public /api/* endpoints.
+// /api/public-events intentionally keeps Access-Control-Allow-Origin: * as a public read-only calendar feed.
+const ALLOWED_ORIGINS = new Set([
+  'https://tbc-app.jacobreese95.workers.dev',
+  'https://tbc-website.jacobreese95.workers.dev',
+  'https://tbc-academy.jacobreese95.workers.dev',
+  'https://generation-one.jacobreese95.workers.dev',
+  'https://tbcwichita.com',
+  'https://www.tbcwichita.com',
+  'https://generationoneict.com',
+  'https://www.generationoneict.com'
+]);
+
+// Local dev (wrangler dev / Playwright on any port). Plain http on loopback only.
+const LOCAL_DEV_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/;
+function isLocalDevOrigin(origin) {
+  return LOCAL_DEV_ORIGIN.test(origin);
+}
+
+function corsHeaders(request, opts) {
+  if (opts && opts.publicRead) {
+    return { 'Access-Control-Allow-Origin': '*' };
+  }
+  const origin = request && request.headers ? request.headers.get('Origin') : null;
+  const headers = { Vary: 'Origin' };
+  if (origin && (ALLOWED_ORIGINS.has(origin) || isLocalDevOrigin(origin))) {
+    headers['Access-Control-Allow-Origin'] = origin;
+  }
+  return headers;
+}
+
+function json(obj, status, cache, extraHeaders) {
+  const headers = Object.assign(
+    {
       'Content-Type': 'application/json',
       'Cache-Control': cache || 'no-store',
-      'X-Content-Type-Options': 'nosniff',
-      'Access-Control-Allow-Origin': '*'
-    }
+      'X-Content-Type-Options': 'nosniff'
+    },
+    extraHeaders || {}
+  );
+  return new Response(JSON.stringify(obj), {
+    status: status || 200,
+    headers
   });
 }
 
@@ -524,34 +580,36 @@ async function chatMessageById(room, messageId, senderUid, tok, nowMs) {
 }
 
 async function handlePushSend(request, env) {
+  const cors = corsHeaders(request);
   if (request.method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' } });
+    const headers = Object.assign({ 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' }, cors);
+    return new Response(null, { status: 204, headers });
   }
-  if (request.method !== 'POST') return json({ error: 'POST only' }, 405);
+  if (request.method !== 'POST') return json({ error: 'POST only' }, 405, null, cors);
 
   const authz = request.headers.get('Authorization') || '';
   const idToken = authz.startsWith('Bearer ') ? authz.slice(7) : '';
   let claims = null;
   try { claims = await verifyFirebaseIdToken(idToken); } catch (e) { claims = null; }
-  if (!claims) return json({ ok: false, error: 'Invalid or missing Firebase ID token' }, 401);
+  if (!claims) return json({ ok: false, error: 'Invalid or missing Firebase ID token' }, 401, null, cors);
   const senderUid = claims.sub;
 
   let body = {};
-  try { body = await request.json(); } catch (e) { return json({ ok: false, error: 'Invalid JSON' }, 400); }
+  try { body = await request.json(); } catch (e) { return json({ ok: false, error: 'Invalid JSON' }, 400, null, cors); }
   const kind = String(body.kind || '');
-  if (!['dm', 'chat', 'event'].includes(kind)) return json({ ok: false, error: 'Unknown kind' }, 400);
+  if (!['dm', 'chat', 'event'].includes(kind)) return json({ ok: false, error: 'Unknown kind' }, 400, null, cors);
 
   if (!env.FCM_SERVICE_ACCOUNT) {
-    return json({ ok: true, configured: false, sent: 0, reason: 'FCM_SERVICE_ACCOUNT secret is not set' }, 200);
+    return json({ ok: true, configured: false, sent: 0, reason: 'FCM_SERVICE_ACCOUNT secret is not set' }, 200, null, cors);
   }
   let sa;
-  try { sa = JSON.parse(env.FCM_SERVICE_ACCOUNT); } catch (e) { return json({ ok: false, configured: false, error: 'FCM_SERVICE_ACCOUNT is not valid JSON' }, 500); }
+  try { sa = JSON.parse(env.FCM_SERVICE_ACCOUNT); } catch (e) { return json({ ok: false, configured: false, error: 'FCM_SERVICE_ACCOUNT is not valid JSON' }, 500, null, cors); }
 
   const compat = String(env.PUSH_COMPAT_MODE || '').toLowerCase() === 'true';
   try {
     const tok = await getServiceAccountToken(sa);
     const sender = await fsGet('users/' + senderUid, tok);
-    if (!isApproved(sender)) return json({ ok: false, error: 'Sender is not an approved member' }, 403);
+    if (!isApproved(sender)) return json({ ok: false, error: 'Sender is not an approved member' }, 403, null, cors);
     const senderName = (sender && (sender.name || sender.email)) || 'A member';
 
     let recipients = [];
@@ -560,10 +618,10 @@ async function handlePushSend(request, env) {
     if (kind === 'dm') {
       const toUid = String(body.toUid || '');
       const cid = String(body.cid || '');
-      if (!toUid || !cid || cid !== [senderUid, toUid].sort().join('__')) return json({ ok: false, error: 'Bad conversation' }, 400);
+      if (!toUid || !cid || cid !== [senderUid, toUid].sort().join('__')) return json({ ok: false, error: 'Bad conversation' }, 400, null, cors);
       // F-2: a missing messageId is rejected before any Firestore read.
       const dmId = typeof body.messageId === 'string' ? body.messageId.trim() : '';
-      if (!dmId) return json({ ok: false, error: 'messageId is required' }, 400);
+      if (!dmId) return json({ ok: false, error: 'messageId is required' }, 400, null, cors);
       // confirm a message from this sender exists in the thread (prevents spoofed pushes)
       // The app writes DMs to conversations/{cid}/messages. Also accept a legacy compat-mode
       // message in top-level messages/{id} so pushes keep working for older clients.
@@ -575,14 +633,14 @@ async function handlePushSend(request, env) {
         const m = await fsGet('messages/' + mid, tok);
         if (m && m.kind === 'dm' && m.senderId === senderUid && m.cid === cid) dmMsg = m;
       }
-      if (!dmMsg) return json({ ok: false, error: 'Message not found' }, 404);
+      if (!dmMsg) return json({ ok: false, error: 'Message not found' }, 404, null, cors);
       // F-2: same 5-minute max age as chat, so an old DM messageId cannot be replayed later.
       if (!messageIsRecent(dmMsg, Date.now(), CHAT_MESSAGE_MAX_AGE_MS)) {
-        return json({ ok: false, error: 'Message is not recent' }, 404);
+        return json({ ok: false, error: 'Message is not recent' }, 404, null, cors);
       }
       // P-2: one push per DM message, and a per-sender limit.
       if (!messageDupLimit('dm:' + cid + ':' + dmId)) {
-        return json({ ok: true, configured: true, duplicate: true, sent: 0 }, 200);
+        return json({ ok: true, configured: true, duplicate: true, sent: 0 }, 200, null, cors);
       }
       if (!dmSendLimit(senderUid)) return json({ ok: false, error: 'Too many message notifications; try again later' }, 429);
       // P-4: only approved recipients get DM pushes.
@@ -593,18 +651,18 @@ async function handlePushSend(request, env) {
       link = '/messages.html?to=' + encodeURIComponent(senderUid);
     } else if (kind === 'chat') {
       const room = String(body.room || '');
-      if (!PUSH_ROOMS.includes(room)) return json({ ok: false, error: 'Unknown room' }, 400);
+      if (!PUSH_ROOMS.includes(room)) return json({ ok: false, error: 'Unknown room' }, 400, null, cors);
       // P-1: the sender must be allowed in the room, the same way firestore.rules canUseRoom decides.
-      if (!canUseRoom(sender, room)) return json({ ok: false, error: 'Not a member of this room' }, 403);
+      if (!canUseRoom(sender, room)) return json({ ok: false, error: 'Not a member of this room' }, 403, null, cors);
       // F-1: the client sends the id of the message it just saved.
       const chatId = typeof body.messageId === 'string' ? body.messageId.trim() : '';
-      if (!chatId) return json({ ok: false, error: 'messageId is required' }, 400);
+      if (!chatId) return json({ ok: false, error: 'messageId is required' }, 400, null, cors);
       // P-1: and that message must be the sender's own and recent (the client calls this right after saving one).
       const chatMsg = await chatMessageById(room, chatId, senderUid, tok, Date.now());
-      if (!chatMsg) return json({ ok: false, error: 'No recent message from this sender in this room' }, 404);
+      if (!chatMsg) return json({ ok: false, error: 'No recent message from this sender in this room' }, 404, null, cors);
       // P-2: one push per chat message (replays and retries are ignored), plus a per-sender limit.
       if (!messageDupLimit('chat:' + room + ':' + chatMsg.id)) {
-        return json({ ok: true, configured: true, duplicate: true, sent: 0 }, 200);
+        return json({ ok: true, configured: true, duplicate: true, sent: 0 }, 200, null, cors);
       }
       if (!chatSendLimit(senderUid)) return json({ ok: false, error: 'Too many message notifications; try again later' }, 429);
       const users = await fsRunQuery({ from: [{ collectionId: 'users' }], where: { fieldFilter: { field: { fieldPath: 'approved' }, op: 'EQUAL', value: { booleanValue: true } } } }, tok);
@@ -620,10 +678,10 @@ async function handlePushSend(request, env) {
       link = '/chat-room.html?room=' + encodeURIComponent(room);
     } else if (kind === 'event') {
       const ev = await fsGet('events/' + encodeURIComponent(String(body.eventId || '')), tok);
-      if (!ev) return json({ ok: false, error: 'Event not found' }, 404);
+      if (!ev) return json({ ok: false, error: 'Event not found' }, 404, null, cors);
       // Leaders of this event's ministry, or admins, only (leadership is per group).
       if (!canAnnounceEvent(sender, ev)) {
-        return json({ ok: false, error: 'Only leaders of this ministry or admins can announce this event' }, 403);
+        return json({ ok: false, error: 'Only leaders of this ministry or admins can announce this event' }, 403, null, cors);
       }
       const action = body.action === 'updated' ? 'updated' : 'created';
       if (!eventSendLimit(senderUid) || !eventDupLimit(ev.id + ':' + action)) {
@@ -661,11 +719,11 @@ async function handlePushSend(request, env) {
         }
       }
     }
-    return json({ ok: true, configured: true, recipients: recipients.length, targets: targets.length, sent, failed, pruned }, 200);
+    return json({ ok: true, configured: true, recipients: recipients.length, targets: targets.length, sent, failed, pruned }, 200, null, cors);
   } catch (err) {
     // P-8: don't expose upstream error details (paths, status codes) to the caller.
     console.error('push send failed', err && err.message);
-    return json({ ok: false, configured: true, error: 'push failed' }, 502);
+    return json({ ok: false, configured: true, error: 'push failed' }, 502, null, cors);
   }
 }
 
@@ -966,8 +1024,16 @@ function publicSafeEvent(ev) {
 }
 // Matches firestore.rules isPublicEvent(): only an explicit public == true is public.
 // Legacy Whole Church events without the flag stay private until an admin marks them public.
+// Also exclude QA/loadtest fixtures (explicit loadtest field or LOADTEST title prefix) so test
+// events never leak onto the public website calendar before or after launch.
+function isLoadtestEvent(ev) {
+  if (!ev) return false;
+  if (ev.loadtest) return true;
+  if (typeof ev.title === 'string' && /^LOADTEST\b/i.test(ev.title.trim())) return true;
+  return false;
+}
 function isPublicEvent(ev) {
-  return ev.public === true;
+  return ev.public === true && !isLoadtestEvent(ev);
 }
 
 // ?view=series: one entry per stored event doc (series are NOT expanded; clients such as
@@ -1061,6 +1127,7 @@ function publicFeedResponse(rows, url, now) {
 }
 
 async function handlePublicEvents(request, env, url) {
+  const publicCors = corsHeaders(request, { publicRead: true });
   if (!env.FCM_SERVICE_ACCOUNT) {
     try {
       const rows = await fsRunQuery({
@@ -1073,26 +1140,26 @@ async function handlePublicEvents(request, env, url) {
           }
         }
       }, null);
-      return json(publicFeedResponse(rows, url), 200, 'public, max-age=60');
+      return json(publicFeedResponse(rows, url), 200, 'public, max-age=60', publicCors);
     } catch (err) {
       if (err && (err.status === 401 || err.status === 403)) {
-        return json({ ok: true, configured: false, events: [], reason: 'Server credentials not configured; public reads need firestore.rules to allow public events' }, 200);
+        return json({ ok: true, configured: false, events: [], reason: 'Server credentials not configured; public reads need firestore.rules to allow public events' }, 200, null, publicCors);
       }
       // F-3: generic error body; details only in the log.
       console.error('public events failed', err && err.message);
-      return json({ ok: false, error: 'public events failed' }, 502);
+      return json({ ok: false, error: 'public events failed' }, 502, null, publicCors);
     }
   }
   let sa;
-  try { sa = JSON.parse(env.FCM_SERVICE_ACCOUNT); } catch (e) { return json({ ok: false, error: 'Server credentials invalid' }, 500); }
+  try { sa = JSON.parse(env.FCM_SERVICE_ACCOUNT); } catch (e) { return json({ ok: false, error: 'Server credentials invalid' }, 500, null, publicCors); }
   try {
     const tok = await getServiceAccountToken(sa);
     const all = await fsListAll('events', tok);
-    return json(publicFeedResponse(all, url), 200, 'public, max-age=60');
+    return json(publicFeedResponse(all, url), 200, 'public, max-age=60', publicCors);
   } catch (err) {
     // F-3: generic error body; details only in the log.
     console.error('public events failed', err && err.message);
-    return json({ ok: false, error: 'public events failed' }, 502);
+    return json({ ok: false, error: 'public events failed' }, 502, null, publicCors);
   }
 }
 

@@ -276,9 +276,9 @@ async function feed(docs, env = { FCM_SERVICE_ACCOUNT: SA }, query = '') {
     return (await res.json()).events;
   } finally { EVENTS_OVERRIDE = null; restore(); }
 }
-const monthly = { title: 'LOADTEST-feat Monthly 2nd Tue', ministry: 'Whole Church', public: true, date: '2027-01-12', time: null,
+const monthly = { title: 'Monthly 2nd Tue', ministry: 'Whole Church', public: true, date: '2027-01-12', time: null,
   recurrence: { freq: 'monthly', interval: 1, monthlyMode: 'nthWeekday', nth: 2, weekday: 2, until: null, count: null }, exceptions: {} };
-const daily = { title: 'LOADTEST-feat Daily 3x', ministry: 'Whole Church', public: true, date: '2027-01-20', time: null, recurEnd: '2027-01-22',
+const daily = { title: 'Daily 3x', ministry: 'Whole Church', public: true, date: '2027-01-20', time: null, recurEnd: '2027-01-22',
   recurrence: { freq: 'daily', interval: 1, until: null, count: 3 }, exceptions: {} };
 const LIVE_LIKE = [
   { id: '0xQjMVCDbcaG2Travmxh', ...daily }, { id: '3PaNmLqAanXmgvcHwHgD', ...monthly }, { id: '6IOc1dIAiGNEpuP6VLRb', ...monthly },
@@ -548,4 +548,18 @@ test('occurrences: the unauthenticated fallback expands the same way', async () 
 test('events.html has a guard against expanding occurrences twice', () => {
   const html = readFileSync(path.join(appDir, 'events.html'), 'utf8');
   assert.ok(/\(e\.recurrence \? series : plain\)/.test(html));
+});
+
+test('public feed excludes LOADTEST fixtures by title prefix or loadtest field (occurrences and series)', async () => {
+  const docs = [
+    { id: 'real1', title: 'Sunday Worship', ministry: 'Whole Church', public: true, date: '2027-01-10', time: '10:30' },
+    { id: 'ltTitle1', title: 'LOADTEST-feat Monthly 2nd Tue', ministry: 'Whole Church', public: true, date: '2027-01-12', time: null },
+    { id: 'ltTitle2', title: '  loadtest smoke event', ministry: 'Whole Church', public: true, date: '2027-01-13', time: null },
+    { id: 'ltBool', title: 'Normal Title', ministry: 'Whole Church', public: true, date: '2027-01-14', loadtest: true },
+    { id: 'ltStr', title: 'Another Title', ministry: 'Whole Church', public: true, date: '2027-01-15', loadtest: 'LOADTEST-feat' },
+  ];
+  const occ = await feed(docs);
+  assert.deepEqual(occ.map(e => e.id), ['real1']);
+  const ser = await feed(docs, undefined, '?view=series');
+  assert.deepEqual(ser.map(e => e.id), ['real1']);
 });
