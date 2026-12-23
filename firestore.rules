@@ -468,15 +468,21 @@ service cloud.firestore {
         uid() in get(/databases/$(database)/documents/soulWinningTerritories/$(tid)).data.get('assignedUids', []);
     }
     function memberAssignedToEveryTerritory(ids) {
-      return ids is list && ids.size() > 0 && ids.size() <= 8 &&
+      return ids is list && ids.size() > 0 && ids.size() <= 4 &&
         memberAssignedToTerritory(ids[0]) &&
         (ids.size() < 2 || memberAssignedToTerritory(ids[1])) &&
         (ids.size() < 3 || memberAssignedToTerritory(ids[2])) &&
-        (ids.size() < 4 || memberAssignedToTerritory(ids[3])) &&
-        (ids.size() < 5 || memberAssignedToTerritory(ids[4])) &&
-        (ids.size() < 6 || memberAssignedToTerritory(ids[5])) &&
-        (ids.size() < 7 || memberAssignedToTerritory(ids[6])) &&
-        (ids.size() < 8 || memberAssignedToTerritory(ids[7]));
+        (ids.size() < 4 || memberAssignedToTerritory(ids[3]));
+    }
+    function territoryAssignedUidSet(tid) {
+      return get(/databases/$(database)/documents/soulWinningTerritories/$(tid)).data.get('assignedUids', []).toSet();
+    }
+    function memberCreateMatchesOneTerritory(d) {
+      return d.get('territoryIds', []) is list && d.territoryIds.size() == 1 &&
+        d.territoryIds[0] is string &&
+        d.get('assignedUids', []) is list &&
+        d.assignedUids.toSet() == territoryAssignedUidSet(d.territoryIds[0]) &&
+        uid() in d.assignedUids;
     }
     function canReadSoulHouse(data) {
       return isSoulWinningManager() ||
@@ -499,7 +505,7 @@ service cloud.firestore {
         d.lat is number && d.lat >= -90 && d.lat <= 90 &&
         d.lng is number && d.lng >= -180 && d.lng <= 180 &&
         optStr(d, 'buildingId', 120) &&
-        d.get('territoryIds', []) is list && d.get('territoryIds', []).size() <= 8 &&
+        d.get('territoryIds', []) is list && d.get('territoryIds', []).size() <= 4 &&
         d.get('assignedUids', null) is list && d.assignedUids.size() <= 200 &&
         validSoulPrayerRequest(d.get('prayerRequest', null)) &&
         (!('lastOutcome' in d) || d.lastOutcome == null || d.lastOutcome in soulHouseOutcomes()) &&
@@ -549,9 +555,7 @@ service cloud.firestore {
                        request.resource.data.get('createdAt', null) == request.time &&
                        request.resource.data.addressKey == houseId &&
                        (isSoulWinningManager() ||
-                        (isApproved() &&
-                         uid() in request.resource.data.get('assignedUids', []) &&
-                         memberAssignedToEveryTerritory(request.resource.data.get('territoryIds', []))));
+                        (isApproved() && memberCreateMatchesOneTerritory(request.resource.data)));
       allow update: if validSoulHouseWrite(request.resource.data) &&
                        request.resource.data.get('createdByUid', '') == resource.data.get('createdByUid', '') &&
                        request.resource.data.get('addressKey', '') == resource.data.get('addressKey', '') &&
@@ -595,7 +599,7 @@ service cloud.firestore {
         optStr(d, 'phone', 40) &&
         optStr(d, 'email', 254) &&
         optStr(d, 'notes', 2000) &&
-        d.get('territoryIds', []) is list && d.territoryIds.size() > 0 && d.territoryIds.size() <= 8 &&
+        d.get('territoryIds', []) is list && d.territoryIds.size() > 0 && d.territoryIds.size() <= 4 &&
         d.get('assignedUids', null) is list && d.assignedUids.size() <= 200 &&
         d.get('metAt', null) is timestamp && d.metAt <= request.time &&
         d.get('metByUids', null) is list && d.metByUids.size() > 0 && d.metByUids.size() <= 20 &&
@@ -648,12 +652,13 @@ service cloud.firestore {
                        validSoulPersonWrite(request.resource.data) &&
                        (isSoulWinningManager() ||
                         (isApproved() &&
-                         uid() in request.resource.data.get('assignedUids', []) &&
                          (
                            (request.resource.data.get('homeHouseId', null) is string &&
-                            uid() in get(soulHousePath(request.resource.data.homeHouseId)).data.get('assignedUids', [])) ||
+                            request.resource.data.get('assignedUids', []) is list &&
+                            request.resource.data.assignedUids.toSet() == get(soulHousePath(request.resource.data.homeHouseId)).data.get('assignedUids', []).toSet() &&
+                            uid() in request.resource.data.assignedUids) ||
                            ((!(('homeHouseId') in request.resource.data) || request.resource.data.homeHouseId == null) &&
-                            memberAssignedToEveryTerritory(request.resource.data.get('territoryIds', [])))
+                            memberCreateMatchesOneTerritory(request.resource.data))
                          )));
       allow update: if validSoulPersonWrite(request.resource.data) &&
                        request.resource.data.get('createdByUid', '') == resource.data.get('createdByUid', '') &&
@@ -668,12 +673,15 @@ service cloud.firestore {
       allow read: if canReadSoulAssigned(resource.data);
       allow create: if validSoulDecisionWrite(request.resource.data) &&
                        (isSoulWinningManager() ||
-                        (isApproved() && uid() in request.resource.data.get('assignedUids', []) &&
+                        (isApproved() &&
+                         request.resource.data.get('assignedUids', []) is list &&
+                         uid() in request.resource.data.assignedUids &&
                          (
                            (request.resource.data.get('houseId', null) is string &&
-                            canReadSoulHouse(get(soulHousePath(request.resource.data.houseId)).data)) ||
-                           (request.resource.data.get('personMetId', null) is string &&
-                            canReadSoulAssigned(get(soulPersonPath(request.resource.data.personMetId)).data))
+                            request.resource.data.assignedUids.toSet() == get(soulHousePath(request.resource.data.houseId)).data.get('assignedUids', []).toSet()) ||
+                           ((!(('houseId') in request.resource.data) || request.resource.data.houseId == null) &&
+                            request.resource.data.get('personMetId', null) is string &&
+                            request.resource.data.assignedUids.toSet() == get(soulPersonPath(request.resource.data.personMetId)).data.get('assignedUids', []).toSet())
                          )));
       allow update, delete: if isAdmin();
     }

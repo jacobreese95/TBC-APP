@@ -196,6 +196,19 @@ async function main() {
   await t('manager resync can update person assignedUids', () => allow(updateDoc(doc(lead, 'soulWinningPeopleMet/' + PERSON), {
     assignedUids: ['assigned', 'outsider'], updatedAt: serverTimestamp(),
   })));
+  await t('SM-10 member cannot stuff person assignedUids', () => deny(setDoc(doc(assigned, 'soulWinningPeopleMet/LOADTEST-person-stuff'), personDoc({
+    assignedUids: ['assigned', 'outsider'],
+  }))));
+  await t('SM-10 member street person must match one territory assignedUids', () => deny(setDoc(doc(assigned, 'soulWinningPeopleMet/LOADTEST-person-street-bad'), personDoc({
+    homeHouseId: null, lat: 37.6872, lng: -97.3301, assignedUids: ['assigned', 'outsider'],
+  }))));
+  await t('SM-10 member decision assignedUids must match the house', () => deny(setDoc(doc(assigned, 'soulWinningDecisions/LOADTEST-decision-stuff'), decisionDoc({
+    assignedUids: ['assigned', 'outsider'],
+  }))));
+  await t('SM-12 person with five territoryIds rejected', () => deny(setDoc(doc(lead, 'soulWinningPeopleMet/LOADTEST-person-five'), personDoc({
+    createdByUid: 'swlead', metByUids: ['swlead'],
+    territoryIds: ['a', 'b', 'c', 'd', 'e'],
+  }))));
 
   const failed = results.filter((x) => !x).length;
   console.log('soul-people rules: ' + (results.length - failed) + '/' + results.length + ' passed');

@@ -222,6 +222,35 @@ async function main() {
   await t('assigned member cannot delete a visit', () => deny(deleteDoc(doc(assigned, 'soulWinningHouses/' + HOUSE + '/visits/LOADTEST-visit-1'))));
   await t('admin can delete a visit', () => allow(deleteDoc(doc(admin, 'soulWinningHouses/' + HOUSE + '/visits/LOADTEST-visit-1'))));
 
+  await t('SM-10 member cannot add an extra assigned uid', () => deny(setDoc(doc(assigned, 'soulWinningHouses/LOADTEST-house-extra'), newHouse('LOADTEST-house-extra', {
+    createdByUid: 'assigned', assignedUids: ['assigned', 'outsider'],
+  }))));
+  await t('SM-10 member cannot omit a co-assignee', () => deny(setDoc(doc(assigned, 'soulWinningHouses/LOADTEST-house-omit'), newHouse('LOADTEST-house-omit', {
+    createdByUid: 'assigned', assignedUids: [],
+  }))));
+  await t('SM-10 member cannot create a multi-territory house', () => deny(setDoc(doc(assigned, 'soulWinningHouses/LOADTEST-house-multi'), newHouse('LOADTEST-house-multi', {
+    createdByUid: 'assigned', territoryIds: ['LOADTEST-area-1', 'LOADTEST-area-2'], assignedUids: ['assigned', 'assigned2'],
+  }))));
+  await t('SM-12 manager can create and read a 4-territory house', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      for (const n of [3, 4, 5]) {
+        await setDoc(doc(db, 'soulWinningTerritories/LOADTEST-area-' + n), { name: 'LOADTEST Area ' + n, assignedUids: ['assigned'] });
+      }
+    });
+    const ids = ['LOADTEST-area-1', 'LOADTEST-area-3', 'LOADTEST-area-4', 'LOADTEST-area-5'];
+    await allow(setDoc(doc(lead, 'soulWinningHouses/LOADTEST-house-four'), newHouse('LOADTEST-house-four', {
+      createdByUid: 'swlead', territoryIds: ids, assignedUids: ['assigned'],
+    })));
+    await allow(getDoc(doc(assigned, 'soulWinningHouses/LOADTEST-house-four')));
+    await allow(updateDoc(doc(lead, 'soulWinningHouses/LOADTEST-house-four'), { visitCount: 1, updatedAt: serverTimestamp() }));
+  });
+  await t('SM-12 five territoryIds rejected', () => deny(setDoc(doc(lead, 'soulWinningHouses/LOADTEST-house-five'), newHouse('LOADTEST-house-five', {
+    createdByUid: 'swlead',
+    territoryIds: ['LOADTEST-area-1', 'LOADTEST-area-2', 'LOADTEST-area-3', 'LOADTEST-area-4', 'LOADTEST-area-5'],
+    assignedUids: ['assigned'],
+  }))));
+
   await t('existing leads rules unchanged: approved member can read leads', () => allow(getDoc(doc(assigned, 'soulWinningLeads/none'))));
   await t('existing territory rules unchanged: manager can update assignedUids', () => allow(updateDoc(doc(lead, 'soulWinningTerritories/LOADTEST-area-2'), { assignedUids: ['assigned2'] })));
 
