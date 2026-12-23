@@ -180,6 +180,17 @@ test('leader check allows admin and Soul Winning leaders only', () => {
   assert.equal(isResearchLeader({ role: 'member', leaderOf: [] }), false);
 });
 
+test('GET notes allows a Soul Winning leader when the house has no area yet', async () => {
+  const signed = await leaderToken();
+  const res = await handleResearch(new Request('https://app.example/api/research/notes?houseId=LOADTEST-house', {
+    headers: { Authorization: 'Bearer ' + signed.token, 'CF-Connecting-IP': '203.0.113.40' },
+  }), { RESEARCH_ENABLED: 'true', SOUL_RESEARCH_DB: fakeDb() }, {
+    fetchJwks: async () => ({ keys: [signed.jwk] }),
+    fetchImpl: leaderFetch({ 'LOADTEST-house': { territoryIds: [] } }),
+  });
+  assert.equal(res.status, 200);
+});
+
 test('SM-36 research stays off unless RESEARCH_ENABLED is exactly true', async () => {
   const values = [undefined, 'false', '0', 'off', 'no', 'TRUE ', 'true '];
   for (const value of values) {

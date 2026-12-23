@@ -547,6 +547,8 @@ test.describe("soul winning houses and visits", () => {
     expect(result.points).toBe(4);
     expect(result.houseIds).toEqual(["LOADTEST-area-1"]);
     expect(typeof result.corridor === "string" || result.corridor == null).toBeTruthy();
+    const assigned = await page.evaluate(() => window.__LOADTEST_DB.houses["LOADTEST-house-seed"].assignedUids);
+    expect(assigned).toEqual(["qa-admin"]);
   });
 
   test("drawing an area adds houses inside it and does not remove existing tags", async ({ page }) => {
@@ -617,10 +619,12 @@ test.describe("soul winning houses and visits", () => {
     fs.mkdirSync(ARTIFACTS, { recursive: true });
     await page.screenshot({ path: path.join(ARTIFACTS, "soul-research-request.png"), fullPage: false });
     await page.getByRole("button", { name: "Request research" }).click();
-    await expect(page.locator("#researchStatus")).toContainText("Research requested — waiting for the helper");
+    await expect(page.locator("#researchStatus")).toHaveText("Research requested — waiting for the helper");
     await page.screenshot({ path: path.join(ARTIFACTS, "soul-research-status.png"), fullPage: false });
-    await expect(page.locator("#researchNotes")).toContainText("Research requested — waiting for the helper");
-    await expect(page.locator("#researchNotes")).not.toContainText("Research is not enabled yet");
+    await expect(page.locator("#researchNotes")).toHaveText("");
+    await expect(page.locator("#houseResearch")).not.toContainText("Research is not enabled yet");
+    const statusCount = await page.locator("#houseResearch").getByText("Research requested — waiting for the helper").count();
+    expect(statusCount).toBe(1);
     await page.screenshot({ path: path.join(ARTIFACTS, "soul-research-empty.png"), fullPage: false });
     const saved = await page.evaluate(() => Object.values(window.__LOADTEST_DB.research || {})[0]);
     expect(saved.houseId).toBe("LOADTEST-house-seed");

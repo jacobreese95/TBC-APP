@@ -1047,6 +1047,22 @@ async function loadHousesForTerritoryRetag() {
   return docs;
 }
 
+async function resyncRetaggedHouseAccess(houseDocs, retaggedIds) {
+  var wanted = {};
+  (retaggedIds || []).forEach(function (id) { wanted[id] = true; });
+  var updates = [];
+  (houseDocs || []).forEach(function (house) {
+    if (!house || !wanted[house.id]) return;
+    var local = houses.find(function (h) { return h.id === house.id; }) || house;
+    var computed = SoulHouses.assignedUidsForTerritories(local.territoryIds || house.territoryIds || [], territories);
+    var next = SoulHouses.addOnlyAssignedUids(house.assignedUids || local.assignedUids || [], computed);
+    if (SoulHouses.sameUidList(house.assignedUids || [], next)) return;
+    updates.push({ id: house.id, assignedUids: next });
+    local.assignedUids = next;
+  });
+  if (updates.length) await commitHouseAssignedUidUpdates(updates);
+}
+
 async function retagHousesInsideTerritory(territoryId, points) {
   if (!canManageTerritories() || !territoryId || !points || points.length < 3) return 0;
   try {
@@ -1074,6 +1090,7 @@ async function retagHousesInsideTerritory(territoryId, points) {
       if (next.indexOf(territoryId) === -1) next.push(territoryId);
       local.territoryIds = next;
     });
+    await resyncRetaggedHouseAccess(houseDocs, ids);
     if (ids.length) showToast('Added ' + ids.length + ' houses to this area.');
     return ids.length;
   } catch (err) {
@@ -1532,13 +1549,6 @@ async function loadHouseResearch(house) {
     notes.forEach(function (note) {
       notesEl.appendChild(renderResearchNote(note));
     });
-    return;
-  }
-  if (label) {
-    var empty = document.createElement('p');
-    empty.className = 'empty-state';
-    empty.textContent = label;
-    notesEl.appendChild(empty);
   }
 }
 
