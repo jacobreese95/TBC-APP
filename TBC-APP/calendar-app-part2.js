@@ -151,7 +151,29 @@ songBlock='<p style="font-size:.85rem;color:var(--muted);margin:0 0 8px">The son
 }
 return '<div class="req-card"><h4>'+escapeHtml(r.groupName||r.title||'Schedule')+(isSongLead&&r.groupName?' <span style="font-size:.75rem;background:#8845a5;color:var(--on-color);border-radius:6px;padding:2px 8px">Song lead</span>':'')+(r.role?' <span style="font-size:.75rem;background:var(--blue-strong);color:var(--on-color);border-radius:6px;padding:2px 8px">'+escapeHtml(r.role)+'</span>':'')+'</h4><div style="font-size:.85rem;color:var(--muted);margin-bottom:8px">'+escapeHtml(r.ministry||'')+' · '+escapeHtml(r.date||'')+(r.role?' · '+escapeHtml(r.role):'')+'</div>'+songBlock+'<p>Are you available?</p><div class="req-actions"><button type="button" class="btn-available" onclick="respondRequest(\''+escapeJsSq(r.id)+'\',\'available\',\''+escapeJsSq(r.eventId||'')+'\',\''+escapeJsSq(r.ministry||'')+'\','+(isSongLead?'true':'false')+')">Available</button><button type="button" class="btn-unavailable" onclick="respondRequest(\''+escapeJsSq(r.id)+'\',\'unavailable\',\''+escapeJsSq(r.eventId||'')+'\',\''+escapeJsSq(r.ministry||'')+'\',false)">Not available</button></div></div>';
 }).join('');
+applyRequestCap(list,items.length);
 },function(err){console.error(err)});
+}
+// Older-member usability (Dec 23 2026): a long pending list is capped at 10 cards with a
+// "Show all (N)" toggle. Extra cards stay in the DOM (hidden), so a typed song is kept.
+var MY_REQUESTS_CAP=10;
+function applyRequestCap(list,total){
+var cards=list.querySelectorAll('.req-card');
+var old=list.querySelector('.req-more');if(old)old.remove();
+if(total<=MY_REQUESTS_CAP){cards.forEach(function(c){c.hidden=false});return}
+var expanded=list.getAttribute('data-expanded')==='1';
+cards.forEach(function(c,i){c.hidden=!expanded&&i>=MY_REQUESTS_CAP});
+var btn=document.createElement('button');
+btn.type='button';btn.className='req-more';
+btn.setAttribute('aria-controls','my-requests-list');
+btn.setAttribute('aria-expanded',expanded?'true':'false');
+btn.textContent=expanded?'Show fewer':'Show all ('+total+')';
+btn.addEventListener('click',function(){
+list.setAttribute('data-expanded',expanded?'0':'1');
+applyRequestCap(list,total);
+var b=list.querySelector('.req-more');if(b)b.focus();
+});
+list.appendChild(btn);
 }
 async function respondRequest(requestId,status,eventId,ministry,isSongLead){
 try{
