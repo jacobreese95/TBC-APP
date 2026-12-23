@@ -1,4 +1,5 @@
 import { eventAudience, canAnnounceEvent, dedupeTokens, isDeadTokenResult, buildServiceAccountJwt, createRateLimiter, canUseRoom, constantTimeEqual, timestampMs } from './push-core.js';
+import { handleResearch, sweepResearchRetention } from './soul-research.js';
 
 /**
  * Cloudflare Worker: static assets + YouTube API proxy + Webster 1828 proxy
@@ -50,7 +51,13 @@ export function httpsRedirect(request) {
 
 export default {
   async scheduled(controller, env, ctx) {
-    ctx.waitUntil(runEventReminders(env, controller.scheduledTime).catch(err => console.error('event reminders failed', err && err.message)));
+    ctx.waitUntil((async () => {
+      const reminders = await runEventReminders(env, controller.scheduledTime).catch(err => {
+        console.error('event reminders failed', err && err.message);
+      });
+      await sweepResearchRetention(env, controller.scheduledTime).catch(err => console.error('research retention failed', err && err.message));
+      return reminders;
+    })());
   },
 
   async fetch(request, env) {
@@ -104,6 +111,14 @@ export default {
 
     if (url.pathname === '/api/public-events') {
       return handlePublicEvents(request, env, url);
+    }
+
+    if (url.pathname === '/api/map' || url.pathname.startsWith('/api/map/')) {
+      return withApiCors(handleSoulMapTiles(request, env), request, env);
+    }
+
+    if (url.pathname === '/api/research' || url.pathname.startsWith('/api/research/')) {
+      return withApiCors(await handleResearch(request, env), request, env);
     }
 
     if (url.pathname === '/api/push/status') {
@@ -294,6 +309,28 @@ async function proxyYouTube(url, env, request) {
   }
 }
 
+// Soul winning map tiles. P1 ships a stub: no R2 binding is configured.
+// When a later phase adds an R2 bucket (for example tbc-soul-map), bind it as
+// MAP_TILES and this route can start serving PMTiles byte ranges.
+function handleSoulMapTiles(request, env) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return json({ ok: false, configured: false, error: 'GET only' }, 405);
+  }
+  const bucket = env && (env.MAP_TILES || env.SOUL_MAP_TILES || env.TBC_SOUL_MAP);
+  if (!bucket) {
+    return json({
+      ok: false,
+      configured: false,
+      error: 'Soul map tiles are not configured. The R2 map tile binding is not set on this Worker.'
+    }, 503);
+  }
+  return json({
+    ok: false,
+    configured: true,
+    error: 'Soul map tile serving is not enabled in this release.'
+  }, 501);
+}
+
 // Allowed browser origins for non-public /api/* endpoints.
 // /api/public-events intentionally keeps Access-Control-Allow-Origin: * as a public read-only calendar feed.
 const ALLOWED_ORIGINS = new Set([
@@ -317,6 +354,13 @@ function isLocalDevOrigin(origin) {
 
 function devOriginsAllowed(env) {
   return !!env && env.ALLOW_DEV_ORIGINS === '1';
+}
+
+function withApiCors(response, request, env) {
+  const headers = new Headers(response.headers);
+  const cors = corsHeaders(request, undefined, env);
+  for (const [key, value] of Object.entries(cors)) headers.set(key, value);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
 function corsHeaders(request, opts, env) {

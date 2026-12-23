@@ -109,7 +109,8 @@ const inner = "node --test --test-reporter=spec tests/rules/firestore.rules.suit
 // Also run the visual editor content rules tests (tests/rules/content.test.cjs) against the same emulator.
 // Also run the DM unsend rules checks (tests/rules/dm-unsend.test.cjs) against the same emulator.
 // Also run the DM new-thread rules checks (tests/rules/dm-new-thread.test.cjs) against the same emulator.
-const innerAll = inner + " && node tests/rules/content.test.cjs && node tests/rules/dm-unsend.test.cjs && node tests/rules/dm-new-thread.test.cjs";
+// Also run soul winning house, people, and outing rules checks.
+const innerAll = inner + " && node tests/rules/content.test.cjs && node tests/rules/dm-unsend.test.cjs && node tests/rules/dm-new-thread.test.cjs && node tests/rules/soul-houses.test.cjs && node tests/rules/soul-people.test.cjs && node tests/rules/soul-outings.test.cjs && node tests/rules/soul-research.test.cjs && node tests/rules/soul-teams.test.cjs";
 const r = spawnSync(firebaseBin, [
   "emulators:exec", "--only", "firestore", "--project", "demo-tbc-qa", "--config", configPath, ...extraArgs, innerAll,
 ], {

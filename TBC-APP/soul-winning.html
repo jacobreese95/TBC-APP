@@ -3,16 +3,18 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Permissions-Policy" content="geolocation=(self)">
     <title>Soul Winning - TBC Church App</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css">
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
-    <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css"/>
+    <link rel="stylesheet" href="vendor/maplibre-gl/maplibre-gl.css"/>
+    <script src="theme.js"></script>
     <style>
-        .tabs { display: flex; gap: 6px; margin: 12px 0 18px; }
-        .tab-btn { flex: 1; padding: 12px 8px; border: none; border-radius: 12px; font-weight: 600; font-size: 0.95rem; cursor: pointer; background: var(--tab-bg); color: var(--text); box-shadow: none; margin: 0; }
+        header { position: static; }
+        .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 18px; }
+        .tab-btn { flex: 1 1 30%; padding: 12px 8px; border: none; border-radius: 12px; font-weight: 600; font-size: 0.95rem; cursor: pointer; background: var(--tab-bg); color: var(--text); box-shadow: none; margin: 0; }
         .tab-btn.active { background: var(--btn-primary-bg, #4f7394); color: var(--on-color); }
         .panel { display: none; }
         .panel.active { display: block; }
@@ -35,7 +37,7 @@
         .badge.pending { background: #e67e22; }
         .badge.accepted, .badge.available { background: #27ae60; }
         .badge.declined, .badge.unavailable { background: #c0392b; }
-        .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--toast-bg); color: var(--toast-fg); padding: 12px 20px; border-radius: 24px; font-weight: 600; z-index: 3000; display: none; box-shadow: 0 4px 16px rgba(0,0,0,0.25); max-width: 90%; text-align: center; }
+        .toast { position: fixed; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); background: var(--toast-bg); color: var(--toast-fg); padding: 12px 20px; border-radius: 24px; font-weight: 600; z-index: 3000; display: none; box-shadow: 0 4px 16px rgba(0,0,0,0.25); max-width: 90%; text-align: center; }
         .btn-row { display: flex; gap: 8px; margin-top: 8px; }
         .btn-row button { flex: 1; margin: 0; }
         .empty-state { text-align: center; color: var(--muted); padding: 28px 12px; }
@@ -60,6 +62,52 @@
         .btn-unavailable { flex: 1; background: #c0392b !important; color: var(--on-color) !important; border: none; padding: 12px; border-radius: 10px; font-weight: 700; cursor: pointer; box-shadow: none !important; }
         #my-assignments-section { margin: 0 0 16px; }
         #my-assignments-section h3 { margin: 0 0 8px; color: var(--text); font-size: 1.05rem; }
+        .map-style-row { display: flex; gap: 8px; margin: 0 0 10px; }
+        .map-style-row button { flex: 1; margin: 0; padding: 10px; border-radius: 12px; border: 2px solid var(--accent); background: var(--surface); color: var(--accent); font-weight: 700; cursor: pointer; }
+        .map-style-row button.active { background: var(--blue-strong); color: var(--on-color); }
+        .draw-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; }
+        .draw-actions button { flex: 1; min-width: 110px; margin: 0; }
+        .soul-lead-pin { width: 18px; height: 18px; border-radius: 50% 50% 50% 0; background: #c0392b; border: 2px solid #fff; transform: rotate(-45deg); box-shadow: 0 1px 4px rgba(0,0,0,0.35); }
+        .soul-map-popup { font-size: 0.9rem; line-height: 1.35; color: #1f2933; }
+        .maplibregl-popup-content { color: #1f2933; }
+        .house-search-row { display: flex; gap: 8px; margin: 0 0 10px; }
+        .house-search-row input { margin: 0; flex: 1; }
+        .house-search-row button { margin: 0; width: auto; padding: 12px 14px; }
+        #houseSheet { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 2600; align-items: flex-end; justify-content: center; }
+        #houseSheet.open { display: flex; }
+        .house-sheet-card { background: var(--surface); border-radius: 16px 16px 0 0; padding: 16px; width: 100%; max-width: 520px; max-height: 88vh; overflow-y: auto; }
+        .house-sheet-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+        .house-sheet-head h3 { margin: 0; color: var(--text); font-size: 1.05rem; }
+        .house-sheet-head button { width: auto; margin: 0; }
+        .house-summary { background: var(--chip-bg, #eef3f8); border-radius: 12px; padding: 12px; margin: 12px 0; }
+        .house-bullet { margin: 0 0 6px; font-weight: 600; color: var(--text); }
+        .house-visitors { margin: 0; font-size: 0.9rem; color: var(--muted); }
+        .outcome-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 10px; }
+        .outcome-btn { min-height: 52px; margin: 0; border: none; border-radius: 12px; font-weight: 700; font-size: 1rem; color: #fff; cursor: pointer; }
+        .outcome-no_contact { background: #7a8fac; }
+        .outcome-left_flyer { background: #4f7394; }
+        .outcome-talked_good { background: #27ae60; }
+        .outcome-talked_bad { background: #c0392b; }
+        .outcome-follow_up { background: #e67e22; grid-column: 1 / -1; }
+        .visit-item { border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin: 8px 0; }
+        .visit-item p { margin: 6px 0 0; }
+        #toggleHistoryBtn { width: 100%; }
+        .decision-badge { display: inline-block; background: #d4a017; color: #1f2933; border-radius: 999px; padding: 3px 10px; font-size: 0.75rem; font-weight: 700; margin: 4px 4px 4px 0; }
+        .person-link { display: block; width: 100%; text-align: left; margin: 6px 0; color: var(--text); background: var(--surface); border: 1px solid var(--border); }
+        .check-row { display: flex; align-items: center; gap: 12px; min-height: 44px; margin: 8px 0; font-size: 16px; line-height: 1.3; color: var(--text); font-weight: 600; cursor: pointer; }
+        .check-row input[type="checkbox"] { width: 22px; height: 22px; min-width: 22px; margin: 0; flex: 0 0 auto; }
+        .age-pill { display: inline-block; margin-left: 8px; padding: 2px 10px; border-radius: 999px; background: var(--chip-bg, #eef3f8); color: var(--text); font-size: 14px; font-weight: 700; text-transform: capitalize; }
+        .visit-mentions, .visit-mentions-empty { font-size: 16px; line-height: 1.4; color: var(--text); margin: 8px 0; }
+        #personSheet { display: none; }
+        .outing-item { background: var(--surface); border: 1px solid rgba(122,143,172,0.35); border-radius: 12px; padding: 14px; margin: 10px 0; }
+        .outing-item h3 { margin: 0 0 6px; color: var(--text); font-size: 1.05rem; }
+        .outing-unread { display: inline-block; margin-left: 8px; min-width: 22px; padding: 2px 8px; border-radius: 999px; background: #c0392b; color: #fff; font-size: 14px; font-weight: 700; }
+        #outingChatMessages { min-height: 180px; max-height: 320px; }
+        #outingComposer { margin-top: 8px; }
+        #outingComposer textarea { width: auto; flex: 1; min-height: 44px; margin: 0; }
+        #outingComposer button { width: auto; margin: 0; }
+        .outing-member-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; font-size: 16px; color: var(--text); }
+        .team-chip { display: inline-block; margin: 4px 6px 4px 0; padding: 3px 10px; border-radius: 999px; background: var(--chip-bg, #eef3f8); color: var(--text); font-size: 14px; font-weight: 700; }
     </style>
 </head>
 <body>
@@ -81,6 +129,9 @@
             <button class="tab-btn active" data-tab="add" onclick="switchTab('add')">Add Lead</button>
             <button class="tab-btn" data-tab="list" onclick="switchTab('list')">Leads</button>
             <button class="tab-btn" data-tab="map" onclick="switchTab('map')">Map</button>
+            <button class="tab-btn" data-tab="people" onclick="switchTab('people')">People</button>
+            <button class="tab-btn" data-tab="outings" onclick="switchTab('outings')">Outings</button>
+            <button class="tab-btn" data-tab="teams" id="teamsTab" onclick="switchTab('teams')" hidden>Teams</button>
         </div>
 
         <div id="panel-add" class="panel active">
@@ -92,8 +143,12 @@
                 <label for="leadAddress">Address</label>
                 <input type="text" id="leadAddress" placeholder="Street, City, KS">
                 <button type="button" class="btn-secondary menu-btn" style="margin:0 0 10px;" onclick="previewAddress()">Find on Map</button>
+                <div class="map-style-row" id="mapStyleRowAdd">
+                    <button type="button" id="mapStyleLightAdd" class="active" onclick="setSoulMapStyle('light')">Light map</button>
+                    <button type="button" id="mapStyleDarkAdd" onclick="setSoulMapStyle('dark')">Dark map</button>
+                </div>
                 <div id="mapAdd"></div>
-                <p style="font-size:0.8rem;color:var(--muted);margin:0 0 8px;">Tap the map to drop a pin, or use Find on Map after typing an address.</p>
+                <p style="font-size:0.8rem;color:var(--muted);margin:0 0 8px;">Tap the map to drop a pin, or use Find on Map after typing an address. Tap a building or street for details.</p>
                 <label for="leadStatus">Status</label>
                 <select id="leadStatus">
                     <option value="new">New</option>
@@ -112,17 +167,69 @@
             <div id="leadsList"><div class="empty-state">Loading leads…</div></div>
         </div>
 
+        <div id="researchKeepInbox" class="card" hidden>
+            <h3 style="margin-top:0">Keep this research or let it go? <span class="badge pending" id="researchKeepBadge">0</span></h3>
+            <div id="researchKeepList"></div>
+        </div>
         <div id="panel-map" class="panel">
             <div class="filter-row">
                 <button type="button" id="filterAll" class="active" onclick="setTerritoryFilter('all')">All areas</button>
                 <button type="button" id="filterMine" onclick="setTerritoryFilter('mine')">My areas</button>
+                <button type="button" id="filterPrayer" onclick="setHouseFilter('prayer')">Prayer list</button>
+                <button type="button" id="coverageToggle" onclick="toggleCoverageLayer()">Coverage</button>
             </div>
-            <p class="map-hint" id="mapHint">Lead pins show on the map. Assigned areas appear as shaded regions.</p>
+            <div id="coveragePanel" hidden>
+                <p class="map-hint" id="coverageLegend">Green heat means a recent visit. Red rings are houses with no visit in the selected time.</p>
+                <div class="filter-row" id="coverageFilters">
+                    <button type="button" data-days="30" onclick="setCoverageWindow(30)">30 days</button>
+                    <button type="button" data-days="90" class="active" onclick="setCoverageWindow(90)">90 days</button>
+                    <button type="button" data-days="365" onclick="setCoverageWindow(365)">1 year</button>
+                    <button type="button" data-days="all" onclick="setCoverageWindow(null)">All</button>
+                </div>
+            </div>
+            <p class="map-hint" id="mapHint">Lead pins stay on the map. House pins are colored by the last visit. Tap a building, tap the map, or search an address to open a house.</p>
+            <div class="house-search-row">
+                <input type="text" id="houseAddressSearch" placeholder="Search address to open a house">
+                <button type="button" class="menu-btn" onclick="searchHouseAddress()">Open house</button>
+            </div>
+            <div class="map-style-row" id="mapStyleRow">
+                <button type="button" id="mapStyleLight" class="active" onclick="setSoulMapStyle('light')">Light map</button>
+                <button type="button" id="mapStyleDark" onclick="setSoulMapStyle('dark')">Dark map</button>
+            </div>
+            <button type="button" class="menu-btn" id="locateMeBtn" onclick="locateMe()">Locate me</button>
             <div class="map-tools" id="mapTools">
-                <p class="map-hint">Leaders: use the draw tools on the map (rectangle or polygon) to mark a block, then assign people.</p>
+                <p class="map-hint">Leaders: tap Draw area, tap streets to snap the boundary, then Finish area. Use Straight line where no street exists. Existing areas can be re-snapped or removed below.</p>
+                <div class="draw-actions">
+                    <button type="button" class="menu-btn" onclick="startTerritoryDraw()">Draw area</button>
+                    <button type="button" class="btn-secondary menu-btn" onclick="undoTerritoryVertex()">Undo point</button>
+                    <button type="button" class="menu-btn" onclick="finishTerritoryDraw()">Finish area</button>
+                    <button type="button" class="btn-secondary menu-btn" onclick="cancelTerritoryDrawMode()">Cancel draw</button>
+                    <button type="button" class="btn-secondary menu-btn" id="straightLineToggle" onclick="toggleStraightLineDraw()">Straight line</button>
+                    <button type="button" class="btn-secondary menu-btn" id="backfillHouseAccessBtn" onclick="backfillHouseAssignedUids()">Backfill house access</button>
+                    <button type="button" class="btn-secondary menu-btn" id="retryResyncBtn" onclick="retryHouseAccessResync()" hidden>Retry house access resync</button>
+                </div>
             </div>
             <div id="map"></div>
             <div id="territoriesList"></div>
+            <button type="button" class="menu-btn" id="streetPersonBtn" onclick="startStreetPerson()">Met someone here</button>
+        </div>
+
+        <div id="panel-people" class="panel">
+            <div class="house-search-row">
+                <input type="text" id="peopleSearch" placeholder="Search people met" oninput="renderPeopleList()">
+            </div>
+            <div id="peopleList"><div class="empty-state">No people met yet.</div></div>
+        </div>
+
+        <div id="panel-teams" class="panel">
+            <div id="teamsList"><div class="empty-state">No teams yet.</div></div>
+            <div id="teamEditor" class="card" hidden></div>
+        </div>
+
+        <div id="panel-outings" class="panel">
+            <div id="outingStartForm" hidden></div>
+            <div id="outingsList"><div class="empty-state">No outings yet.</div></div>
+            <div id="outingDetail" hidden></div>
         </div>
     </div>
 
@@ -184,10 +291,20 @@
         <a href="profile.html">Profile</a>
     </div>
 
+    <div id="houseSheet" role="dialog" aria-label="House visit"></div>
+    <div id="personSheet" role="dialog" aria-label="Person met"></div>
+
     <div class="toast" id="toast"></div>
 
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-    <script src="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.js"></script>
+    <script src="vendor/maplibre-gl/maplibre-gl.js"></script>
+    <script src="vendor/pmtiles/pmtiles.js"></script>
+    <script src="soul-map-config.js"></script>
+    <script src="soul-map.js"></script>
+    <script src="soul-houses.js"></script>
+    <script src="soul-streets.js"></script>
+    <script src="soul-people.js"></script>
+    <script src="soul-coverage.js"></script>
+    <script src="soul-outings.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>

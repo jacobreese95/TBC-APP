@@ -5,6 +5,8 @@ worker.js
 wrangler.jsonc
 wrangler.json
 wrangler.toml
+wrangler*.jsonc
+wrangler.soulmap-preview.jsonc
 package.json
 package-lock.json
 node_modules/

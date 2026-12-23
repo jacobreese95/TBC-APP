@@ -80,6 +80,22 @@ test('CORS: without ALLOW_DEV_ORIGINS (production), localhost / 127.0.0.1 / [::1
   }
 });
 
+test('CORS: /api/map and /api/research use the same ALLOW_DEV_ORIGINS gate as other /api routes', async () => {
+  const routes = [['/api/map', 'GET'], ['/api/map/wichita.pmtiles', 'GET'], ['/api/research/notes', 'GET'], ['/api/map', 'OPTIONS'], ['/api/research', 'OPTIONS']];
+  const dev = 'http://localhost:8787';
+  for (const [p, method] of routes) {
+    const allowed = await worker.fetch(new Request(APP + p, { method, headers: { Origin: dev } }), DEV, {});
+    assert.equal(allowed.headers.get('access-control-allow-origin'), dev, `${p} ${method} with ALLOW_DEV_ORIGINS`);
+    assert.equal(allowed.headers.get('vary'), 'Origin', `${p} ${method} vary`);
+    for (const env of [{}, { ALLOW_DEV_ORIGINS: 'true' }, { ALLOW_DEV_ORIGINS: '0' }]) {
+      const blocked = await worker.fetch(new Request(APP + p, { method, headers: { Origin: dev } }), env, {});
+      assert.equal(blocked.headers.get('access-control-allow-origin'), null, `${p} ${method} env=${JSON.stringify(env)}`);
+    }
+    const prod = await worker.fetch(new Request(APP + p, { method, headers: { Origin: APP } }), {}, {});
+    assert.equal(prod.headers.get('access-control-allow-origin'), APP, `${p} ${method} production origin`);
+  }
+});
+
 test('CORS: production origins are echoed and public-events stays *, with or without ALLOW_DEV_ORIGINS', async () => {
   for (const env of [{}, DEV]) {
     for (const o of PROD_ORIGINS) {
