@@ -46,6 +46,7 @@ const HOUSES = {
     lat: 37.6880,
     lng: -97.3310,
     territoryIds: ["LOADTEST-area-1"],
+    assignedUids: ["qa-admin"],
     lastOutcome: "follow_up",
     lastVisitorNames: ["LOADTEST Admin"],
     summaryBullets: ["Follow up · LOADTEST Admin", "LOADTEST come back Saturday"],
@@ -298,6 +299,37 @@ test.describe("soul winning houses and visits", () => {
     await page.getByRole("button", { name: "Close" }).click();
     await page.locator('.tab-btn[data-tab="list"]').click();
     await expect(page.locator("#leadsList")).toContainText("LOADTEST Lead One");
+  });
+
+  test("manager backfill and assignment resync update house assignedUids", async ({ page }) => {
+    await openMap(page);
+    await page.evaluate(() => {
+      const db = window.__LOADTEST_DB;
+      db.houses["LOADTEST-house-legacy"] = {
+        address: "LOADTEST Legacy House",
+        normalizedAddress: "loadtest legacy house",
+        addressKey: "LOADTEST-house-legacy",
+        lat: 37.6875,
+        lng: -97.3305,
+        territoryIds: ["LOADTEST-area-1"],
+        visitCount: 0,
+        createdByUid: "qa-admin",
+      };
+    });
+    await page.getByRole("button", { name: "Backfill house access" }).click();
+    await expect(page.locator("#toast")).toContainText("Updated house access", { timeout: 8_000 });
+    const filled = await page.evaluate(() => window.__LOADTEST_DB.houses["LOADTEST-house-legacy"].assignedUids);
+    expect(filled).toEqual(["qa-admin"]);
+    await page.getByRole("button", { name: "Backfill house access" }).click();
+    await expect(page.locator("#toast")).toContainText("already up to date", { timeout: 8_000 });
+
+    await page.evaluate(async () => {
+      window.__LOADTEST_DB.territories["LOADTEST-area-1"].assignedUids = ["qa-admin", "LOADTEST-member"];
+      window.territories = Object.keys(window.__LOADTEST_DB.territories).map((id) => Object.assign({ id }, window.__LOADTEST_DB.territories[id]));
+      await window.resyncTerritoryHouseAccess("LOADTEST-area-1", ["qa-admin", "LOADTEST-member"]);
+    });
+    const resynced = await page.evaluate(() => window.__LOADTEST_DB.houses["LOADTEST-house-seed"].assignedUids);
+    expect(resynced).toEqual(["qa-admin", "LOADTEST-member"]);
   });
 
   test("house pins colored by outcome in light and dark", async ({ page }) => {

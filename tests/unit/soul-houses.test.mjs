@@ -31,6 +31,23 @@ test('point in polygon and 25m lead match', () => {
   assert.deepEqual(ids, ['LOADTEST-lead-1']);
 });
 
+test('assignedUids union, idempotent compare, and 450-write chunks', () => {
+  const uids = houses.assignedUidsForTerritories(
+    ['LOADTEST-area-1', 'LOADTEST-area-2'],
+    [
+      { id: 'LOADTEST-area-1', assignedUids: ['a', 'b'] },
+      { id: 'LOADTEST-area-2', assignedUids: ['b', 'c'] }
+    ]
+  );
+  assert.deepEqual(uids, ['a', 'b', 'c']);
+  assert.equal(houses.sameUidList(['c', 'a'], ['a', 'c']), true);
+  assert.equal(houses.sameUidList(['a'], ['a', 'b']), false);
+  const chunks = houses.chunkItems(Array.from({ length: 451 }, (_, i) => i), 450);
+  assert.equal(chunks.length, 2);
+  assert.equal(chunks[0].length, 450);
+  assert.equal(chunks[1].length, 1);
+});
+
 test('summary bullets use last outcome, visitors, and latest note', () => {
   const summary = houses.summaryFromVisits([
     { outcome: 'no_contact', notes: '', visitorNames: ['LOADTEST A'], createdAt: new Date('2026-12-22T15:00:00Z') },

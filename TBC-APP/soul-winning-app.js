@@ -596,6 +596,7 @@ async function saveTerritory() {
         createdAt: firebase.firestore.FieldValue.serverTimestamp()
       });
     }
+    try { await resyncTerritoryHouseAccess(ref.id, terrSelected.map(function (p) { return p.uid; })); } catch (e) { console.warn('house access resync', e); }
     showToast('Area assigned — notifications sent');
     var corridor = window.SoulStreets ? SoulStreets.corridorFromPoints(pendingShape) : null;
     if (corridor) {
@@ -803,11 +804,66 @@ function addressFromBuilding(feature, lat, lng) {
 function canAccessHouse(house) {
   if (canManageTerritories()) return true;
   if (!auth.currentUser || !house) return false;
-  var uid = auth.currentUser.uid;
-  var ids = house.territoryIds || [];
-  return territories.some(function (t) {
-    return ids.indexOf(t.id) !== -1 && (t.assignedUids || []).indexOf(uid) !== -1;
+  return (house.assignedUids || []).indexOf(auth.currentUser.uid) !== -1;
+}
+
+function territoriesWithAssignedUids(territoryId, assignedUids) {
+  return territories.map(function (t) {
+    if (t.id !== territoryId) return t;
+    return Object.assign({}, t, { assignedUids: assignedUids || [] });
   });
+}
+
+async function commitHouseAssignedUidUpdates(updates) {
+  var chunks = SoulHouses.chunkItems(updates, 450);
+  for (var c = 0; c < chunks.length; c++) {
+    var batch = db.batch();
+    chunks[c].forEach(function (item) {
+      batch.update(db.collection('soulWinningHouses').doc(item.id), {
+        assignedUids: item.assignedUids,
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+    });
+    await batch.commit();
+  }
+}
+
+function houseAssignedUidUpdates(houseDocs, territoryList) {
+  var updates = [];
+  (houseDocs || []).forEach(function (house) {
+    var next = SoulHouses.assignedUidsForTerritories(house.territoryIds || [], territoryList);
+    if (!SoulHouses.sameUidList(house.assignedUids || [], next)) {
+      updates.push({ id: house.id, assignedUids: next });
+    }
+  });
+  return updates;
+}
+
+async function resyncTerritoryHouseAccess(territoryId, assignedUids) {
+  if (!canManageTerritories() || !territoryId) return 0;
+  var snap = await db.collection('soulWinningHouses').where('territoryIds', 'array-contains', territoryId).get();
+  var docs = [];
+  snap.forEach(function (doc) { docs.push(Object.assign({ id: doc.id }, doc.data())); });
+  var updates = houseAssignedUidUpdates(docs, territoriesWithAssignedUids(territoryId, assignedUids));
+  if (updates.length) await commitHouseAssignedUidUpdates(updates);
+  return updates.length;
+}
+
+async function backfillHouseAssignedUids() {
+  if (!canManageTerritories()) {
+    showToast('Only soul winning leaders can backfill house access');
+    return;
+  }
+  try {
+    var snap = await db.collection('soulWinningHouses').get();
+    var docs = [];
+    snap.forEach(function (doc) { docs.push(Object.assign({ id: doc.id }, doc.data())); });
+    var updates = houseAssignedUidUpdates(docs, territories);
+    if (updates.length) await commitHouseAssignedUidUpdates(updates);
+    showToast(updates.length ? ('Updated house access on ' + updates.length + ' houses') : 'House access already up to date');
+  } catch (err) {
+    showToast('Could not backfill house access: ' + err.message);
+  }
 }
 
 function houseFeatures() {
@@ -842,21 +898,12 @@ function loadHouses() {
     return;
   }
   var uid = auth.currentUser.uid;
-  var mine = territories.filter(function (t) { return (t.assignedUids || []).indexOf(uid) !== -1; });
-  if (!mine.length) {
+  houseUnsubs.push(db.collection('soulWinningHouses').where('assignedUids', 'array-contains', uid).onSnapshot(function (snap) {
     houses = [];
+    snap.forEach(function (doc) { houses.push(Object.assign({ id: doc.id }, doc.data())); });
     renderHousePins();
-    return;
-  }
-  var byId = {};
-  mine.forEach(function (t) {
-    houseUnsubs.push(db.collection('soulWinningHouses').where('territoryIds', 'array-contains', t.id).onSnapshot(function (snap) {
-      snap.forEach(function (doc) { byId[doc.id] = Object.assign({ id: doc.id }, doc.data()); });
-      houses = Object.keys(byId).map(function (k) { return byId[k]; });
-      renderHousePins();
-      if (currentHouseId) refreshOpenHouse();
-    }, function (err) { console.warn('houses', err); }));
-  });
+    if (currentHouseId) refreshOpenHouse();
+  }, function (err) { console.warn('houses', err); }));
 }
 
 function findHouseByKey(key) {
@@ -896,6 +943,17 @@ async function openHouseAt(lat, lng, opts) {
     return existing;
   }
   var territoryIds = SoulHouses.territoryIdsForPoint(lat, lng, territories);
+  if (!canManageTerritories()) {
+    var uid = auth.currentUser.uid;
+    territoryIds = territoryIds.filter(function (id) {
+      var t = territories.find(function (x) { return x.id === id; });
+      return t && (t.assignedUids || []).indexOf(uid) !== -1;
+    });
+    if (!territoryIds.length) {
+      showToast('This house is not in an area assigned to you');
+      return null;
+    }
+  }
   var draft = {
     address: address,
     normalizedAddress: SoulHouses.normalizeAddress(address),
@@ -904,6 +962,7 @@ async function openHouseAt(lat, lng, opts) {
     lng: lng,
     buildingId: opts.buildingId || null,
     territoryIds: territoryIds,
+    assignedUids: SoulHouses.assignedUidsForTerritories(territoryIds, territories),
     prayerRequest: false,
     lastVisitAt: null,
     lastOutcome: null,

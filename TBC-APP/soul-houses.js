@@ -60,6 +60,35 @@
     return inside;
   }
 
+  function assignedUidsForTerritories(territoryIds, territories) {
+    var seen = {};
+    var out = [];
+    (territoryIds || []).forEach(function (id) {
+      var t = (territories || []).find(function (x) { return x && x.id === id; });
+      ((t && t.assignedUids) || []).forEach(function (uid) {
+        if (!uid || seen[uid]) return;
+        seen[uid] = true;
+        out.push(uid);
+      });
+    });
+    return out;
+  }
+
+  function sameUidList(a, b) {
+    var left = (a || []).slice().sort();
+    var right = (b || []).slice().sort();
+    if (left.length !== right.length) return false;
+    for (var i = 0; i < left.length; i++) if (left[i] !== right[i]) return false;
+    return true;
+  }
+
+  function chunkItems(items, size) {
+    var out = [];
+    var n = size || 450;
+    for (var i = 0; i < (items || []).length; i += n) out.push(items.slice(i, i + n));
+    return out;
+  }
+
   function territoryIdsForPoint(lat, lng, territories) {
     var ids = [];
     (territories || []).forEach(function (t) {
@@ -148,6 +177,9 @@
     distanceMeters: distanceMeters,
     pointInPolygon: pointInPolygon,
     territoryIdsForPoint: territoryIdsForPoint,
+    assignedUidsForTerritories: assignedUidsForTerritories,
+    sameUidList: sameUidList,
+    chunkItems: chunkItems,
     matchingLeadIds: matchingLeadIds,
     outcomeLabel: outcomeLabel,
     outcomeColor: outcomeColor,
