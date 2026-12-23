@@ -58,6 +58,13 @@
   background: var(--surface, #fff); color: var(--text);
 }
 .dm-composer button { background: var(--blue-strong); color: var(--on-color); border: none; border-radius: 22px; padding: 0 18px; height: 44px; font-weight: 700; cursor: pointer; }
+.dm-composer[hidden] { display: none; }
+/* Inline notice that replaces the DM composer when the recipient can't receive messages. */
+.dm-unavailable {
+  margin: 0; padding: 12px 14px; border-radius: 12px; text-align: center;
+  border: 1px solid var(--border, #ddd); background: var(--surface, #f9f9f9); color: var(--text);
+}
+.dm-unavailable[hidden] { display: none; }
 
 .chat-seen { font-size: .7rem; opacity: .8; margin-top: 3px; text-align: right; }
 .chat-unread-pill {
