@@ -193,10 +193,11 @@ for (const [engineName, engine] of [["chromium", chromium], ["webkit", webkit]])
       const files = [];
       const walk = (d) => { for (const f of fs.readdirSync(d)) { const p = path.join(d, f); if (fs.statSync(p).isDirectory()) walk(p); else if (f.endsWith(".html")) files.push(p); } };
       walk(dir);
-      const blocked = files.filter((f) => /user-scalable\s*=\s*(no|0)|maximum-scale\s*=\s*1(\.0)?\b/.test(fs.readFileSync(f, "utf8")) && !f.includes("soul-winning")).map((f) => path.relative(dir, f));
-      // bible/reader.html is outside this task's scope (only sermons and chat-room were named).
-      expect(blocked.filter((f) => f !== "bible/reader.html")).toEqual([]);
-      for (const url of ["/sermons.html", "/chat-room.html"]) {
+      // Every HTML page under TBC-APP, including bible/reader.html and soul-winning.html.
+      expect(files.length).toBeGreaterThan(20);
+      const blocked = files.filter((f) => /user-scalable\s*=\s*(no|0)|maximum-scale\s*=\s*1(\.0)?\b/i.test(fs.readFileSync(f, "utf8"))).map((f) => path.relative(dir, f));
+      expect(blocked).toEqual([]);
+      for (const url of ["/sermons.html", "/chat-room.html", "/bible/reader.html"]) {
         const page = await openPage(browser, url, url.includes("chat"));
         const vp = await page.locator('meta[name="viewport"]').getAttribute("content");
         expect(vp).not.toMatch(/user-scalable|maximum-scale/);
