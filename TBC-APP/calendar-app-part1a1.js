@@ -89,7 +89,7 @@ async function deleteEvent(eventId){
 
 function getMinistryColor(m){return ministryColors[m]||'#4cb8b9'}
 function toggleDrawer(){document.getElementById('drawer').classList.toggle('open');document.getElementById('overlay').classList.toggle('open')}
-function closeDayModal(){document.getElementById('day-modal').classList.remove('open')}
+function closeDayModal(){document.getElementById('day-modal').classList.remove('open');if(window.tbcDayModalClosed)window.tbcDayModalClosed()}
 function escapeHtml(str){return String(str == null ? '' : str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')}
 function escapeJsSq(str) {
   return escapeHtml(String(str == null ? '' : str).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029'));
@@ -144,6 +144,13 @@ cell.appendChild(evEl);
 });
 if(dayEvents.length>maxShow){const more=document.createElement('div');more.className='event-more';more.textContent='+'+(dayEvents.length-maxShow)+' more';cell.appendChild(more)}
 cell.onclick=()=>showDayEvents(dateStr,dayEvents);
+// ux/day-modal-a11y: day cells can be reached with Tab and opened with Enter or Space.
+cell.tabIndex=0;
+cell.setAttribute('role','button');
+cell.setAttribute('aria-haspopup','dialog');
+cell.setAttribute('data-date',dateStr);
+cell.setAttribute('aria-label',new Date(year,month,day).toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})+(dayEvents.length?', '+dayEvents.length+(dayEvents.length===1?' event':' events'):', no events'));
+cell.onkeydown=(e)=>{if(e.key==='Enter'||e.key===' '||e.key==='Spacebar'){e.preventDefault();showDayEvents(dateStr,dayEvents);}};
 grid.appendChild(cell);
 }
 }
@@ -182,6 +189,7 @@ if(canEditEvent(ev)){
 eventsEl.appendChild(div);
 })}
 modal.classList.add('open');
+if(window.tbcDayModalOpened)window.tbcDayModalOpened(dateStr);
 }
 async function loadEvents(){
 var statusEl=document.getElementById('calendar-status');
@@ -193,3 +201,45 @@ catch(err){console.error(err);
 if(statusEl&&window.TBCListState)TBCListState.error(statusEl,'Could not load events right now. Check your connection and try again.',loadEvents);
 renderCalendar()}
 }
+
+
+// ux/day-modal-a11y: the day modal behaves like a dialog for keyboard and screen-reader users.
+// Attributes are set here (not in calendar.html) so the precached page and sw version stay unchanged.
+(function(){
+  var modal=document.getElementById('day-modal');
+  if(!modal)return;
+  var content=modal.querySelector('.day-modal-content');
+  if(!content)return;
+  content.setAttribute('role','dialog');
+  content.setAttribute('aria-modal','true');
+  content.setAttribute('aria-labelledby','day-modal-title');
+  content.setAttribute('tabindex','-1');
+  var lastDate=null;
+  function isOpen(){return modal.classList.contains('open');}
+  function scopeOpen(){return !!document.querySelector('[aria-labelledby="recur-scope-title"]');}
+  function focusables(){
+    return [].slice.call(content.querySelectorAll('button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])')).filter(function(el){return !el.disabled&&el.offsetParent!==null;});
+  }
+  window.tbcDayModalOpened=function(dateStr){
+    lastDate=dateStr;
+    var f=focusables();
+    var closeBtn=f.length?f[f.length-1]:content;
+    try{closeBtn.focus({preventScroll:true});}catch(e){closeBtn.focus();}
+  };
+  window.tbcDayModalClosed=function(){
+    if(!lastDate)return;
+    var cell=document.querySelector('.day-cell[data-date="'+lastDate+'"]');
+    if(cell){try{cell.focus({preventScroll:true});}catch(e){cell.focus();}}
+  };
+  document.addEventListener('keydown',function(e){
+    if(!isOpen()||scopeOpen())return;
+    if(e.key==='Escape'){e.preventDefault();closeDayModal();return;}
+    if(e.key!=='Tab')return;
+    var f=focusables();
+    if(!f.length){e.preventDefault();content.focus();return;}
+    var first=f[0],last=f[f.length-1],a=document.activeElement;
+    if(!content.contains(a)){e.preventDefault();(e.shiftKey?last:first).focus();}
+    else if(e.shiftKey&&(a===first||a===content)){e.preventDefault();last.focus();}
+    else if(!e.shiftKey&&a===last){e.preventDefault();first.focus();}
+  });
+})();
