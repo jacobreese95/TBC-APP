@@ -89,6 +89,29 @@
     return unionUidLists(existing, computed);
   }
 
+  function unionTerritoryIds(existing, incoming, max) {
+    var limit = max || 4;
+    var out = [];
+    var seen = {};
+    (existing || []).concat(incoming || []).forEach(function (id) {
+      if (!id || seen[id] || out.length >= limit) return;
+      seen[id] = true;
+      out.push(id);
+    });
+    return out;
+  }
+
+  function unionRecordAccess(doc, territoryList, max) {
+    var existingIds = Array.isArray(doc && doc.territoryIds) ? doc.territoryIds.slice() : [];
+    var pip = [];
+    if (doc && doc.lat != null && doc.lng != null) {
+      pip = territoryIdsForPoint(doc.lat, doc.lng, territoryList);
+    }
+    var ids = unionTerritoryIds(existingIds, pip, max || 4);
+    var uids = addOnlyAssignedUids(doc && doc.assignedUids, assignedUidsForTerritories(ids, territoryList));
+    return { territoryIds: ids, assignedUids: uids };
+  }
+
   function sameUidList(a, b) {
     var left = (a || []).slice().sort();
     var right = (b || []).slice().sort();
@@ -255,6 +278,8 @@
     assignedUidsForTerritories: assignedUidsForTerritories,
     unionUidLists: unionUidLists,
     addOnlyAssignedUids: addOnlyAssignedUids,
+    unionTerritoryIds: unionTerritoryIds,
+    unionRecordAccess: unionRecordAccess,
     sameUidList: sameUidList,
     chunkItems: chunkItems,
     matchingLeadIds: matchingLeadIds,

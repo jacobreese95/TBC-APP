@@ -388,6 +388,7 @@ test.describe("soul winning houses and visits", () => {
       expect(nested).toBe(false);
     }
     await expect(page.locator("#toast")).not.toContainText("Could not update area");
+    await expect(page.locator("#retryResyncBtn")).toBeHidden();
 
     await page.evaluate(() => {
       window.__LOADTEST_DB.people = {
@@ -438,6 +439,19 @@ test.describe("soul winning houses and visits", () => {
     ]));
 
     await page.evaluate(() => {
+      window.__LOADTEST_DB.territories["LOADTEST-area-retry"] = {
+        name: "LOADTEST Retry Area",
+        points: [
+          { lat: 37.6905, lng: -97.3345 },
+          { lat: 37.6905, lng: -97.3265 },
+          { lat: 37.6840, lng: -97.3265 },
+          { lat: 37.6840, lng: -97.3345 },
+        ],
+        assignedUids: ["qa-admin"],
+      };
+      window.__LOADTEST_DB.houses["LOADTEST-house-seed"].territoryIds = [];
+      window.__LOADTEST_DB.houses["LOADTEST-house-seed"].assignedUids = [];
+      window.territories = Object.keys(window.__LOADTEST_DB.territories).map((id) => Object.assign({ id }, window.__LOADTEST_DB.territories[id]));
       window.__LOADTEST_FAIL_UPDATE = true;
     });
     await page.evaluate(async () => {
@@ -447,6 +461,27 @@ test.describe("soul winning houses and visits", () => {
     await page.evaluate(() => { window.__LOADTEST_FAIL_UPDATE = false; });
     await page.getByRole("button", { name: "Retry house access resync" }).click();
     await expect(page.locator("#toast")).toContainText("House access resync finished", { timeout: 8_000 });
+    await expect(page.locator("#retryResyncBtn")).toBeHidden();
+  });
+
+  test("shrinking an area keeps the house tag and a successful edit hides retry", async ({ page }) => {
+    await openMap(page);
+    await page.evaluate(async () => {
+      window.__LOADTEST_DB.houses["LOADTEST-house-seed"].territoryIds = ["LOADTEST-area-1"];
+      window.__LOADTEST_DB.houses["LOADTEST-house-seed"].assignedUids = ["qa-admin", "LOADTEST-keep"];
+      window.territories = Object.keys(window.__LOADTEST_DB.territories).map((id) => Object.assign({ id }, window.__LOADTEST_DB.territories[id]));
+      window.editingTerritoryId = "LOADTEST-area-1";
+      await window.saveResnappedTerritory([
+        { lat: 37.6860, lng: -97.3310 },
+        { lat: 37.6860, lng: -97.3300 },
+        { lat: 37.6850, lng: -97.3300 },
+        { lat: 37.6850, lng: -97.3310 },
+      ], { segments: [] });
+    });
+    const afterShrink = await page.evaluate(() => window.__LOADTEST_DB.houses["LOADTEST-house-seed"]);
+    expect(afterShrink.territoryIds).toEqual(["LOADTEST-area-1"]);
+    expect(afterShrink.assignedUids).toEqual(["qa-admin", "LOADTEST-keep"]);
+    await expect(page.locator("#retryResyncBtn")).toBeHidden();
   });
 
   test("coverage heat map toggles, filters by time, and works in dark mode", async ({ page }) => {
