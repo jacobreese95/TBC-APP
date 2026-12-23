@@ -40,6 +40,8 @@ Setting claims needs the Admin SDK (a service account) in a trusted local script
   - `cid` must equal the two sorted participant UIDs joined by `__`. Both participants must be approved: the creator must be approved (`isApproved()`), and the other participant's `users/{uid}` doc must exist with `approved == true`. Only participants can read.
   - Updates to an existing conversation (for example the `lastMessage` preview that `comms.js` writes with a merge set) also require the other participant's `users/{uid}` doc to exist with `approved == true`. Read markers are stored in `conversations/{cid}/reads/{uid}`, not on the conversation doc, so marking a thread read is not affected.
   - `participants` cannot change.
+  - D-6 (branch `security/dm-conversation-update-fields`): an update may only change `updatedAt`, `lastMessage`, `lastSenderId`, `lastMessageAt` and `participantNames`. Extra fields, changes to other fields such as `createdAt`, and deleting any of these fields are denied. `lastMessage` must be a string of at most 200 characters. `lastSenderId` must be a string that is `''` or one of the two participants. `lastMessageAt` must be `null` or a timestamp no later than `request.time`. `updatedAt`, if changed, must equal `request.time`. `participantNames` must be a map of at most 2 entries whose keys are participants. See the D-6 section below.
+  - Create (D-6 follow-up): a new conversation may contain only `participants`, `updatedAt`, `lastMessage`, `lastSenderId`, `lastMessageAt` and optionally `participantNames`. `lastSenderId` must be the creator, `lastMessage` must be a string of at most 200 characters, and `updatedAt` and `lastMessageAt` must equal `request.time`. `participantNames` follows the same map constraints as on update.
 - **conversations/{cid}/messages:** participants only. `senderId` must be the caller. The recipient (the other participant) must be approved, so messages to a participant who is pending or was later suspended are denied. Messages cannot be edited.
 - **conversations/{cid}/reads/{uid}:** participants can read. Only the owner writes.
 - **messages/{id}** (compat-mode DMs): only participants can read. Create requires `kind == 'dm'`, `senderId == caller`, the caller among the 2 participants, `recipientId` equal to the other participant, and that recipient's `users/{uid}.approved == true`.
@@ -226,3 +228,73 @@ denial checks fail against the previous commit f0f656f. Content rules tests: 136
 
 **Tests.** 381 tests, 381 passed (351 previous + 30 new DM approved-recipient checks). 14 of the
 new denial checks fail against the rules on `main` a133c07, which confirms the gap.
+
+## D-6 (Low): DM conversation update fields (branch `security/dm-conversation-update-fields`)
+
+Built on `main` b8c8bcd, rebased onto `main` 3a8a556 (PR #63, unused `leadsMinistry` removed). Local only; not pushed, merged or deployed.
+
+The `conversations/{cid}` update rule required `isApproved()`, a participant caller, unchanged
+`participants`, `validConversation()` and `dmOtherApproved()`, but did not limit which fields
+changed. A participant could set `lastMessage`, `lastSenderId` and `lastMessageAt` to any value
+(for example attribute the preview to an outsider, set `lastMessage` to `null`, or use a
+non-timestamp `lastMessageAt`), or add arbitrary fields.
+
+Client writes to `conversations/{cid}` (all in `TBC-APP/comms.js`):
+- `sendDM` (called from `messages-app.js`): `set({ participants, updatedAt: serverTimestamp(),
+  lastMessage: text.slice(0, 200), lastSenderId: user.uid, lastMessageAt: serverTimestamp(),
+  participantNames? }, { merge: true })`. `participantNames` is `{ [myUid]: myName, [otherUid]: name }`.
+  On a new conversation this is a create.
+- `deleteDM` / `refreshConversationPreview` (#59 unsend): `tx.update` with
+  `{ lastMessage: prev.text.slice(0, 200), lastSenderId: prev.senderId || '', lastMessageAt: prev.createdAt || null }`
+  (the newest remaining message, which may have been sent by the other participant), or
+  `{ lastMessage: '', lastSenderId: '', lastMessageAt: null }` when nothing remains.
+- Nothing else writes the conversation doc. Read markers go to `conversations/{cid}/reads/{uid}`;
+  the Worker only reads messages.
+
+Update now also requires `validConversationUpdate(resource.data, request.resource.data)`:
+- changed keys must be within `['updatedAt', 'lastMessage', 'lastSenderId', 'lastMessageAt', 'participantNames']`;
+- none of those fields may be deleted (clients clear them to `''`/`null` instead);
+- `lastMessage`, if present, is a string of at most 200 characters (`null` is now denied);
+- `lastSenderId`, if present, is a string equal to `''` or one of the two participants;
+- `lastMessageAt`, if present, is `null` or a timestamp `<= request.time`;
+- `updatedAt`, if present, is a timestamp, and if changed it equals `request.time`;
+- `participantNames`, if present, is a map of at most 2 entries whose keys are participants.
+
+Design choices:
+- **Not** `lastSenderId == request.auth.uid`: #59 unsend writes the previous message's `senderId`,
+  which is often the other participant (covered by the dm-unsend rules checks). So a participant
+  can still label the preview with the other person's uid. That is Low and accepted.
+- **Not** `lastMessageAt == request.time`: unsend copies the previous message's `createdAt`
+  (a past server time) or `null`. `<= request.time` still blocks future preview times.
+- `updatedAt == request.time` only when it changes, because unsend leaves the old `updatedAt`.
+
+Document reads (`get`/`exists`) per conversation update: unchanged at 3 worst case (caller
+`users/{uid}` via `exists` + `get`, and the other participant's `users/{uid}`), limit 10.
+The new checks add no document reads.
+
+**Follow-up: conversation create.** The same gap existed on `conversations/{cid}` create: a
+participant could create a conversation with extra fields, a `lastSenderId` other than their own,
+a `null` or missing `lastMessage`, or client-chosen timestamps. Only `sendDM` creates the doc
+(verified in `comms.js`: `participants`, `updatedAt: serverTimestamp()`,
+`lastMessage: text.slice(0, 200)`, `lastSenderId: user.uid`, `lastMessageAt: serverTimestamp()`,
+optionally `participantNames`). Create now also requires `validConversationCreate(request.resource.data)`:
+- `keys().hasOnly(['participants', 'updatedAt', 'lastMessage', 'lastSenderId', 'lastMessageAt', 'participantNames'])`;
+- `lastSenderId == request.auth.uid` (required);
+- `lastMessage` is a string of at most 200 characters (required);
+- `updatedAt == request.time` and `lastMessageAt == request.time` (both required; `sendDM` writes both with `serverTimestamp()`);
+- `participantNames`, if present, is a map of at most 2 entries whose keys are participants.
+The existing create checks are unchanged: `isApproved()`, `validConversation()` (id/participants shape,
+caller is a participant, `lastMessage` length) and `dmOtherApproved()`.
+
+Existing allowed-create tests that wrote only `{ participants, lastMessage }` (or omitted the
+timestamps) were changed to the real `sendDM` create shape, because creates without
+`lastSenderId` and server timestamps are now denied.
+
+Document reads (`get`/`exists`) per conversation create: unchanged at 3 worst case (caller
+`users/{uid}` via `exists` + `get`, and the other participant's `users/{uid}`), limit 10.
+The new create checks add no document reads.
+
+**Tests.** 467 tests, 467 passed (400 on `main` + 36 `[dm-conv-fields]` + 31 `[dm-conv-create]`).
+Against the rules on `main` 3a8a556, 38 of the new denial checks fail (19 `[dm-conv-fields]` +
+19 `[dm-conv-create]`), which confirms both gaps. Content rules tests: 136/136. DM unsend rules
+checks: 12/12.
