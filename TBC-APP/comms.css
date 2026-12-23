@@ -135,3 +135,51 @@
 .recur-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .recur-row input, .recur-row select { width: auto; flex: 1; min-width: 90px; }
 .recur-badge { font-size: .75rem; color: var(--purple-text); font-weight: 700; margin-top: 4px; }
+
+.dm-split-placeholder { display: none; }
+
+/* Desktop split view (ux/dm-desktop-split): from 900px wide, the conversation list stays on the
+   left and the open thread (or the new-message picker) sits beside it on the right. Phones and
+   tablets keep the single-column views above. */
+@media (min-width: 900px) {
+  .dm-page .dm-container.dm-split {
+    display: grid;
+    grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    column-gap: 16px;
+    max-width: 1180px;
+    height: calc(100dvh - 90px);
+    min-height: 480px;
+    box-sizing: border-box;
+  }
+  .dm-split > .back-link[data-nav-back] { grid-column: 1 / -1; grid-row: 1; justify-self: start; }
+  .dm-split > #dm-list-view,
+  .dm-split > #dm-list-view[hidden] {
+    display: flex !important;
+    flex-direction: column;
+    grid-column: 1; grid-row: 2;
+    min-height: 0;
+  }
+  .dm-split #dm-conv-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 2px; }
+  .dm-split > #dm-thread-view,
+  .dm-split > #dm-picker-view,
+  .dm-split > #dm-split-placeholder {
+    grid-column: 2; grid-row: 2;
+    min-height: 0;
+  }
+  .dm-split > #dm-thread-view:not([hidden]) { height: auto; }
+  .dm-split > #dm-picker-view:not([hidden]) { overflow-y: auto; }
+  /* Right pane placeholder while no conversation or picker is open. */
+  .dm-split.dm-split-idle > #dm-split-placeholder {
+    display: flex; align-items: center; justify-content: center; text-align: center;
+    padding: 24px; border-radius: 12px;
+    background: var(--surface, #f9f9f9); border: 1px dashed var(--border, #ddd);
+    color: var(--muted, #7a8fac);
+  }
+  .dm-split.dm-split-idle > #dm-split-placeholder p { margin: 0; }
+  /* The open conversation is marked in the list. */
+  .dm-split #dm-list-view .dm-conv[aria-current="true"] {
+    border-color: var(--blue-strong); box-shadow: inset 4px 0 0 var(--blue-strong);
+  }
+  .dm-split #dm-list-view .dm-conv:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+}
