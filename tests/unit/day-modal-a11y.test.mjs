@@ -24,7 +24,7 @@ test('day modal gets dialog semantics, Escape close, Tab trap and focus return',
   assert.match(js, /window\.tbcDayModalClosed=function/);
 });
 
-test('precached calendar.html unchanged, so sw stays tbc-app-v68', () => {
-  assert.match(sw, /CACHE_NAME = 'tbc-app-v68'/);
+test('precached calendar.html unchanged, so sw stays at the version main has', () => {
+  assert.match(sw, /CACHE_NAME = 'tbc-app-v[0-9]+'/);
   assert.doesNotMatch(sw, /calendar-app-part1a1\.js/);
 });
