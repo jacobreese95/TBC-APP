@@ -161,6 +161,7 @@
     box.textContent = '';
     var lastDay = '';
     var lastMineIdx = -1;
+    pendingBelow = {};
     threadMsgs.forEach(function (m, i) { if (m.senderId === myUid) lastMineIdx = i; });
     threadMsgs.forEach(function (m, i) {
       var ms = m.ms || Date.now();
@@ -185,6 +186,11 @@
         attachDeleteControls(div, m);
       }
       box.appendChild(div);
+      // The Delete menu / confirm sit BELOW the bubble (sibling), right-aligned under it.
+      if (mine && !m.pending && m.createdAt) {
+        var below = buildDeleteBelow(m);
+        if (below) box.appendChild(below);
+      }
       if (i === lastMineIdx) {
         var otherRead = threadReads[currentOther] || 0;
         var seen = document.createElement('div'); seen.className = 'dm-seen';
@@ -200,6 +206,7 @@
       box.appendChild(e);
     }
     if (atBottom) box.scrollTop = box.scrollHeight;
+    positionDeletePopover();
     if (focusAfterRender) {
       var f = document.querySelector(focusAfterRender);
       focusAfterRender = null;
@@ -209,6 +216,10 @@
 
   function msgSelector(clientId, suffix) {
     return '.dm-messages .message[data-client-id="' + String(clientId).replace(/"/g, '\\"') + '"]' + (suffix || '');
+  }
+
+  function belowSelector(clientId, suffix) {
+    return '.dm-messages .dm-msg-below[data-for="' + String(clientId).replace(/"/g, '\\"') + '"]' + (suffix || '');
   }
 
   function findMsg(clientId) {
@@ -225,12 +236,48 @@
 
   function openActionMenu(clientId) {
     actionMenuFor = clientId; confirmDeleteFor = null;
-    focusAfterRender = msgSelector(clientId, ' .dm-msg-menu-delete');
+    focusAfterRender = belowSelector(clientId, ' .dm-msg-menu-delete');
     renderThread();
   }
 
   /* Adds the "⋯" button, long-press / right-click / keyboard handlers, and (when open)
      the Delete menu, confirm prompt or inline error for one of my own messages. */
+  var pendingBelow = {};
+
+  /* Wraps the open Delete menu or confirm for this message in a right-aligned row placed
+     below the bubble. Returns null when nothing is open for it. */
+  function buildDeleteBelow(m) {
+    var el = pendingBelow[m.clientId];
+    if (!el) return null;
+    delete pendingBelow[m.clientId];
+    var row = document.createElement('div');
+    row.className = 'dm-msg-below';
+    row.setAttribute('data-for', m.clientId);
+    row.appendChild(el);
+    return row;
+  }
+
+  /* Keep the popover visible inside the scrolling thread: if it would be cut off at the
+     bottom (e.g. the last message, just above the composer), flip it above the bubble. */
+  function positionDeletePopover() {
+    var row = document.querySelector('.dm-messages .dm-msg-below');
+    if (!row) return;
+    var box = $('dm-messages');
+    var view = box.getBoundingClientRect();
+    var r = row.getBoundingClientRect();
+    if (r.bottom > view.bottom - 4) {
+      var bubble = document.querySelector(msgSelector(row.getAttribute('data-for'), ''));
+      if (bubble) {
+        row.classList.add('dm-msg-above');
+        box.insertBefore(row, bubble);
+        var r2 = row.getBoundingClientRect();
+        if (r2.top < view.top) row.scrollIntoView({ block: 'nearest' });
+        return;
+      }
+    }
+    if (r.top < view.top) row.scrollIntoView({ block: 'nearest' });
+  }
+
   function attachDeleteControls(div, m) {
     var id = m.clientId;
     var busy = !!deletingIds[id];
@@ -295,18 +342,21 @@
       menu.setAttribute('aria-label', 'Message options');
       var del = document.createElement('button');
       del.type = 'button'; del.className = 'dm-msg-menu-delete'; del.setAttribute('role', 'menuitem');
-      del.textContent = 'Delete';
+      var ico = document.createElement('span'); ico.className = 'dm-msg-menu-ico'; ico.setAttribute('aria-hidden', 'true');
+      ico.textContent = '\u{1F5D1}';
+      del.appendChild(ico);
+      del.appendChild(document.createTextNode(' Delete'));
       del.addEventListener('click', function (e) {
         e.stopPropagation();
         actionMenuFor = null; confirmDeleteFor = id;
-        focusAfterRender = msgSelector(id, ' .dm-msg-confirm-cancel');
+        focusAfterRender = belowSelector(id, ' .dm-msg-confirm-cancel');
         renderThread();
       });
       menu.appendChild(del);
       menu.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') { e.preventDefault(); closeDeleteUi(true); }
       });
-      div.appendChild(menu);
+      pendingBelow[id] = menu;
     }
 
     if (confirmDeleteFor === id && !busy) {
@@ -329,7 +379,7 @@
       box.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') { e.preventDefault(); closeDeleteUi(true); }
       });
-      div.appendChild(box);
+      pendingBelow[id] = box;
     }
 
     if (deleteErrors[id]) {

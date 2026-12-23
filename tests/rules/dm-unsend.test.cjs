@@ -1,7 +1,6 @@
 // Rules checks for DM "unsend" (feat/dm-unsend). Emulator only, project demo-tbc-qa (never live).
-// Not wired into the "npm run test:rules" script (QA owns that script); run it with:
-//   RULES_EMULATOR_PORT=8297 npx firebase emulators:exec --only firestore --project demo-tbc-qa \
-//     "node tests/rules/dm-unsend.test.cjs"
+// Runs as part of `npm run test:rules` (scripts/test-rules.mjs), which starts the emulator and sets
+// FIRESTORE_EMULATOR_HOST / FIRESTORE_RULES_PATH, so RULES_EMULATOR_PORT and --config are honored.
 const fs = require('fs');
 const path = require('path');
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');

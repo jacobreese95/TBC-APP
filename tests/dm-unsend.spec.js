@@ -161,6 +161,44 @@ async function shot(page, name, width) {
 }
 
 const own = (page, id) => page.locator('.dm-messages .message[data-client-id="' + id + '"]');
+// The Delete menu / confirm render in a row below the bubble (v2 popover).
+const below = (page, id) => page.locator('.dm-messages .dm-msg-below[data-for="' + id + '"]');
+
+
+// v2 popover checks: the Delete menu is a compact dark pill BELOW the bubble (not inside it),
+// right-aligned with it, inside the viewport, and nothing of it is hidden behind the composer.
+async function checkPopover(page, id, width) {
+  const menu = below(page, id).locator(".dm-msg-menu");
+  await expect(menu).toBeVisible();
+  await expect(own(page, id).locator(".dm-msg-menu")).toHaveCount(0);
+  const g = await page.evaluate((mid) => {
+    const bubble = document.querySelector('.dm-messages .message[data-client-id="' + mid + '"]');
+    const row = document.querySelector('.dm-messages .dm-msg-below[data-for="' + mid + '"]');
+    const m = row.querySelector(".dm-msg-menu");
+    const btn = m.querySelector(".dm-msg-menu-delete");
+    const b = bubble.getBoundingClientRect(), r = m.getBoundingClientRect();
+    const composer = document.querySelector("#dm-composer").getBoundingClientRect();
+    const cs = getComputedStyle(m);
+    return {
+      below: row.classList.contains("dm-msg-above") ? r.bottom <= b.top + 1 : r.top >= b.bottom - 1,
+      rightAligned: Math.abs(r.right - b.right) <= 2,
+      width: r.width, btnWidth: btn.getBoundingClientRect().width,
+      inViewport: r.left >= 0 && r.right <= window.innerWidth,
+      clearOfComposer: r.bottom <= composer.top + 1,
+      bg: cs.backgroundColor,
+      follows: !!(bubble.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING) || row.classList.contains("dm-msg-above"),
+    };
+  }, id);
+  expect(g.below, "menu sits below the bubble").toBe(true);
+  expect(g.rightAligned, "menu is right-aligned under own bubble").toBe(true);
+  expect(g.width, "compact: pill hugs its contents").toBeLessThan(g.btnWidth + 16);
+  expect(g.width).toBeLessThan(width * 0.6);
+  expect(g.inViewport).toBe(true);
+  expect(g.clearOfComposer, "not hidden behind the composer").toBe(true);
+  expect(g.follows).toBe(true);
+  // dark surface (#1e222b), not white
+  expect(g.bg).toBe("rgb(30, 34, 43)");
+}
 
 async function openThread(page) {
   await page.goto("/messages.html?to=approved-bob");
@@ -170,7 +208,7 @@ async function openThread(page) {
 
 for (const width of [390, 1280]) {
   test.describe("DM unsend @ " + width + "px", () => {
-    test.use({ viewport: { width, height: width === 390 ? 844 : 800 }, hasTouch: width === 390 });
+    test.use({ viewport: { width, height: width === 390 ? 844 : 800 }, hasTouch: true });
 
     test("delete control is on own sent messages only, not on others' or 'Sending…'", async ({ page }) => {
       await stubFirebase(page, { pending: true });
@@ -191,16 +229,17 @@ for (const width of [390, 1280]) {
       // keyboard: focus the options button and press Enter
       await own(page, "m4").locator(".dm-msg-more").focus();
       await page.keyboard.press("Enter");
-      const menuDelete = own(page, "m4").locator(".dm-msg-menu-delete");
+      const menuDelete = below(page, "m4").locator(".dm-msg-menu-delete");
       await expect(menuDelete).toBeVisible();
       await expect(menuDelete).toBeFocused();
-      await shot(page, "menu-open", width);
+      await checkPopover(page, "m4", width);
+      await shot(page, "menu-open-v2", width);
       await menuDelete.click();
-      const confirm = own(page, "m4").locator(".dm-msg-confirm");
+      const confirm = below(page, "m4").locator(".dm-msg-confirm");
       await expect(confirm).toBeVisible();
       await expect(confirm).toHaveAttribute("role", "alertdialog");
       await expect(confirm).toContainText("Delete this message for everyone?");
-      await shot(page, "confirm", width);
+      await shot(page, "confirm-v2", width);
       await confirm.locator(".dm-msg-confirm-delete").click();
       await expect(own(page, "m4")).toHaveCount(0);
       await expect(page.locator(".dm-messages .message")).toHaveCount(3);
@@ -213,7 +252,7 @@ for (const width of [390, 1280]) {
       expect(upd.data.lastSenderId).toBe("approved-bob");
       // Seen/Delivered now sits under my previous message (m2)
       await expect(page.locator("#dm-seen-indicator")).toHaveCount(1);
-      await shot(page, "after-delete", width);
+      await shot(page, "after-delete-v2", width);
       // list preview follows the remaining messages
       await page.locator("#dm-thread-back").click();
       await expect(page.locator('.dm-conv[data-uid="approved-bob"] .dm-conv-last')).toHaveText("LOADTEST Great, see you then");
@@ -223,22 +262,22 @@ for (const width of [390, 1280]) {
       await stubFirebase(page);
       await openThread(page);
       await own(page, "m2").locator(".dm-msg-more").click();
-      await own(page, "m2").locator(".dm-msg-menu-delete").click();
-      await own(page, "m2").locator(".dm-msg-confirm-cancel").click();
+      await below(page, "m2").locator(".dm-msg-menu-delete").click();
+      await below(page, "m2").locator(".dm-msg-confirm-cancel").click();
       await expect(own(page, "m2")).toBeVisible();
-      await expect(own(page, "m2").locator(".dm-msg-confirm")).toHaveCount(0);
+      await expect(below(page, "m2").locator(".dm-msg-confirm")).toHaveCount(0);
       await expect(own(page, "m2").locator(".dm-msg-more")).toBeFocused();
       await own(page, "m2").locator(".dm-msg-more").click();
-      await own(page, "m2").locator(".dm-msg-menu-delete").click();
-      await expect(own(page, "m2").locator(".dm-msg-confirm")).toBeVisible();
+      await below(page, "m2").locator(".dm-msg-menu-delete").click();
+      await expect(below(page, "m2").locator(".dm-msg-confirm")).toBeVisible();
       await page.keyboard.press("Escape");
-      await expect(own(page, "m2").locator(".dm-msg-confirm")).toHaveCount(0);
+      await expect(below(page, "m2").locator(".dm-msg-confirm")).toHaveCount(0);
       await expect(page.locator(".dm-messages .message")).toHaveCount(4);
       expect(await page.evaluate(() => window.__deletes)).toEqual([]);
       // deleting an older own message leaves the preview alone
       await own(page, "m2").locator(".dm-msg-more").click();
-      await own(page, "m2").locator(".dm-msg-menu-delete").click();
-      await own(page, "m2").locator(".dm-msg-confirm-delete").click();
+      await below(page, "m2").locator(".dm-msg-menu-delete").click();
+      await below(page, "m2").locator(".dm-msg-confirm-delete").click();
       await expect(own(page, "m2")).toHaveCount(0);
       expect(await page.evaluate(() => window.__convUpdates.length)).toBe(0);
     });
@@ -247,8 +286,8 @@ for (const width of [390, 1280]) {
       await stubFirebase(page, { failDelete: true });
       await openThread(page);
       await own(page, "m4").locator(".dm-msg-more").click();
-      await own(page, "m4").locator(".dm-msg-menu-delete").click();
-      await own(page, "m4").locator(".dm-msg-confirm-delete").click();
+      await below(page, "m4").locator(".dm-msg-menu-delete").click();
+      await below(page, "m4").locator(".dm-msg-confirm-delete").click();
       const err = own(page, "m4").locator(".dm-msg-delete-error");
       await expect(err).toBeVisible();
       await expect(err).toHaveAttribute("role", "alert");
@@ -256,7 +295,7 @@ for (const width of [390, 1280]) {
       await expect(own(page, "m4")).toContainText("LOADTEST Bringing the cookies");
       await expect(page.locator(".dm-messages .message")).toHaveCount(4);
       expect(await page.evaluate(() => window.__convUpdates.length)).toBe(0);
-      await shot(page, "delete-failed", width);
+      await shot(page, "delete-failed-v2", width);
     });
 
     test("right-click (desktop) opens the Delete menu on own message only", async ({ page }) => {
@@ -265,10 +304,10 @@ for (const width of [390, 1280]) {
       await own(page, "m3").click({ button: "right" });
       await expect(page.locator(".dm-msg-menu")).toHaveCount(0);
       await own(page, "m4").click({ button: "right" });
-      await expect(own(page, "m4").locator(".dm-msg-menu-delete")).toBeVisible();
+      await expect(below(page, "m4").locator(".dm-msg-menu-delete")).toBeVisible();
     });
 
-    if (width === 390) {
+    {
       test("long-press on touch opens the Delete menu on own message only", async ({ page }) => {
         await stubFirebase(page);
         await openThread(page);
@@ -286,9 +325,41 @@ for (const width of [390, 1280]) {
         await press("m4", 150); // short tap does nothing
         await expect(page.locator(".dm-msg-menu")).toHaveCount(0);
         await press("m4", 800);
-        await expect(own(page, "m4").locator(".dm-msg-menu-delete")).toBeVisible();
-        await shot(page, "long-press-menu", width);
+        await expect(below(page, "m4").locator(".dm-msg-menu-delete")).toBeVisible();
+        await checkPopover(page, "m4", width);
+        await shot(page, "long-press-menu-v2", width);
       });
     }
+  });
+}
+
+for (const width of [390, 1280]) {
+  test.describe("DM unsend popover near the composer @ " + width + "px", () => {
+    test.use({ viewport: { width, height: width === 390 ? 844 : 800 }, hasTouch: true });
+    test("menu on the last message stays visible above the composer (flips above if needed)", async ({ page }) => {
+      await stubFirebase(page);
+      await openThread(page);
+      // fill the thread so the last own message sits at the bottom of the scroll area
+      await page.evaluate(() => {
+        const box = document.getElementById("dm-messages");
+        box.scrollTop = box.scrollHeight;
+      });
+      await own(page, "m4").locator(".dm-msg-more").click();
+      const menu = below(page, "m4").locator(".dm-msg-menu");
+      await expect(menu).toBeVisible();
+      const r = await menu.boundingBox();
+      const composer = await page.locator("#dm-composer").boundingBox();
+      const thread = await page.locator("#dm-messages").boundingBox();
+      expect(r.y + r.height).toBeLessThanOrEqual(composer.y + 1);
+      expect(r.y).toBeGreaterThanOrEqual(thread.y - 1);
+      expect(r.x).toBeGreaterThanOrEqual(0);
+      expect(r.x + r.width).toBeLessThanOrEqual(width);
+      await shot(page, "last-message-menu-v2", width);
+      // confirm step still reachable
+      await menu.locator(".dm-msg-menu-delete").click();
+      await expect(below(page, "m4").locator(".dm-msg-confirm")).toBeVisible();
+      const c = await below(page, "m4").locator(".dm-msg-confirm").boundingBox();
+      expect(c.y + c.height).toBeLessThanOrEqual(composer.y + 1);
+    });
   });
 }
