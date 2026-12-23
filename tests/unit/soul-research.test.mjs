@@ -267,7 +267,83 @@ test('SM-29 source URLs block encoded minor text and allow benign names', () => 
   allowed.forEach((url) => assert.equal(safeSourceUrl(url), true, url));
 });
 
-test('SM-30 IPv6 allows only global unicast outside 6to4 and NAT64', () => {
+test('SM-38 blocked summaries and titles stay blocked', () => {
+  const blocked = [
+    't\u0435en at address', 'An adolescent lives here', 'Two kiddos', 'Has an 8 y.o. at home', 't33n at home', 'k1d at home',
+    'A t e e n lives here', 'A t-e-e-n lives here', 'te\u0301en lives here', 'b\u0430by', 't\u03bfddler', 'teen_ager',
+    't\u0435\u03b5n at home', '\u0442een at home', '\u1d1b\u1d07\u1d07\u0274 at home', 'math bold \u{1d42d}\u{1d41e}\u{1d41e}\u{1d427} at home',
+    'fullwidth \uff54\uff45\uff45\uff4e lives here', '\uff18yo at home',
+    'Child is 1 3 years old', 'age 1 3',
+    'A teenage boy lives here', 'A pre-teen lives here', 'A tween lives here', 'Two kids live here', 'Two kiddos live here',
+    '8yo at home', '8-yo at home', 'eight y.o. at home', '7een at home', 'a d o l e s c e n t at home', 'A t.e.e.n lives here', 'k_i_d lives here', 'te.en',
+    'A newborn at home', 'two little ones at home', 'attends grade school', 'a 6th grader', 'boy of twelve', 'age twelve',
+    'underage resident', 'resident under 18', 'junior high student', 'step-son lives here', 'grandkid visits',
+    'no children', 'Sons of Norway', 'Kid Rock fan',
+  ];
+  blocked.forEach((probe) => {
+    assert.equal(mentionsMinor(probe), true, probe);
+    assert.equal(mentionsMinor('Title: ' + probe), true, 'title ' + probe);
+  });
+});
+
+test('SM-38 allowed summaries stay allowed', () => {
+  const allowed = [
+    'son-in-law', 'Sonic Drive-In', 'Johnson', 'kidney', 'Grandsons Roofing', 'youth pastor at church',
+    '18 years old', 'age 45', 'high school teacher', "Children's Mercy donation", 'Teen Challenge volunteer',
+    'daughter-in-law', 'youth leader', 'elementary teacher', 'Retired couple, married 40 years', 'Owns a small business',
+    'Children\u2019s Mercy donation', 'Childrens Mercy donation',
+  ];
+  allowed.forEach((probe) => {
+    const wrapped = 'Resident: ' + probe + ' (public listing).';
+    assert.equal(mentionsMinor(wrapped), false, wrapped);
+    assert.equal(mentionsMinor(probe), false, probe);
+  });
+});
+
+test('SM-38 exemption abuse stays blocked', () => {
+  const blocked = [
+    'youth pastor; teen son age 14',
+    'Her son-in-law has a kid',
+    'Youth pastor and his daughter',
+    'high school teacher of minors',
+    'teenyouth pastor',
+    'youth pastorteen',
+    'son-in-lawteen',
+    'youth  pastor teen',
+    'youth-pastor',
+    'teen',
+    "Children's Mercy and her teen son",
+    'Teen Challenge; has a kid',
+  ];
+  blocked.forEach((probe) => assert.equal(mentionsMinor(probe), true, probe));
+});
+
+test('SM-38 source URLs and titles block encoded minor text', () => {
+  const blocked = [
+    'https://example.com/te%252565n',
+    'https://example.com/search?q=8%2Byo',
+    'https://example.com/teen%2Bkid',
+    'https://example.com/search?q=8+yo',
+    'https://example.com/profile/te%2565n',
+    'https://example.com/t-e-e-n',
+    'https://example.com/k%C3%ADd',
+    'https://example.com/?q=teen%252B',
+    'https://example.com/7een',
+    'https://example.com/teenage',
+  ];
+  blocked.forEach((url) => assert.equal(safeSourceUrl(url), false, url));
+  assert.equal(mentionsMinor('Teen profile'), true);
+  assert.equal(mentionsMinor('7een profile'), true);
+  const allowed = [
+    'https://sonicdrivein.example/listing',
+    'https://example.com/johnson-family',
+    'https://kidney.org/listing',
+    'https://example.com/sonsofnorway',
+  ];
+  allowed.forEach((url) => assert.equal(safeSourceUrl(url), true, url));
+});
+
+test('SM-30 and SM-37 IPv6 hosts block special ranges and allow public resolvers', () => {
   const blocked = [
     'https://[::127.0.0.1]/secret',
     'https://[::ffff:0:127.0.0.1]/secret',
@@ -278,11 +354,30 @@ test('SM-30 IPv6 allows only global unicast outside 6to4 and NAT64', () => {
     'https://[fe80::]/secret',
     'https://[2002::1]/secret',
     'https://[64:ff9b::1]/secret',
+    'https://[64:ff9b:1::7f00:1]/secret',
+    'https://[2001:db8::1]/secret',
+    'https://[2001::1]/secret',
+    'https://[2001:10::1]/secret',
+    'https://[3fff::1]/secret',
+    'https://[4000::1]/secret',
+    'https://[100::1]/secret',
+    'https://[ff02::1]/secret',
+    'https://[fe80::1%25eth0]/secret',
+    'https://[::ffff:0:0:0]/secret',
+    'https://[2001:0000:4136:e378:8000:63bf:3fff:fdd2]/secret',
   ];
   blocked.forEach((url) => assert.equal(safeSourceUrl(url), false, url));
-  assert.equal(safeSourceUrl('https://[2001:db8::1]/listing'), true);
-  assert.equal(safeSourceUrl('https://fdic.gov/listing'), true);
-  assert.equal(safeSourceUrl('https://fcbarcelona.com/listing'), true);
+  const allowed = [
+    'https://[2606:4700::1111]/',
+    'https://[2001:4860:4860::8888]/',
+    'https://[2a00:1450:4001:80b::200e]/',
+    'https://example.com/listing',
+    'https://fdic.gov/listing',
+    'https://fcbarcelona.com/listing',
+    'https://fec.gov/listing',
+    'https://8.8.8.8/listing',
+  ];
+  allowed.forEach((url) => assert.equal(safeSourceUrl(url), true, url));
 });
 
 test('SM-24 source URLs reject private and non-http hosts', () => {

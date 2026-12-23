@@ -7,30 +7,49 @@ const PROJECT_ID = 'tbc-app-60125';
 const JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 const SOURCE_KINDS = new Set(['public_social', 'public_listing']);
 const CLOCK_SKEW_SEC = 60;
-const MINOR_WORD = /\b(?:children|child|kids?|kiddos?|minors?|teens?|teenagers?|teen\s*ager|toddlers?|infants?|bab(?:y|ies)|grandchildren|grandchild|juveniles?|youths?|youngsters?|adolescents?|schoolchildren|schoolchild|preschool|elementary|middle\s+school|high\s+school|sons?|daughters?)\b/;
+const MINOR_WORDS = [
+  'children', 'child', 'kid', 'kids', 'kiddo', 'kiddos', 'minor', 'minors', 'teen', 'teens',
+  'teenage', 'teenager', 'teenagers', 'tween', 'tweens', 'toddler', 'toddlers', 'infant', 'infants',
+  'baby', 'babies', 'newborn', 'newborns', 'grandchild', 'grandchildren', 'grandkid', 'grandkids',
+  'juvenile', 'juveniles', 'youth', 'youths', 'youngster', 'youngsters', 'adolescent', 'adolescents',
+  'schoolchild', 'schoolchildren', 'underage', 'preschool', 'elementary', 'son', 'sons', 'daughter', 'daughters',
+];
+const MINOR_PHRASES = [
+  'teen ager', 'middle school', 'high school', 'junior high', 'grade school', 'little ones', 'under 18',
+];
 const ADULT_PHRASES = [
-  'son in law',
-  'daughter in law',
+  "children's mercy",
+  'childrens mercy',
+  'teen challenge',
+  'son-in-law',
+  'daughter-in-law',
   'youth pastor',
   'youth leader',
   'high school teacher',
   'elementary teacher',
 ];
 const LOOKALIKE = {
-  '\u0430': 'a', '\u0435': 'e', '\u043e': 'o', '\u0440': 'p', '\u0441': 'c', '\u0443': 'y', '\u0445': 'x', '\u043a': 'k', '\u0456': 'i',
+  '\u0430': 'a', '\u0435': 'e', '\u043e': 'o', '\u0440': 'p', '\u0441': 'c', '\u0443': 'y', '\u0445': 'x', '\u043a': 'k', '\u0456': 'i', '\u0442': 't',
   '\u03bf': 'o', '\u03b1': 'a', '\u03b5': 'e', '\u03b9': 'i', '\u03ba': 'k', '\u03bd': 'v', '\u03c1': 'p', '\u03c4': 't', '\u03c5': 'y', '\u03c7': 'x',
+  '\u1d00': 'a', '\u0299': 'b', '\u1d04': 'c', '\u1d05': 'd', '\u1d07': 'e', '\u0262': 'g', '\u029c': 'h', '\u026a': 'i', '\u1d0a': 'j',
+  '\u1d0b': 'k', '\u029f': 'l', '\u1d0d': 'm', '\u0274': 'n', '\u1d0f': 'o', '\u1d18': 'p', '\u0280': 'r', '\ua731': 's', '\u1d1b': 't',
+  '\u1d1c': 'u', '\u1d20': 'v', '\u1d21': 'w', '\u028f': 'y', '\u1d22': 'z',
 };
 const AGE_TOKEN = '(?:1[0-7]|[0-9]|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)';
+const ORDINAL = '(?:[1-9]|1[0-2])(?:st|nd|rd|th)|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth';
 const MINOR_AGE = new RegExp(
   '\\b' + AGE_TOKEN + '\\s*-?\\s*year\\s*-?\\s*olds?\\b' +
   '|\\b' + AGE_TOKEN + '\\s+years?\\s+old\\b' +
-  '|\\b' + AGE_TOKEN + '\\s*yo\\b' +
-  '|\\b' + AGE_TOKEN + '\\s*y\\s*/\\s*o\\b' +
+  '|\\b' + AGE_TOKEN + '\\s*-?\\s*yo\\b' +
+  '|\\b' + AGE_TOKEN + '\\s*y\\s*o\\b' +
   '|\\b' + AGE_TOKEN + '\\s*yrs?\\b' +
   '|\\baged\\s+' + AGE_TOKEN + '\\b' +
   '|\\bage\\s*[:=]?\\s*' + AGE_TOKEN + '\\b' +
-  '|\\b(?:son|daughter)\\s*\\(\\s*' + AGE_TOKEN + '\\s*\\)',
+  '|\\b(?:son|daughter)\\s*\\(\\s*' + AGE_TOKEN + '\\s*\\)' +
+  '|\\b(?:' + ORDINAL + ')\\s+grader\\b' +
+  '|\\b(?:boy|girl)\\s+of\\s+' + AGE_TOKEN + '\\b',
 );
+const MINOR_WORD_SET = new Set(MINOR_WORDS);
 
 const userLimit = createRateLimiter(30, 60 * 1000);
 const ipLimit = createRateLimiter(30, 60 * 1000);
@@ -126,28 +145,52 @@ export function isResearchLeader(userDoc) {
 }
 
 function mapLookalikes(value) {
-  return value.replace(/[\u0430\u0435\u043e\u0440\u0441\u0443\u0445\u043a\u0456\u03bf\u03b1\u03b5\u03b9\u03ba\u03bd\u03c1\u03c4\u03c5\u03c7]/g, (ch) => LOOKALIKE[ch] || ch);
-}
-
-function collapseSpacedLetters(value) {
-  return value.replace(/\b(?:[a-z]\s+){1,}[a-z]\b/g, (match) => match.replace(/\s+/g, ''));
+  return value.replace(/./gu, (ch) => LOOKALIKE[ch] || ch);
 }
 
 function stripAdultPhrases(value) {
-  let out = value;
+  let out = value.replace(/[\u2018\u2019]/g, "'");
   ADULT_PHRASES.forEach((phrase) => {
-    out = out.replace(new RegExp('\\b' + phrase.replace(/ /g, '\\s+') + '\\b', 'g'), ' ');
+    const pattern = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+');
+    out = out.replace(new RegExp(pattern, 'g'), ' ');
   });
   return out;
+}
+
+function joinListedFragments(value) {
+  const tokens = value.split(' ').filter(Boolean);
+  const out = [];
+  let i = 0;
+  while (i < tokens.length) {
+    let joined = '';
+    let best = 0;
+    for (let j = i; j < tokens.length; j++) {
+      joined += tokens[j];
+      if (MINOR_WORD_SET.has(joined) && j > i) best = j - i + 1;
+    }
+    if (best) {
+      out.push(tokens.slice(i, i + best).join(''));
+      i += best;
+    } else {
+      out.push(tokens[i]);
+      i += 1;
+    }
+  }
+  return out.join(' ');
+}
+
+function joinSpacedDigits(value) {
+  return value.replace(/\b\d(?:\s+\d)+\b/g, (match) => match.replace(/\s+/g, ''));
 }
 
 function prepareMinorText(text) {
   let value = String(text || '').normalize('NFKC').replace(/\p{Cf}/gu, '');
   value = value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
   value = mapLookalikes(value);
-  value = value.replace(/[_./-]+/g, ' ').replace(/\s+/g, ' ').trim();
-  value = collapseSpacedLetters(value);
-  return stripAdultPhrases(value);
+  value = stripAdultPhrases(value);
+  value = value.replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+  value = joinListedFragments(value);
+  return joinSpacedDigits(value);
 }
 
 function leetVariant(value, one) {
@@ -155,7 +198,9 @@ function leetVariant(value, one) {
 }
 
 function minorHit(value) {
-  return MINOR_WORD.test(value) || MINOR_AGE.test(value);
+  if (MINOR_AGE.test(value)) return true;
+  if (MINOR_WORDS.some((word) => new RegExp('\\b' + word + '\\b').test(value))) return true;
+  return MINOR_PHRASES.some((phrase) => new RegExp('\\b' + phrase.replace(/ /g, '\\s+') + '\\b').test(value));
 }
 
 export function mentionsMinor(text) {
@@ -165,12 +210,15 @@ export function mentionsMinor(text) {
 
 function decodedSourceUrl(raw) {
   let value = String(raw || '');
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < 5; i++) {
+    let next;
     try {
-      value = decodeURIComponent(value);
+      next = decodeURIComponent(value);
     } catch (e) {
       return null;
     }
+    if (next === value) break;
+    value = next;
   }
   return value.replace(/\+/g, ' ');
 }
@@ -207,12 +255,16 @@ function blockedIpv6(name) {
   const first = groups[0];
   if (first < 0x2000 || first > 0x3fff) return true;
   if (first === 0x2002) return true;
-  if (groups[0] === 0x64 && groups[1] === 0xff9b && groups[2] === 0 && groups[3] === 0 && groups[4] === 0 && groups[5] === 0) return true;
+  if (groups[0] === 0x64 && groups[1] === 0xff9b) return true;
+  if (groups[0] === 0x2001 && groups[1] === 0x0db8) return true;
+  if (first >= 0x3ff0 && first <= 0x3fff) return true;
+  if (groups[0] === 0x2001 && groups[1] === 0) return true;
+  if (groups[0] === 0x2001 && (groups[1] & 0xfff0) === 0x0010) return true;
   return false;
 }
 
 function privateHost(host) {
-  let name = String(host || '').toLowerCase().replace(/^\[|\]$/g, '');
+  let name = String(host || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/%.*$/, '');
   while (name.endsWith('.')) name = name.slice(0, -1);
   if (!name || name === 'localhost' || name.endsWith('.localhost') || name.endsWith('.local') || name.endsWith('.internal') || name === 'internal') return true;
   const v4 = ipv4Parts(name);
