@@ -232,16 +232,21 @@
    * does not include a conversation that doesn't exist yet, and it fires when either
    * participant creates it. cb(exists, snap). Returns unsubscribe. */
   var myConvWatchers = [];
+  var myConvCreatedListeners = [];
   function watchConversationExists(cid, cb) {
     var user = me();
     if (!user || !cid) return function () {};
     var w = { cid: cid, cb: cb, stopped: false, last: null };
     myConvWatchers.push(w);
     var unsub = fdb().collection('conversations').where('participants', 'array-contains', user.uid)
-      .onSnapshot(function (snap) {
+      .onSnapshot({ includeMetadataChanges: true }, function (snap) {
         if (w.stopped) return;
         var found = null;
         snap.forEach(function (c) { if (c.id === cid) found = c; });
+        // Ignore local latency-compensated writes until the server confirms conversations/{cid}
+        // (or sendDM resolves and calls noteConversationCreated); subcollection reads are denied
+        // by rules before the parent doc exists on the server.
+        if (found && found.metadata && found.metadata.hasPendingWrites) return;
         var exists = !!found;
         if (w.last === exists) return;
         w.last = exists;
@@ -254,10 +259,13 @@
     };
   }
 
-  // After my own first send created the conversation, tell watchers right away.
+  // After my own first send created the conversation on the server, tell watchers right away.
   function noteConversationCreated(cid) {
     myConvWatchers.forEach(function (w) {
       if (w.cid === cid && !w.stopped && w.last !== true) { w.last = true; w.cb(true, null); }
+    });
+    myConvCreatedListeners.slice().forEach(function (fn) {
+      try { fn(cid); } catch (e) {}
     });
   }
 
@@ -285,30 +293,51 @@
         // conversations mode: listen to my conversation docs, then to each thread
         var threadUnsubs = {};
         var byCid = {};
+        var pendingConvs = {};
+        function attachListThread(cid, ref, parts) {
+          if (cancelled || threadUnsubs[cid]) return;
+          threadUnsubs[cid] = ref.collection('messages').orderBy('createdAt').onSnapshot(function (ms) {
+            byCid[cid] = ms.docs.map(function (doc) {
+              var m = doc.data() || {};
+              var n = normalizeMsg(doc.id, m, !m.createdAt);
+              n.cid = cid; n.participants = parts;
+              n.recipientId = parts.filter(function (p) { return p !== n.senderId; })[0] || '';
+              return n;
+            });
+            var all = [];
+            Object.keys(byCid).forEach(function (k) { all = all.concat(byCid[k]); });
+            cb(sortMsgs(all), { mode: mode });
+          }, function (e) {
+            // A thread listener can be denied if its conversation disappears (or before server
+            // commit). Clear threadUnsubs[cid] so a later snapshot can re-subscribe cleanly.
+            if (isPermissionDenied(e)) {
+              console.info('dm list thread listener stopped', cid);
+              delete threadUnsubs[cid];
+              return;
+            }
+            if (errCb) errCb(e);
+          });
+        }
+        var onCreated = function (cid) {
+          var p = pendingConvs[cid];
+          if (!p) return;
+          delete pendingConvs[cid];
+          attachListThread(cid, p.ref, p.parts);
+        };
+        myConvCreatedListeners.push(onCreated);
         unsub = fdb().collection('conversations').where('participants', 'array-contains', user.uid)
           .onSnapshot(function (snap) {
             var live = {};
             snap.forEach(function (c) {
-              live[c.id] = 1;
-              if (threadUnsubs[c.id]) return;
               var parts = (c.data() || {}).participants || [];
-              threadUnsubs[c.id] = c.ref.collection('messages').orderBy('createdAt').onSnapshot(function (ms) {
-                byCid[c.id] = ms.docs.map(function (doc) {
-                  var m = doc.data() || {};
-                  var n = normalizeMsg(doc.id, m, !m.createdAt);
-                  n.cid = c.id; n.participants = parts;
-                  n.recipientId = parts.filter(function (p) { return p !== n.senderId; })[0] || '';
-                  return n;
-                });
-                var all = [];
-                Object.keys(byCid).forEach(function (k) { all = all.concat(byCid[k]); });
-                cb(sortMsgs(all), { mode: mode });
-              }, function (e) {
-                // A thread listener can be denied if its conversation disappears; don't replace
-                // the whole conversation list with an error for that.
-                if (isPermissionDenied(e)) { console.info('dm list thread listener stopped', c.id); return; }
-                if (errCb) errCb(e);
-              });
+              // Defer subscribing to a brand-new conversation until the server confirms it.
+              if (c.metadata && c.metadata.hasPendingWrites && !threadUnsubs[c.id]) {
+                pendingConvs[c.id] = { ref: c.ref, parts: parts };
+                return;
+              }
+              delete pendingConvs[c.id];
+              live[c.id] = 1;
+              attachListThread(c.id, c.ref, parts);
             });
             Object.keys(threadUnsubs).forEach(function (k) {
               if (!live[k]) { threadUnsubs[k](); delete threadUnsubs[k]; delete byCid[k]; }
@@ -316,7 +345,11 @@
             if (snap.empty) cb([], { mode: mode });
           }, errCb || function () {});
         var outer = unsub;
-        unsub = function () { outer(); Object.keys(threadUnsubs).forEach(function (k) { threadUnsubs[k](); }); };
+        unsub = function () {
+          myConvCreatedListeners = myConvCreatedListeners.filter(function (fn) { return fn !== onCreated; });
+          outer();
+          Object.keys(threadUnsubs).forEach(function (k) { threadUnsubs[k](); });
+        };
       }
     });
     return function () { cancelled = true; if (unsub) unsub(); };
@@ -420,17 +453,39 @@
         }, function () {});
       } else {
         var reads = {};
+        var pendingReads = {};
+        function attachReadSub(cid, ref) {
+          if (cancelled || threadUnsubs[cid]) return;
+          threadUnsubs[cid] = ref.collection('reads').doc(user.uid).onSnapshot(function (r) {
+            reads[cid] = r.exists ? tsMillis((r.data() || {}).lastReadAt) : 0;
+            cb(Object.assign({}, reads));
+          }, function (e) {
+            if (isPermissionDenied(e)) delete threadUnsubs[cid];
+          });
+        }
+        var onReadCreated = function (cid) {
+          var ref = pendingReads[cid];
+          if (!ref) return;
+          delete pendingReads[cid];
+          attachReadSub(cid, ref);
+        };
+        myConvCreatedListeners.push(onReadCreated);
         unsub = fdb().collection('conversations').where('participants', 'array-contains', user.uid).onSnapshot(function (snap) {
           snap.forEach(function (c) {
-            if (threadUnsubs[c.id]) return;
-            threadUnsubs[c.id] = c.ref.collection('reads').doc(user.uid).onSnapshot(function (r) {
-              reads[c.id] = r.exists ? tsMillis((r.data() || {}).lastReadAt) : 0;
-              cb(Object.assign({}, reads));
-            }, function () {});
+            if (c.metadata && c.metadata.hasPendingWrites && !threadUnsubs[c.id]) {
+              pendingReads[c.id] = c.ref;
+              return;
+            }
+            delete pendingReads[c.id];
+            attachReadSub(c.id, c.ref);
           });
         }, function () {});
         var outer = unsub;
-        unsub = function () { outer(); Object.keys(threadUnsubs).forEach(function (k) { threadUnsubs[k](); }); };
+        unsub = function () {
+          myConvCreatedListeners = myConvCreatedListeners.filter(function (fn) { return fn !== onReadCreated; });
+          outer();
+          Object.keys(threadUnsubs).forEach(function (k) { threadUnsubs[k](); });
+        };
       }
     });
     return function () { cancelled = true; if (unsub) unsub(); };
