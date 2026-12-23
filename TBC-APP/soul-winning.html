@@ -91,6 +91,10 @@
         .visit-item { border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin: 8px 0; }
         .visit-item p { margin: 6px 0 0; }
         #toggleHistoryBtn { width: 100%; }
+        .decision-badge { display: inline-block; background: #d4a017; color: #1f2933; border-radius: 999px; padding: 3px 10px; font-size: 0.75rem; font-weight: 700; margin: 4px 4px 4px 0; }
+        .person-link { display: block; width: 100%; text-align: left; margin: 6px 0; color: var(--text); background: var(--surface); border: 1px solid var(--border); }
+        #personSheet { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 2700; align-items: flex-end; justify-content: center; }
+        #personSheet.open { display: flex; }
     </style>
 </head>
 <body>
@@ -112,6 +116,7 @@
             <button class="tab-btn active" data-tab="add" onclick="switchTab('add')">Add Lead</button>
             <button class="tab-btn" data-tab="list" onclick="switchTab('list')">Leads</button>
             <button class="tab-btn" data-tab="map" onclick="switchTab('map')">Map</button>
+            <button class="tab-btn" data-tab="people" onclick="switchTab('people')">People</button>
         </div>
 
         <div id="panel-add" class="panel active">
@@ -151,6 +156,7 @@
             <div class="filter-row">
                 <button type="button" id="filterAll" class="active" onclick="setTerritoryFilter('all')">All areas</button>
                 <button type="button" id="filterMine" onclick="setTerritoryFilter('mine')">My areas</button>
+                <button type="button" id="filterPrayer" onclick="setHouseFilter('prayer')">Prayer list</button>
             </div>
             <p class="map-hint" id="mapHint">Lead pins stay on the map. House pins are colored by the last visit. Tap a building, tap the map, or search an address to open a house.</p>
             <div class="house-search-row">
@@ -175,6 +181,14 @@
             </div>
             <div id="map"></div>
             <div id="territoriesList"></div>
+            <button type="button" class="menu-btn" id="streetPersonBtn" onclick="startStreetPerson()">Met someone here</button>
+        </div>
+
+        <div id="panel-people" class="panel">
+            <div class="house-search-row">
+                <input type="text" id="peopleSearch" placeholder="Search people met" oninput="renderPeopleList()">
+            </div>
+            <div id="peopleList"><div class="empty-state">No people met yet.</div></div>
         </div>
     </div>
 
@@ -237,6 +251,7 @@
     </div>
 
     <div id="houseSheet" role="dialog" aria-label="House visit"></div>
+    <div id="personSheet" role="dialog" aria-label="Person met"></div>
 
     <div class="toast" id="toast"></div>
 
@@ -246,6 +261,7 @@
     <script src="soul-map.js"></script>
     <script src="soul-houses.js"></script>
     <script src="soul-streets.js"></script>
+    <script src="soul-people.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>

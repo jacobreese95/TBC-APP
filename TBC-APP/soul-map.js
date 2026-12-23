@@ -4,7 +4,7 @@
 
   var BUILDING_LAYERS = ['building', 'building-outline'];
   var STREET_LAYERS = ['road-motorway', 'road-major', 'road-minor', 'road-path', 'road-label'];
-  var OVERLAY_SOURCES = ['soul-territories', 'soul-leads', 'soul-houses', 'soul-draw', 'soul-highlight', 'soul-locate'];
+  var OVERLAY_SOURCES = ['soul-territories', 'soul-leads', 'soul-houses', 'soul-prayer', 'soul-draw', 'soul-highlight', 'soul-locate'];
 
   function cfg() {
     return root.SOUL_MAP_CONFIG || {};
@@ -172,6 +172,19 @@
         paint: { 'circle-radius': 7, 'circle-color': '#2b7de9', 'circle-stroke-width': 2, 'circle-stroke-color': '#fff' }
       });
     }
+    if (!map.getLayer('soul-prayer-badge')) {
+      map.addLayer({
+        id: 'soul-prayer-badge',
+        type: 'circle',
+        source: 'soul-prayer',
+        paint: {
+          'circle-radius': 13,
+          'circle-color': 'rgba(0,0,0,0)',
+          'circle-stroke-width': 3,
+          'circle-stroke-color': '#d4a017'
+        }
+      });
+    }
     if (!map.getLayer('soul-houses-circle')) {
       map.addLayer({
         id: 'soul-houses-circle',
@@ -313,7 +326,7 @@
         if (self.onPin) self.onPin(e.lngLat.lat, e.lngLat.lng);
         return;
       }
-      var houseHits = queryLayers(self.map, e.point, ['soul-houses-circle']);
+      var houseHits = queryLayers(self.map, e.point, ['soul-houses-circle', 'soul-prayer-badge']);
       if (houseHits.length && self.onHouseClick) {
         self.onHouseClick(houseHits[0], e.lngLat);
         return;
@@ -424,6 +437,8 @@
     this.whenReady().then(function () {
       ensureOverlaySources(self.map);
       setGeoJson(self.map, 'soul-houses', { type: 'FeatureCollection', features: features || [] });
+      var prayer = (features || []).filter(function (f) { return f.properties && f.properties.prayer; });
+      setGeoJson(self.map, 'soul-prayer', { type: 'FeatureCollection', features: prayer });
     });
   };
 

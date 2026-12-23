@@ -20,6 +20,13 @@ var currentHouseId = null;
 var houseVisits = [];
 var houseHistoryOpen = false;
 var houseUnsubs = [];
+var peopleMet = [];
+var decisions = [];
+var peopleUnsub = null;
+var decisionUnsub = null;
+var houseFilter = 'all';
+var currentPersonId = null;
+var pendingStreetPerson = null;
 
 function toggleDrawer() {
   document.getElementById('drawer').classList.toggle('open');
@@ -71,6 +78,8 @@ requireApprovedUser().then(function (profile) {
   loadTerritories();
   loadMyAssignments();
   loadHouses();
+  loadPeopleMet();
+  loadDecisions();
   if (canManageTerritories()) {
     var tools = document.getElementById('mapTools');
     if (tools) tools.classList.add('visible');
@@ -405,10 +414,21 @@ function loadTerritories() {
 
 function setTerritoryFilter(mode) {
   territoryFilter = mode;
+  houseFilter = 'all';
   document.getElementById('filterAll').classList.toggle('active', mode === 'all');
   document.getElementById('filterMine').classList.toggle('active', mode === 'mine');
+  var prayerBtn = document.getElementById('filterPrayer');
+  if (prayerBtn) prayerBtn.classList.remove('active');
   renderTerritoriesList();
   renderTerritoriesOnMap();
+  renderHousePins();
+}
+
+function setHouseFilter(mode) {
+  houseFilter = mode;
+  var prayerBtn = document.getElementById('filterPrayer');
+  if (prayerBtn) prayerBtn.classList.toggle('active', mode === 'prayer');
+  renderHousePins();
 }
 
 function isAssignedToMe(t) {
@@ -846,7 +866,26 @@ async function resyncTerritoryHouseAccess(territoryId, assignedUids) {
   snap.forEach(function (doc) { docs.push(Object.assign({ id: doc.id }, doc.data())); });
   var updates = houseAssignedUidUpdates(docs, territoriesWithAssignedUids(territoryId, assignedUids));
   if (updates.length) await commitHouseAssignedUidUpdates(updates);
-  return updates.length;
+  var peopleSnap = await db.collection('soulWinningPeopleMet').where('territoryIds', 'array-contains', territoryId).get();
+  var peopleDocs = [];
+  peopleSnap.forEach(function (doc) { peopleDocs.push(Object.assign({ id: doc.id }, doc.data())); });
+  var peopleUpdates = houseAssignedUidUpdates(peopleDocs, territoriesWithAssignedUids(territoryId, assignedUids));
+  if (peopleUpdates.length) await commitPeopleAssignedUidUpdates(peopleUpdates);
+  return updates.length + peopleUpdates.length;
+}
+
+async function commitPeopleAssignedUidUpdates(updates) {
+  var chunks = SoulHouses.chunkItems(updates, 450);
+  for (var c = 0; c < chunks.length; c++) {
+    var batch = db.batch();
+    chunks[c].forEach(function (item) {
+      batch.update(db.collection('soulWinningPeopleMet').doc(item.id), {
+        assignedUids: item.assignedUids,
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+    });
+    await batch.commit();
+  }
 }
 
 async function backfillHouseAssignedUids() {
@@ -860,19 +899,30 @@ async function backfillHouseAssignedUids() {
     snap.forEach(function (doc) { docs.push(Object.assign({ id: doc.id }, doc.data())); });
     var updates = houseAssignedUidUpdates(docs, territories);
     if (updates.length) await commitHouseAssignedUidUpdates(updates);
-    showToast(updates.length ? ('Updated house access on ' + updates.length + ' houses') : 'House access already up to date');
+    var peopleSnap = await db.collection('soulWinningPeopleMet').get();
+    var peopleDocs = [];
+    peopleSnap.forEach(function (doc) { peopleDocs.push(Object.assign({ id: doc.id }, doc.data())); });
+    var peopleUpdates = houseAssignedUidUpdates(peopleDocs, territories);
+    if (peopleUpdates.length) await commitPeopleAssignedUidUpdates(peopleUpdates);
+    var total = updates.length + peopleUpdates.length;
+    showToast(total ? ('Updated house access on ' + total + ' records') : 'House access already up to date');
   } catch (err) {
     showToast('Could not backfill house access: ' + err.message);
   }
 }
 
 function houseFeatures() {
-  return houses.filter(function (h) { return h.lat != null && h.lng != null && canAccessHouse(h); }).map(function (h) {
+  return houses.filter(function (h) {
+    if (h.lat == null || h.lng == null || !canAccessHouse(h)) return false;
+    if (houseFilter === 'prayer' && !(window.SoulPeople && SoulPeople.prayerActive(h.prayerRequest))) return false;
+    return true;
+  }).map(function (h) {
     return {
       type: 'Feature',
       properties: {
         id: h.id,
         outcome: h.lastOutcome || '',
+        prayer: !!(window.SoulPeople && SoulPeople.prayerActive(h.prayerRequest)),
         color: SoulHouses.outcomeColor(h.lastOutcome)
       },
       geometry: { type: 'Point', coordinates: [h.lng, h.lat] }
@@ -1064,7 +1114,15 @@ function renderHouseSheet(house) {
     '<div class="outcome-grid">' + outcomeBtns + '</div>' +
     '<label for="visitNotes">Note (optional)</label>' +
     '<textarea id="visitNotes" placeholder="What happened at the door…"></textarea>' +
+    '<label><input type="checkbox" id="logDecisionCheck"> Log a decision with a good conversation</label>' +
+    '<select id="decisionType">' +
+    SoulPeople.DECISION_TYPES.map(function (t) { return '<option value="' + t + '">' + escapeHtml(SoulPeople.decisionLabel(t)) + '</option>'; }).join('') +
+    '</select>' +
     '</div>' +
+    housePeopleHtml(house.id) +
+    houseDecisionsHtml(house.id) +
+    prayerFormHtml(house) +
+    personFormHtml('house') +
     '<button type="button" class="btn-secondary menu-btn" id="toggleHistoryBtn" onclick="toggleHouseHistory()">' +
     (houseHistoryOpen ? 'Hide history' : 'Visit history') + '</button>' +
     '<div id="houseHistory" class="house-history"' + (houseHistoryOpen ? '' : ' hidden') + '>' + historyHtml + '</div>' +
@@ -1078,12 +1136,19 @@ async function logHouseVisit(outcome) {
   var notes = notesEl ? notesEl.value.trim() : '';
   var house = houses.find(function (h) { return h.id === currentHouseId; }) || { id: currentHouseId };
   var visitorName = (currentProfile && (currentProfile.name || currentProfile.email)) || 'Member';
+  var decisionId = null;
+  var decisionCheck = document.getElementById('logDecisionCheck');
+  if (outcome === 'talked_good' && decisionCheck && decisionCheck.checked) {
+    decisionId = await saveDecision({ houseId: currentHouseId, personMetId: null });
+    if (!decisionId) return;
+  }
   var visit = {
     outcome: outcome,
     notes: notes,
     visitorUids: [auth.currentUser.uid],
     visitorNames: [visitorName],
     outingId: null,
+    decision: decisionId,
     createdByUid: auth.currentUser.uid,
     createdAt: firebase.firestore.FieldValue.serverTimestamp()
   };
@@ -1121,6 +1186,257 @@ async function logHouseVisit(outcome) {
   } catch (err) {
     showToast('Could not log visit: ' + err.message);
   }
+}
+
+function canAccessAssigned(doc) {
+  if (canManageTerritories()) return true;
+  return !!(auth.currentUser && doc && (doc.assignedUids || []).indexOf(auth.currentUser.uid) !== -1);
+}
+
+function loadPeopleMet() {
+  if (!auth.currentUser) return;
+  if (peopleUnsub) try { peopleUnsub(); } catch (e) {}
+  var q = canManageTerritories()
+    ? db.collection('soulWinningPeopleMet')
+    : db.collection('soulWinningPeopleMet').where('assignedUids', 'array-contains', auth.currentUser.uid);
+  peopleUnsub = q.onSnapshot(function (snap) {
+    peopleMet = [];
+    snap.forEach(function (doc) { peopleMet.push(Object.assign({ id: doc.id }, doc.data())); });
+    renderPeopleList();
+    if (currentHouseId) refreshOpenHouse();
+    if (currentPersonId) openPersonCard(currentPersonId);
+  }, function (err) { console.warn('people', err); });
+}
+
+function loadDecisions() {
+  if (!auth.currentUser) return;
+  if (decisionUnsub) try { decisionUnsub(); } catch (e) {}
+  var q = canManageTerritories()
+    ? db.collection('soulWinningDecisions')
+    : db.collection('soulWinningDecisions').where('assignedUids', 'array-contains', auth.currentUser.uid);
+  decisionUnsub = q.onSnapshot(function (snap) {
+    decisions = [];
+    snap.forEach(function (doc) { decisions.push(Object.assign({ id: doc.id }, doc.data())); });
+    if (currentHouseId) refreshOpenHouse();
+    if (currentPersonId) openPersonCard(currentPersonId);
+  }, function (err) { console.warn('decisions', err); });
+}
+
+function housePeopleHtml(houseId) {
+  var linked = peopleMet.filter(function (p) { return p.homeHouseId === houseId; });
+  var rows = linked.map(function (p) {
+    return '<button type="button" class="btn-secondary menu-btn person-link" onclick="openPersonCard(\'' + escapeJsSq(p.id) + '\')">' +
+      escapeHtml(SoulPeople.personName(p)) + '</button>';
+  }).join('') || '<p class="map-hint">No people linked yet.</p>';
+  return '<div id="housePeople"><p class="map-hint">People met</p>' + rows + '</div>';
+}
+
+function houseDecisionsHtml(houseId) {
+  var rows = decisions.filter(function (d) { return d.houseId === houseId; }).map(function (d) {
+    return '<span class="decision-badge">' + escapeHtml(SoulPeople.decisionLabel(d.type)) + '</span>';
+  }).join('');
+  return rows ? '<div id="houseDecisions">' + rows + '</div>' : '';
+}
+
+function prayerFormHtml(house) {
+  var text = SoulPeople.prayerText(house.prayerRequest);
+  var active = SoulPeople.prayerActive(house.prayerRequest);
+  return '<div id="prayerForm">' +
+    '<label for="prayerText">Prayer request</label>' +
+    '<textarea id="prayerText" placeholder="What should we pray for?">' + escapeHtml(text) + '</textarea>' +
+    '<label><input type="checkbox" id="prayerActive"' + (active ? ' checked' : '') + '> Prayer request active</label>' +
+    '<button type="button" class="menu-btn" onclick="saveHousePrayer()">Save prayer request</button>' +
+    '</div>';
+}
+
+function personFormHtml(mode) {
+  return '<div id="personForm" data-mode="' + mode + '">' +
+    '<p class="map-hint">Add person met</p>' +
+    '<label for="personFirstName">First name *</label>' +
+    '<input type="text" id="personFirstName">' +
+    '<label for="personLastName">Last name</label>' +
+    '<input type="text" id="personLastName">' +
+    '<label for="personAgeGroup">Age group</label>' +
+    '<select id="personAgeGroup"><option value="adult">Adult</option><option value="teen">Teen</option></select>' +
+    '<label for="personPhone">Phone</label>' +
+    '<input type="tel" id="personPhone">' +
+    '<label for="personNotes">Notes</label>' +
+    '<textarea id="personNotes"></textarea>' +
+    '<label><input type="checkbox" id="personFollowUp"> Follow-up wanted</label>' +
+    '<button type="button" class="menu-btn" onclick="savePersonMet()">Save person met</button>' +
+    '</div>';
+}
+
+function territoryAccessForPoint(lat, lng) {
+  var ids = SoulHouses.territoryIdsForPoint(lat, lng, territories);
+  if (!canManageTerritories()) {
+    var uid = auth.currentUser.uid;
+    ids = ids.filter(function (id) {
+      var t = territories.find(function (x) { return x.id === id; });
+      return t && (t.assignedUids || []).indexOf(uid) !== -1;
+    });
+  }
+  return ids;
+}
+
+async function saveHousePrayer() {
+  if (!currentHouseId) return;
+  var textEl = document.getElementById('prayerText');
+  var activeEl = document.getElementById('prayerActive');
+  try {
+    await db.collection('soulWinningHouses').doc(currentHouseId).update({
+      prayerRequest: {
+        text: textEl ? textEl.value.trim() : '',
+        active: !!(activeEl && activeEl.checked),
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+        updatedByUid: auth.currentUser.uid
+      },
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+    showToast('Prayer request saved');
+  } catch (err) {
+    showToast('Could not save prayer request: ' + err.message);
+  }
+}
+
+function startStreetPerson() {
+  if (!soulMap || !soulMap.map) return;
+  var c = soulMap.map.getCenter();
+  pendingStreetPerson = { lat: c.lat, lng: c.lng };
+  switchTab('people');
+  var list = document.getElementById('peopleList');
+  if (list) list.insertAdjacentHTML('afterbegin', personFormHtml('street'));
+  showToast('Add the person you met at the map center');
+}
+
+async function savePersonMet() {
+  var first = (document.getElementById('personFirstName') || {}).value || '';
+  first = first.trim();
+  if (!first) { showToast('First name is required'); return; }
+  var age = (document.getElementById('personAgeGroup') || {}).value || 'adult';
+  if (SoulPeople.AGE_GROUPS.indexOf(age) === -1) { showToast('Record adults or teens only'); return; }
+  var form = document.getElementById('personForm');
+  var mode = form ? form.getAttribute('data-mode') : 'house';
+  var house = currentHouseId ? houses.find(function (h) { return h.id === currentHouseId; }) : null;
+  var lat = null, lng = null, homeHouseId = null, territoryIds = [];
+  if (mode === 'street' && pendingStreetPerson) {
+    lat = pendingStreetPerson.lat;
+    lng = pendingStreetPerson.lng;
+    territoryIds = territoryAccessForPoint(lat, lng);
+  } else if (house) {
+    homeHouseId = house.id;
+    lat = house.lat;
+    lng = house.lng;
+    territoryIds = house.territoryIds || [];
+    if (!canManageTerritories()) territoryIds = territoryAccessForPoint(house.lat, house.lng);
+  }
+  if (!territoryIds.length) {
+    showToast('This person is not in an area assigned to you');
+    return;
+  }
+  var payload = {
+    firstName: first,
+    lastName: ((document.getElementById('personLastName') || {}).value || '').trim(),
+    approxAgeGroup: age,
+    phone: ((document.getElementById('personPhone') || {}).value || '').trim(),
+    email: '',
+    notes: ((document.getElementById('personNotes') || {}).value || '').trim(),
+    homeHouseId: homeHouseId,
+    lat: lat,
+    lng: lng,
+    territoryIds: territoryIds,
+    assignedUids: SoulHouses.assignedUidsForTerritories(territoryIds, territories),
+    metAt: firebase.firestore.FieldValue.serverTimestamp(),
+    metByUids: [auth.currentUser.uid],
+    metByNames: [(currentProfile && (currentProfile.name || currentProfile.email)) || 'Member'],
+    followUpWanted: !!(document.getElementById('personFollowUp') && document.getElementById('personFollowUp').checked),
+    prayerRequest: false,
+    createdByUid: auth.currentUser.uid,
+    createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+    updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+  };
+  try {
+    var ref = await db.collection('soulWinningPeopleMet').add(payload);
+    pendingStreetPerson = null;
+    showToast('Person met saved');
+    openPersonCard(ref.id);
+  } catch (err) {
+    showToast('Could not save person: ' + err.message);
+  }
+}
+
+async function saveDecision(opts) {
+  opts = opts || {};
+  var typeEl = document.getElementById('decisionType');
+  var type = typeEl ? typeEl.value : 'salvation';
+  if (SoulPeople.DECISION_TYPES.indexOf(type) === -1) type = 'other';
+  var house = opts.houseId ? houses.find(function (h) { return h.id === opts.houseId; }) : null;
+  var person = opts.personMetId ? peopleMet.find(function (p) { return p.id === opts.personMetId; }) : null;
+  var assigned = (house && house.assignedUids) || (person && person.assignedUids) || [];
+  if (!opts.houseId && !opts.personMetId) return null;
+  try {
+    var ref = await db.collection('soulWinningDecisions').add({
+      personMetId: opts.personMetId || null,
+      houseId: opts.houseId || null,
+      type: type,
+      notes: ((document.getElementById('visitNotes') || {}).value || '').trim(),
+      decidedAt: firebase.firestore.FieldValue.serverTimestamp(),
+      recordedByUids: [auth.currentUser.uid],
+      recordedByNames: [(currentProfile && (currentProfile.name || currentProfile.email)) || 'Member'],
+      outingId: null,
+      assignedUids: assigned,
+      createdByUid: auth.currentUser.uid,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+    return ref.id;
+  } catch (err) {
+    showToast('Could not save decision: ' + err.message);
+    return null;
+  }
+}
+
+function renderPeopleList() {
+  var el = document.getElementById('peopleList');
+  if (!el) return;
+  var q = (document.getElementById('peopleSearch') || {}).value || '';
+  var rows = peopleMet.filter(function (p) { return canAccessAssigned(p) && SoulPeople.matchesSearch(p, q); });
+  el.innerHTML = rows.map(function (p) {
+    return '<button type="button" class="lead-item person-link" onclick="openPersonCard(\'' + escapeJsSq(p.id) + '\')"><strong>' +
+      escapeHtml(SoulPeople.personName(p)) + '</strong><div>' + escapeHtml(p.approxAgeGroup || '') +
+      (p.followUpWanted ? ' · Follow up' : '') + '</div></button>';
+  }).join('') || '<div class="empty-state">No people met yet.</div>';
+}
+
+function openPersonCard(id) {
+  var person = peopleMet.find(function (p) { return p.id === id; });
+  var sheet = document.getElementById('personSheet');
+  if (!person || !sheet) return;
+  currentPersonId = id;
+  var house = person.homeHouseId ? houses.find(function (h) { return h.id === person.homeHouseId; }) : null;
+  var badges = decisions.filter(function (d) { return d.personMetId === id || (person.homeHouseId && d.houseId === person.homeHouseId); })
+    .map(function (d) { return '<span class="decision-badge">' + escapeHtml(SoulPeople.decisionLabel(d.type)) + '</span>'; }).join('');
+  var mentions = houseVisits.filter(function (v) {
+    return (v.notes || '').toLowerCase().indexOf(String(person.firstName || '').toLowerCase()) !== -1;
+  }).map(function (v) {
+    return '<div class="visit-item">' + escapeHtml(SoulHouses.outcomeLabel(v.outcome)) + ': ' + escapeHtml(v.notes || '') + '</div>';
+  }).join('') || '<p class="map-hint">No visit notes mention this person yet.</p>';
+  sheet.innerHTML =
+    '<div class="house-sheet-card">' +
+    '<div class="house-sheet-head"><h3>' + escapeHtml(SoulPeople.personName(person)) + '</h3>' +
+    '<button type="button" class="btn-secondary menu-btn" onclick="closePersonCard()">Close</button></div>' +
+    '<p>' + escapeHtml(person.approxAgeGroup || '') + (person.followUpWanted ? ' · Follow-up wanted' : '') + '</p>' +
+    (person.notes ? '<p>' + escapeHtml(person.notes) + '</p>' : '') +
+    (house ? '<button type="button" class="menu-btn" onclick="openHouseById(\'' + escapeJsSq(house.id) + '\')">Open house: ' + escapeHtml(house.address || 'House') + '</button>' : '<p class="map-hint">Met on the street</p>') +
+    badges +
+    '<p class="map-hint">Visit history mentions</p>' + mentions +
+    '</div>';
+  sheet.classList.add('open');
+}
+
+function closePersonCard() {
+  currentPersonId = null;
+  var sheet = document.getElementById('personSheet');
+  if (sheet) sheet.classList.remove('open');
 }
 
 document.addEventListener('DOMContentLoaded', function () {
