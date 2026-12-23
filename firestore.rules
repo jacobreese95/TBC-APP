@@ -355,6 +355,25 @@ service cloud.firestore {
              (!('participantNames' in d) || (d.participantNames is map &&
                 d.participantNames.size() <= 2 && d.participantNames.keys().hasOnly(d.participants)));
     }
+    // D-7: conversations/{cid}/messages create. sendDM (comms.js) writes exactly senderId,
+    // senderName, text, clientId and createdAt; clientId is also the doc id, and retries reuse it
+    // (a retry is then an update, which is denied below, as before).
+    function validDmMessageCreate(d) {
+      return d.keys().hasOnly(['senderId', 'senderName', 'text', 'clientId', 'createdAt']) &&
+             optStr(d, 'senderName', 200) &&
+             optStr(d, 'clientId', 128);
+    }
+    // D-7: legacy top-level messages/{id} create (compat DMs; comms.js no longer selects compat
+    // mode). sendDM's compat doc writes kind, cid, participants, senderId, recipientId, senderName,
+    // text, clientId, createdAt and optionally loadtest.
+    function validLegacyDmCreate(d) {
+      return d.keys().hasOnly(['kind', 'cid', 'participants', 'senderId', 'recipientId', 'senderName',
+                               'text', 'clientId', 'createdAt', 'loadtest']) &&
+             optStr(d, 'cid', 300) &&
+             optStr(d, 'senderName', 200) &&
+             optStr(d, 'clientId', 128) &&
+             optStr(d, 'loadtest', 64);
+    }
     match /conversations/{cid} {
       allow get, list: if isApproved() && uid() in resource.data.get('participants', []);
       // Both participants must be approved: the creator via isApproved(), the other via dmOtherApproved().
@@ -384,6 +403,8 @@ service cloud.firestore {
                          request.resource.data.get('senderId', '') == uid() &&
                          isStr(request.resource.data.get('text', ''), 4000) &&
                          request.resource.data.text.size() > 0 &&
+                         // D-7: only the fields sendDM writes, with type/size limits.
+                         validDmMessageCreate(request.resource.data) &&
                          // createdAt gap (Dec 22): server time only (Worker DM push recency).
                          request.resource.data.get('createdAt', null) == request.time;
         allow update: if false;
@@ -411,6 +432,8 @@ service cloud.firestore {
                        dmUserApproved(request.resource.data.get('recipientId', '')) &&
                        isStr(request.resource.data.get('text', ''), 4000) &&
                        request.resource.data.text.size() > 0 &&
+                       // D-7: only the fields the compat sendDM writes, with type/size limits.
+                       validLegacyDmCreate(request.resource.data) &&
                        // createdAt gap (Dec 22): server time only (Worker DM push recency, legacy path).
                        request.resource.data.get('createdAt', null) == request.time;
       allow update: if false;
