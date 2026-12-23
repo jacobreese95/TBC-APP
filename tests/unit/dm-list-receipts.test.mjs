@@ -29,8 +29,8 @@ test('comms.css styles the list receipt', () => {
   assert.match(css, /\.dm-conv-receipt\.is-seen \{/);
 });
 
-test('sw.js cache is tbc-app-v73 (comms.css is precached)', () => {
+test('sw.js cache is tbc-app-v75 (comms.css is precached)', () => {
   const sw = read('sw.js');
-  assert.match(sw, /CACHE_NAME = 'tbc-app-v73'/);
+  assert.match(sw, /CACHE_NAME = 'tbc-app-v75'/);
   assert.match(sw, /'\/comms\.css'/);
 });

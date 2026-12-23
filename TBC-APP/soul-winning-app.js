@@ -30,6 +30,10 @@ var personCardReturnHouseId = null;
 var coverageOn = false;
 var coverageWindowDays = 90;
 var coverageVisits = {};
+var coverageFailedIds = {};
+var coverageLoading = false;
+var coverageFeatureCache = SoulCoverage.createCoverageCache();
+var coverageLoadStats = { maxInFlight: 0, requests: 0, failed: 0, skipped: 0 };
 var pendingStreetPerson = null;
 var outings = [];
 var outingUnsubs = [];
@@ -164,6 +168,7 @@ function setSoulMapStyle(name) {
     renderTerritoriesOnMap();
     renderMapMarkers();
     renderHousePins();
+    if (coverageOn) renderCoverageLayer();
   }));
   return Promise.all(jobs);
 }
@@ -763,16 +768,35 @@ function loadMyAssignments() {
     });
 }
 
+function toggleAssignmentsPanel() {
+  var section = document.getElementById('my-assignments-section');
+  var btn = document.getElementById('assignmentsToggle');
+  if (!section) return;
+  var open = !section.classList.contains('open');
+  section.classList.toggle('open', open);
+  if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
 function renderMyAssignments() {
   var section = document.getElementById('my-assignments-section');
   var list = document.getElementById('my-assignments-list');
+  var toggle = document.getElementById('assignmentsToggle');
   if (!section || !list) return;
   if (!myAssignments.length) {
     section.style.display = 'none';
+    section.classList.remove('open');
     list.innerHTML = '';
+    if (toggle) {
+      toggle.hidden = true;
+      toggle.setAttribute('aria-expanded', 'false');
+    }
     return;
   }
   section.style.display = 'block';
+  if (toggle) {
+    toggle.hidden = false;
+    toggle.textContent = 'Area assignments (' + myAssignments.length + ' pending)';
+  }
   list.innerHTML = myAssignments.map(function (a) {
     return '<div class="req-card">' +
       '<h4 style="margin:0 0 6px">' + escapeHtml(a.territoryName || 'Soul winning area') + '</h4>' +
@@ -1224,32 +1248,68 @@ function renderHousePins() {
   if (coverageOn) renderCoverageLayer();
 }
 
-function coverageFeatures() {
-  var points = SoulCoverage.buildCoveragePoints(houses.filter(canAccessHouse), coverageVisits, {
-    windowDays: coverageWindowDays,
-    maxPoints: SoulCoverage.MAX_POINTS
+function coverageHouses() {
+  return houses.filter(canAccessHouse).filter(function (h) {
+    return h && h.id && !coverageFailedIds[h.id];
   });
-  return points.map(function (p) {
-    return {
-      type: 'Feature',
-      properties: { id: p.id, weight: p.weight, covered: p.covered },
-      geometry: { type: 'Point', coordinates: [p.lng, p.lat] }
-    };
+}
+
+function setCoverageStatus(text, show) {
+  var el = document.getElementById('coverageStatus');
+  if (!el) return;
+  el.hidden = !show;
+  el.textContent = text || '';
+}
+
+function coverageFeatures() {
+  var list = coverageHouses();
+  var key = SoulCoverage.coverageCacheKey(list, coverageVisits, coverageWindowDays);
+  return coverageFeatureCache.read(key, function () {
+    var points = SoulCoverage.buildCoveragePoints(list, coverageVisits, {
+      windowDays: coverageWindowDays,
+      maxPoints: SoulCoverage.MAX_POINTS
+    });
+    return points.map(function (p) {
+      return {
+        type: 'Feature',
+        properties: { id: p.id, weight: p.weight, covered: p.covered },
+        geometry: { type: 'Point', coordinates: [p.lng, p.lat] }
+      };
+    });
   });
 }
 
 async function loadCoverageVisits() {
   var list = houses.filter(canAccessHouse).slice(0, SoulCoverage.MAX_POINTS);
-  for (var i = 0; i < list.length; i++) {
-    var id = list[i].id;
-    if (coverageVisits[id]) continue;
-    try {
-      var snap = await db.collection('soulWinningHouses').doc(id).collection('visits').get();
-      var visits = [];
-      snap.forEach(function (doc) { visits.push(Object.assign({ id: doc.id }, doc.data())); });
-      coverageVisits[id] = visits;
-    } catch (e) {
-      coverageVisits[id] = [];
+  var pending = list.filter(function (house) { return house && house.id && !coverageVisits[house.id] && !coverageFailedIds[house.id]; });
+  coverageLoading = true;
+  coverageLoadStats = { maxInFlight: 0, requests: 0, failed: 0, skipped: 0 };
+  window.__coverageLoadStats = coverageLoadStats;
+  setCoverageStatus('Loading coverage…', coverageOn);
+  var stats = { maxInFlight: 0, inFlight: 0 };
+  try {
+    await SoulCoverage.mapPool(pending, SoulCoverage.COVERAGE_CONCURRENCY, async function (house) {
+      var id = house.id;
+      coverageLoadStats.requests += 1;
+      try {
+        var snap = await db.collection('soulWinningHouses').doc(id).collection('visits').get();
+        var visits = [];
+        snap.forEach(function (doc) { visits.push(Object.assign({ id: doc.id }, doc.data())); });
+        coverageVisits[id] = visits;
+      } catch (e) {
+        coverageFailedIds[id] = true;
+        coverageLoadStats.failed += 1;
+        coverageLoadStats.skipped += 1;
+      }
+    }, stats);
+    coverageLoadStats.maxInFlight = stats.maxInFlight;
+  } finally {
+    coverageLoading = false;
+    coverageFeatureCache.clear();
+    if (coverageLoadStats.failed) {
+      setCoverageStatus('Coverage loaded. Skipped ' + coverageLoadStats.failed + ' house' + (coverageLoadStats.failed === 1 ? '' : 's') + ' that could not be loaded.', coverageOn);
+    } else {
+      setCoverageStatus('', false);
     }
   }
 }
