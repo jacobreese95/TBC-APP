@@ -145,6 +145,9 @@ async function stubFirebase(page) {
             },
             update: function (data) {
               if (window.__LOADTEST_FAIL_UPDATE) return Promise.reject(new Error('LOADTEST resync failed'));
+              if (window.SoulStreets && SoulStreets.firestoreValueHasNestedArray(data)) {
+                return Promise.reject(new Error('Function DocumentReference.update() called with invalid data. Nested arrays are not supported'));
+              }
               var src = collectionMap(name, houseId);
               window.__LOADTEST_WRITES = window.__LOADTEST_WRITES || [];
               window.__LOADTEST_WRITES.push({ collection: name, id: id, data: data });
@@ -378,6 +381,13 @@ test.describe("soul winning houses and visits", () => {
     const afterResnap = await page.evaluate(() => window.__LOADTEST_DB.houses["LOADTEST-house-seed"]);
     expect(afterResnap.territoryIds).toEqual(["LOADTEST-area-1"]);
     expect(afterResnap.assignedUids).toEqual(["qa-admin"]);
+    const resnapWrites = await page.evaluate(() => (window.__LOADTEST_WRITES || []).filter((w) => w.collection === "soulWinningTerritories" && w.id === "LOADTEST-area-1"));
+    expect(resnapWrites.length).toBeGreaterThan(0);
+    for (const write of resnapWrites) {
+      const nested = await page.evaluate((payload) => window.SoulStreets.firestoreValueHasNestedArray(payload), write.data);
+      expect(nested).toBe(false);
+    }
+    await expect(page.locator("#toast")).not.toContainText("Could not update area");
 
     await page.evaluate(() => {
       window.__LOADTEST_DB.people = {
@@ -509,6 +519,70 @@ test.describe("soul winning houses and visits", () => {
     await expect(page.locator("#researchAreaHint")).toBeVisible();
   });
 
+  test("non-admin leader opening an untagged house does not call notes and keeps the area hint", async ({ page }) => {
+    const notesCalls = [];
+    const consoleErrors = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+    await page.route("**/api/research/notes**", (route) => {
+      notesCalls.push(route.request().url());
+      return route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: "Leaders only" }) });
+    });
+    await openMap(page);
+    await page.evaluate(() => {
+      window.currentProfile = Object.assign({}, window.currentProfile, { role: "leader", leaderOf: ["Soul Winning"] });
+      window.__LOADTEST_DB.houses["LOADTEST-house-no-area"] = {
+        address: "LOADTEST No Area House",
+        addressKey: "LOADTEST-house-no-area",
+        lat: 37.7000,
+        lng: -97.3301,
+        territoryIds: [],
+        assignedUids: ["qa-admin"],
+        visitCount: 0,
+      };
+      window.houses = Object.keys(window.__LOADTEST_DB.houses).map((id) => Object.assign({ id }, window.__LOADTEST_DB.houses[id]));
+    });
+    await page.evaluate(() => window.openHouseById("LOADTEST-house-no-area"));
+    await expect(page.locator("#houseSheet.open")).toBeVisible();
+    await expect(page.locator("#researchAreaHint")).toHaveText("Add this house to an area first: draw or edit an area around it, then try again.");
+    await page.waitForTimeout(400);
+    expect(notesCalls).toEqual([]);
+    expect(consoleErrors.filter((text) => /403|notes/i.test(text))).toEqual([]);
+  });
+
+  test("re-snap save writes no nested arrays and still retags houses", async ({ page }) => {
+    await openMap(page);
+    await page.evaluate(async () => {
+      window.__LOADTEST_WRITES = [];
+      window.__LOADTEST_DB.houses["LOADTEST-house-seed"].territoryIds = [];
+      window.__LOADTEST_DB.houses["LOADTEST-house-seed"].assignedUids = [];
+      window.territories = Object.keys(window.__LOADTEST_DB.territories).map((id) => Object.assign({ id }, window.__LOADTEST_DB.territories[id]));
+      window.editingTerritoryId = "LOADTEST-area-1";
+      await window.saveResnappedTerritory([
+        { lat: 37.6905, lng: -97.3345 },
+        { lat: 37.6905, lng: -97.3265 },
+        { lat: 37.6840, lng: -97.3265 },
+        { lat: 37.6840, lng: -97.3345 },
+      ], { segments: [] });
+    });
+    const result = await page.evaluate(() => {
+      const writes = (window.__LOADTEST_WRITES || []).filter((w) => w.collection === "soulWinningTerritories");
+      return {
+        houseIds: window.__LOADTEST_DB.houses["LOADTEST-house-seed"].territoryIds,
+        nested: writes.some((w) => window.SoulStreets.firestoreValueHasNestedArray(w.data)),
+        corridor: window.__LOADTEST_DB.territories["LOADTEST-area-1"].corridorGeoJSON,
+        points: window.__LOADTEST_DB.territories["LOADTEST-area-1"].points.length,
+      };
+    });
+    expect(result.nested).toBe(false);
+    expect(result.points).toBe(4);
+    expect(result.houseIds).toEqual(["LOADTEST-area-1"]);
+    expect(typeof result.corridor === "string" || result.corridor == null).toBeTruthy();
+    const assigned = await page.evaluate(() => window.__LOADTEST_DB.houses["LOADTEST-house-seed"].assignedUids);
+    expect(assigned).toEqual(["qa-admin"]);
+  });
+
   test("drawing an area adds houses inside it and does not remove existing tags", async ({ page }) => {
     await openMap(page);
     await page.evaluate(() => {
@@ -577,10 +651,12 @@ test.describe("soul winning houses and visits", () => {
     fs.mkdirSync(ARTIFACTS, { recursive: true });
     await page.screenshot({ path: path.join(ARTIFACTS, "soul-research-request.png"), fullPage: false });
     await page.getByRole("button", { name: "Request research" }).click();
-    await expect(page.locator("#researchStatus")).toContainText("Research requested — waiting for the helper");
+    await expect(page.locator("#researchStatus")).toHaveText("Research requested — waiting for the helper");
     await page.screenshot({ path: path.join(ARTIFACTS, "soul-research-status.png"), fullPage: false });
-    await expect(page.locator("#researchNotes")).toContainText("Research requested — waiting for the helper");
-    await expect(page.locator("#researchNotes")).not.toContainText("Research is not enabled yet");
+    await expect(page.locator("#researchNotes")).toHaveText("");
+    await expect(page.locator("#houseResearch")).not.toContainText("Research is not enabled yet");
+    const statusCount = await page.locator("#houseResearch").getByText("Research requested — waiting for the helper").count();
+    expect(statusCount).toBe(1);
     await page.screenshot({ path: path.join(ARTIFACTS, "soul-research-empty.png"), fullPage: false });
     const saved = await page.evaluate(() => Object.values(window.__LOADTEST_DB.research || {})[0]);
     expect(saved.houseId).toBe("LOADTEST-house-seed");

@@ -38,6 +38,13 @@ test('territoryIds clamp at 4', () => {
   assert.equal(houses.clampTerritoryIds(['a'], 4).truncated, false);
 });
 
+test('add-only assignedUids keep existing uids and add territory members', () => {
+  assert.deepEqual(
+    houses.addOnlyAssignedUids(['LOADTEST-keep'], ['qa-admin', 'LOADTEST-keep']),
+    ['LOADTEST-keep', 'qa-admin']
+  );
+});
+
 test('assignedUids union, idempotent compare, and 450-write chunks', () => {
   const uids = houses.assignedUidsForTerritories(
     ['LOADTEST-area-1', 'LOADTEST-area-2'],

@@ -169,6 +169,45 @@
     return size < 100000 ? geo : null;
   }
 
+  function encodeCorridorForFirestore(geo) {
+    if (!geo) return null;
+    if (typeof geo === 'string') return geo;
+    try {
+      return JSON.stringify(geo);
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function decodeCorridor(value) {
+    if (!value) return null;
+    if (typeof value === 'string') {
+      try {
+        return JSON.parse(value);
+      } catch (err) {
+        return null;
+      }
+    }
+    if (typeof value === 'object') return value;
+    return null;
+  }
+
+  function firestoreValueHasNestedArray(value) {
+    if (Array.isArray(value)) {
+      for (var i = 0; i < value.length; i++) {
+        if (Array.isArray(value[i]) || firestoreValueHasNestedArray(value[i])) return true;
+      }
+      return false;
+    }
+    if (value && typeof value === 'object') {
+      var keys = Object.keys(value);
+      for (var k = 0; k < keys.length; k++) {
+        if (firestoreValueHasNestedArray(value[keys[k]])) return true;
+      }
+    }
+    return false;
+  }
+
   var api = {
     distMeters: distMeters,
     buildGraph: buildGraph,
@@ -176,7 +215,10 @@
     ensureNode: ensureNode,
     shortestPath: shortestPath,
     featuresFromMap: featuresFromMap,
-    corridorFromPoints: corridorFromPoints
+    corridorFromPoints: corridorFromPoints,
+    encodeCorridorForFirestore: encodeCorridorForFirestore,
+    decodeCorridor: decodeCorridor,
+    firestoreValueHasNestedArray: firestoreValueHasNestedArray
   };
   root.SoulStreets = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

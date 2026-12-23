@@ -74,6 +74,21 @@
     return out;
   }
 
+  function unionUidLists(a, b) {
+    var seen = {};
+    var out = [];
+    (a || []).concat(b || []).forEach(function (uid) {
+      if (!uid || seen[uid]) return;
+      seen[uid] = true;
+      out.push(uid);
+    });
+    return out;
+  }
+
+  function addOnlyAssignedUids(existing, computed) {
+    return unionUidLists(existing, computed);
+  }
+
   function sameUidList(a, b) {
     var left = (a || []).slice().sort();
     var right = (b || []).slice().sort();
@@ -238,6 +253,8 @@
     housesToAddToTerritory: housesToAddToTerritory,
     clampTerritoryIds: clampTerritoryIds,
     assignedUidsForTerritories: assignedUidsForTerritories,
+    unionUidLists: unionUidLists,
+    addOnlyAssignedUids: addOnlyAssignedUids,
     sameUidList: sameUidList,
     chunkItems: chunkItems,
     matchingLeadIds: matchingLeadIds,

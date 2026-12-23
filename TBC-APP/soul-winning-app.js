@@ -269,8 +269,6 @@ async function saveResnappedTerritory(pts, snap) {
       snappedByUid: auth.currentUser.uid
     }
   };
-  var corridor = window.SoulStreets ? SoulStreets.corridorFromPoints(pts) : null;
-  if (corridor) payload.corridorGeoJSON = corridor;
   try {
     await db.collection('soulWinningTerritories').doc(id).update(payload);
     var local = territories.find(function (t) { return t.id === id; });
@@ -278,8 +276,21 @@ async function saveResnappedTerritory(pts, snap) {
     await recomputeRecordsForTerritories();
     showToast('Area re-snapped to streets');
     await retagHousesInsideTerritory(id, pts);
+    await saveTerritoryCorridor(id, pts);
   } catch (err) {
     showResyncFailure('Could not update area: ' + err.message);
+  }
+}
+
+async function saveTerritoryCorridor(territoryId, points) {
+  if (!territoryId || !window.SoulStreets) return;
+  var corridor = SoulStreets.corridorFromPoints(points);
+  var encoded = SoulStreets.encodeCorridorForFirestore(corridor);
+  if (!encoded) return;
+  try {
+    await db.collection('soulWinningTerritories').doc(territoryId).update({ corridorGeoJSON: encoded });
+  } catch (err) {
+    console.warn('corridor', err);
   }
 }
 
@@ -421,7 +432,11 @@ function loadTerritories() {
   db.collection('soulWinningTerritories').orderBy('createdAt', 'desc').onSnapshot(function (snap) {
     territories = [];
     snap.forEach(function (doc) {
-      territories.push(Object.assign({ id: doc.id }, doc.data()));
+      var data = Object.assign({ id: doc.id }, doc.data());
+      if (window.SoulStreets && data.corridorGeoJSON != null) {
+        data.corridorGeoJSON = SoulStreets.decodeCorridor(data.corridorGeoJSON);
+      }
+      territories.push(data);
     });
     renderTerritoriesList();
     renderTerritoriesOnMap();
@@ -648,10 +663,7 @@ async function saveTerritory() {
     }
     showToast('Area assigned — notifications sent');
     await retagHousesInsideTerritory(ref.id, pendingShape);
-    var corridor = window.SoulStreets ? SoulStreets.corridorFromPoints(pendingShape) : null;
-    if (corridor) {
-      try { await ref.update({ corridorGeoJSON: corridor }); } catch (e) { console.warn('corridor', e); }
-    }
+    await saveTerritoryCorridor(ref.id, pendingShape);
     pendingStreetSnap = null;
     cancelTerritoryDraw();
     switchTab('map');
@@ -1035,6 +1047,22 @@ async function loadHousesForTerritoryRetag() {
   return docs;
 }
 
+async function resyncRetaggedHouseAccess(houseDocs, retaggedIds) {
+  var wanted = {};
+  (retaggedIds || []).forEach(function (id) { wanted[id] = true; });
+  var updates = [];
+  (houseDocs || []).forEach(function (house) {
+    if (!house || !wanted[house.id]) return;
+    var local = houses.find(function (h) { return h.id === house.id; }) || house;
+    var computed = SoulHouses.assignedUidsForTerritories(local.territoryIds || house.territoryIds || [], territories);
+    var next = SoulHouses.addOnlyAssignedUids(house.assignedUids || local.assignedUids || [], computed);
+    if (SoulHouses.sameUidList(house.assignedUids || [], next)) return;
+    updates.push({ id: house.id, assignedUids: next });
+    local.assignedUids = next;
+  });
+  if (updates.length) await commitHouseAssignedUidUpdates(updates);
+}
+
 async function retagHousesInsideTerritory(territoryId, points) {
   if (!canManageTerritories() || !territoryId || !points || points.length < 3) return 0;
   try {
@@ -1062,6 +1090,7 @@ async function retagHousesInsideTerritory(territoryId, points) {
       if (next.indexOf(territoryId) === -1) next.push(territoryId);
       local.territoryIds = next;
     });
+    await resyncRetaggedHouseAccess(houseDocs, ids);
     if (ids.length) showToast('Added ' + ids.length + ' houses to this area.');
     return ids.length;
   } catch (err) {
@@ -1499,15 +1528,23 @@ async function loadHouseResearch(house) {
     if (statusEl) statusEl.textContent = 'Could not load research status.';
   }
   var notes = [];
-  try {
-    var token = auth.currentUser ? await auth.currentUser.getIdToken() : '';
-    var res = await fetch('/api/research/notes?houseId=' + encodeURIComponent(house.id), {
-      headers: { Authorization: 'Bearer ' + token }
-    });
-    var body = await res.json();
-    notes = (res.ok && body && body.notes) ? body.notes : [];
-  } catch (err) {
-    notes = [];
+  var isAdmin = !!(currentProfile && currentProfile.role === 'admin');
+  var skipNotes = !isAdmin && !SoulHouses.houseHasTerritory(house);
+  if (!skipNotes) {
+    try {
+      var token = auth.currentUser ? await auth.currentUser.getIdToken() : '';
+      var res = await fetch('/api/research/notes?houseId=' + encodeURIComponent(house.id), {
+        headers: { Authorization: 'Bearer ' + token }
+      });
+      if (res.status === 403) {
+        notes = [];
+      } else {
+        var body = await res.json();
+        notes = (res.ok && body && body.notes) ? body.notes : [];
+      }
+    } catch (err) {
+      notes = [];
+    }
   }
   var label = window.SoulResearchDisplay
     ? SoulResearchDisplay.researchStateLabel(latest, notes)
@@ -1520,13 +1557,6 @@ async function loadHouseResearch(house) {
     notes.forEach(function (note) {
       notesEl.appendChild(renderResearchNote(note));
     });
-    return;
-  }
-  if (label) {
-    var empty = document.createElement('p');
-    empty.className = 'empty-state';
-    empty.textContent = label;
-    notesEl.appendChild(empty);
   }
 }
 

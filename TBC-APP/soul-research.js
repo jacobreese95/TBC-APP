@@ -516,8 +516,17 @@ export async function handleResearch(request, env, options) {
     if (!houseId) return json({ error: 'houseId required' }, 400);
     const house = await readFirestoreDoc('soulWinningHouses', houseId, authz.token, options.fetchImpl);
     if (!house) return json({ error: 'House not found' }, 404);
-    const houseTerritory = Array.isArray(house.territoryIds) ? house.territoryIds[0] : '';
-    if (!(await territoryLeader(authz.uid, authz.profile, houseTerritory, authz.token, options.fetchImpl))) {
+    const houseTerritories = Array.isArray(house.territoryIds) ? house.territoryIds.filter(Boolean) : [];
+    let allowed = authz.profile && authz.profile.role === 'admin';
+    if (!allowed) {
+      for (const territoryId of houseTerritories) {
+        if (await territoryLeader(authz.uid, authz.profile, territoryId, authz.token, options.fetchImpl)) {
+          allowed = true;
+          break;
+        }
+      }
+    }
+    if (!allowed) {
       return json({ error: 'Leaders only' }, 403);
     }
     if (!db) return json({ notes: [], enabled: false, message: 'Research is not enabled yet' }, 200);
