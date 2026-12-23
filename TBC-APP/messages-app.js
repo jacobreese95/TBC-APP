@@ -8,6 +8,50 @@
   var currentOther = null, currentCid = null;
   var threadMsgs = [], threadReads = {};
   var sending = false;
+  var UNAVAILABLE_TEXT = "This person can't receive messages right now.";
+  // Recipient availability for the open thread: null = still checking / unknown, true, false.
+  var recipientOk = null, recipientSeq = 0, recipientDenied = false;
+
+  function isPermissionDenied(e) {
+    return !!e && (e.code === 'permission-denied' || /permission[- ]denied|insufficient permissions/i.test(String(e.message || '')));
+  }
+
+  /* Show or hide the inline "can't receive messages" notice in place of the composer. */
+  function setRecipientUnavailable(unavailable) {
+    var composer = $('dm-composer'), notice = $('dm-unavailable');
+    if (composer) composer.hidden = !!unavailable;
+    if (notice) {
+      notice.textContent = unavailable ? UNAVAILABLE_TEXT : '';
+      notice.hidden = !unavailable;
+    }
+    if (unavailable) {
+      var F = window.TBCForm;
+      if (F) F.clearStatus('dm-send-status');
+    }
+  }
+
+  /* Up-front recipient check. Current rules let an approved member read users/{uid} only when
+     that user is approved, so an unapproved/suspended recipient (suspension sets approved: false)
+     or a missing doc comes back as permission-denied or as a non-existent doc. Admins can read
+     any user doc, so also look at the approved field. Other errors (offline etc.) leave the
+     composer alone; a blocked send is still caught by the permission-denied mapping in send(). */
+  function checkRecipient(otherUid) {
+    var seq = ++recipientSeq;
+    recipientOk = null;
+    var database = (typeof db !== 'undefined') ? db : window.db;
+    return database.collection('users').doc(otherUid).get().then(function (snap) {
+      if (seq !== recipientSeq || currentOther !== otherUid) return;
+      var d = snap && snap.exists ? (snap.data() || {}) : null;
+      var ok = !!d && d.approved === true && d.suspended !== true;
+      recipientOk = ok;
+      if (!ok) setRecipientUnavailable(true);
+      else if (!recipientDenied) setRecipientUnavailable(false);
+    }).catch(function (e) {
+      if (seq !== recipientSeq || currentOther !== otherUid) return;
+      if (isPermissionDenied(e)) { recipientOk = false; setRecipientUnavailable(true); }
+      else console.warn('dm recipient check', e && e.code);
+    });
+  }
 
   function $(id) { return document.getElementById(id); }
   function esc(s) { return C.escapeHtml(s); }
@@ -156,7 +200,10 @@
     currentCid = C.conversationId(myUid, otherUid);
     threadMsgs = []; threadReads = {};
     $('dm-thread-name').textContent = nameOf(otherUid);
+    recipientDenied = false;
+    setRecipientUnavailable(false);
     show('dm-thread-view');
+    checkRecipient(otherUid);
     history.replaceState(null, '', 'messages.html?to=' + encodeURIComponent(otherUid));
     threadUnsub = C.listenThread(currentCid, function (msgs) {
       threadMsgs = msgs;
@@ -173,7 +220,7 @@
     });
     readsUnsub = C.listenDMReads(currentCid, [myUid, otherUid], function (r) { threadReads = r; renderThread(); });
     markIfVisible();
-    $('dm-input').focus();
+    if (!$('dm-composer').hidden) $('dm-input').focus();
   }
 
   function closeThread() {
@@ -181,10 +228,11 @@
     if (readsUnsub) { readsUnsub(); readsUnsub = null; }
     if (currentCid) C.markDMRead(currentCid);
     currentOther = null; currentCid = null;
+    recipientSeq++; recipientOk = null; recipientDenied = false;
   }
 
   function send() {
-    if (sending || !currentOther) return;
+    if (sending || !currentOther || recipientOk === false || recipientDenied) return;
     var input = $('dm-input');
     var text = input.value.trim();
     var F = window.TBCForm;
@@ -201,9 +249,14 @@
     C.sendDM({ toUid: currentOther, text: text, senderName: myName, participantNames: names, loadtest: /^LOADTEST/.test(myName) ? 'LOADTEST-feat' : null })
       .catch(function (e) {
         console.error('sendDM', e);
-        if (F) F.status('dm-send-status', F.friendlyError(e, 'Could not send your message. Your text is back in the box; please try again.'), 'error');
-        else alert('Error sending: ' + (e.message || e));
         input.value = text;
+        if (isPermissionDenied(e)) {
+          // The rules refused the write (e.g. the recipient is no longer approved): show the
+          // persistent inline notice instead of the generic error.
+          recipientDenied = true;
+          setRecipientUnavailable(true);
+        } else if (F) F.status('dm-send-status', F.friendlyError(e, 'Could not send your message. Your text is back in the box; please try again.'), 'error');
+        else alert('Error sending: ' + (e.message || e));
       })
       .then(function () { sending = false; if (F) F.setBusy('dm-send-btn', false); input.focus(); var b = $('dm-messages'); b.scrollTop = b.scrollHeight; });
   }
