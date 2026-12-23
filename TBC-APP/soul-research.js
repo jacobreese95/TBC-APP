@@ -254,6 +254,9 @@ export async function handleResearch(request, env, options) {
   const url = new URL(request.url);
   const db = env && env.SOUL_RESEARCH_DB;
   const now = options.now || Date.now();
+  if (env && String(env.RESEARCH_ENABLED || '').toLowerCase() === 'false') {
+    return json({ error: 'research disabled' }, 503);
+  }
 
   if (url.pathname === '/api/research/requests' && request.method === 'POST') {
     const authz = await requireLeader(request, options);

@@ -176,6 +176,14 @@ test('leader check allows admin and Soul Winning leaders only', () => {
   assert.equal(isResearchLeader({ role: 'member', leaderOf: [] }), false);
 });
 
+test('RESEARCH_ENABLED=false returns 503 for research routes', async () => {
+  const res = await handleResearch(new Request('https://app.example/api/research/notes?houseId=LOADTEST-house'), {
+    RESEARCH_ENABLED: 'false',
+  });
+  assert.equal(res.status, 503);
+  assert.deepEqual(await res.json(), { error: 'research disabled' });
+});
+
 test('bot write returns 503 when the secret is unset', async () => {
   const res = await handleResearch(new Request('https://app.example/api/research/notes', {
     method: 'POST',
