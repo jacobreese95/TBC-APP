@@ -329,7 +329,7 @@ async function main() {
   await t('non-participant cannot read DM messages', () => deny(getDocs(collection(leader, 'conversations/music__nursery/messages'))));
   await t('participant sends DM', () => allow(setDoc(doc(nursery, 'conversations/music__nursery/messages/d2'), { senderId: 'nursery', text: 'reply', createdAt: serverTimestamp() })));
   await t('participant cannot spoof senderId', () => deny(setDoc(doc(nursery, 'conversations/music__nursery/messages/d3'), { senderId: 'music', text: 'fake' })));
-  await t('create conversation with correct id', () => allow(setDoc(doc(music, 'conversations/leader__music'), { participants: ['leader', 'music'], lastMessage: 'hi' })));
+  await t('create conversation with correct id', () => allow(setDoc(doc(music, 'conversations/leader__music'), { participants: ['leader', 'music'], lastMessage: 'hi', lastSenderId: 'music', updatedAt: serverTimestamp(), lastMessageAt: serverTimestamp() })));
   await t('cannot create conversation with mismatched id', () => deny(setDoc(doc(music, 'conversations/wrongid'), { participants: ['leader', 'music'] })));
   await t('cannot create conversation one is not part of', () => deny(setDoc(doc(leader, 'conversations/music__nursery2'), { participants: ['music', 'nursery2'] })));
   await t('cannot add third participant', () => deny(updateDoc(doc(music, 'conversations/music__nursery'), { participants: ['leader', 'music', 'nursery'] })));
@@ -559,7 +559,8 @@ async function main() {
 
   console.log('\n== DM approved recipient: conversation and message creates require an approved recipient');
   {
-    const conv = (a, b, extra) => ({ participants: [a, b].sort(), lastMessage: 'hi', ...extra });
+    // sendDM create shape: lastSenderId == creator, both timestamps serverTimestamp().
+    const conv = (a, b, extra) => ({ participants: [a, b].sort(), lastMessage: 'hi', lastSenderId: a, updatedAt: serverTimestamp(), lastMessageAt: serverTimestamp(), ...extra });
     const cidOf = (a, b) => [a, b].sort().join('__');
     const setApproved = (uid, v) => env.withSecurityRulesDisabled(async (ctx) => {
       await updateDoc(doc(ctx.firestore(), 'users', uid), { approved: v });
@@ -670,6 +671,161 @@ async function main() {
     // unchanged checks
     await t('[dm-update] participants still cannot change on update', () => deny(updateDoc(doc(music, path('music', 'nursery')), { participants: ['leader', 'music', 'nursery'] })));
     await t('[dm-update] outsider still cannot update a conversation', () => deny(updateDoc(doc(leader, path('music', 'nursery')), { lastMessage: 'outsider' })));
+  }
+
+  console.log('\n== D-6 (Low): conversation updates limited to the preview fields clients write');
+  {
+    const CID = 'music__nursery';
+    const P = 'conversations/' + CID;
+    const seedConv = (extra) => env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), P), {
+        participants: ['music', 'nursery'], lastMessage: 'seed', lastSenderId: 'nursery',
+        lastMessageAt: Timestamp.fromMillis(5000), updatedAt: Timestamp.fromMillis(5000),
+        participantNames: { music: 'music', nursery: 'nursery' }, ...(extra || {}),
+      });
+    });
+    // Exactly what comms.js sendDM writes on an existing conversation (merge set).
+    const sendPreview = (from, to, text) => ({
+      participants: [from, to].sort(), updatedAt: serverTimestamp(), lastMessage: text,
+      lastSenderId: from, lastMessageAt: serverTimestamp(), participantNames: { [from]: from, [to]: to },
+    });
+    const past = Timestamp.fromMillis(2000);
+
+    // allowed: real client flows
+    await seedConv();
+    await t('[dm-conv-fields] sendDM preview merge set by music allowed', () => allow(setDoc(doc(music, P), sendPreview('music', 'nursery', 'hello'), { merge: true })));
+    await t('[dm-conv-fields] sendDM preview merge set by nursery allowed', () => allow(setDoc(doc(nursery, P), sendPreview('nursery', 'music', 'reply'), { merge: true })));
+    await seedConv();
+    await t('[dm-conv-fields] sendDM preview merge set without participantNames allowed', () => allow(setDoc(doc(music, P), { participants: ['music', 'nursery'], updatedAt: serverTimestamp(), lastMessage: 'no names', lastSenderId: 'music', lastMessageAt: serverTimestamp() }, { merge: true })));
+    await seedConv({ lastMessage: 'LOADTEST second', lastSenderId: 'music' });
+    await t('[dm-conv-fields] #59 unsend: sender moves preview back to the other participant\'s message allowed', () => allow(updateDoc(doc(music, P), { lastMessage: 'LOADTEST reply', lastSenderId: 'nursery', lastMessageAt: past })));
+    await seedConv({ lastMessage: 'LOADTEST second', lastSenderId: 'music' });
+    await t('[dm-conv-fields] #59 unsend: other participant moves preview back to their own message allowed', () => allow(updateDoc(doc(nursery, P), { lastMessage: 'LOADTEST reply', lastSenderId: 'nursery', lastMessageAt: past })));
+    await seedConv();
+    await t('[dm-conv-fields] #59 unsend: preview cleared (\'\', \'\', null) when no messages remain allowed', () => allow(updateDoc(doc(music, P), { lastMessage: '', lastSenderId: '', lastMessageAt: null })));
+    await seedConv();
+    await t('[dm-conv-fields] lastMessage of exactly 200 chars allowed', () => allow(setDoc(doc(music, P), sendPreview('music', 'nursery', 'x'.repeat(200)), { merge: true })));
+    await seedConv();
+    await t('[dm-conv-fields] update that changes nothing allowed', () => allow(updateDoc(doc(music, P), { lastMessage: 'seed' })));
+
+    // denied: extra or non-allowlisted fields
+    await seedConv();
+    await t('[dm-conv-fields] extra arbitrary field denied', () => deny(setDoc(doc(music, P), { ...sendPreview('music', 'nursery', 'hi'), extra: 'x' }, { merge: true })));
+    await t('[dm-conv-fields] adding createdAt denied', () => deny(updateDoc(doc(music, P), { createdAt: serverTimestamp() })));
+    await seedConv({ createdAt: Timestamp.fromMillis(1000) });
+    await t('[dm-conv-fields] changing existing createdAt denied', () => deny(updateDoc(doc(music, P), { createdAt: serverTimestamp() })));
+    await t('[dm-conv-fields] removing existing createdAt denied', () => deny(updateDoc(doc(music, P), { createdAt: deleteField() })));
+    await seedConv();
+    await t('[dm-conv-fields] extra field alongside a valid preview update denied', () => deny(updateDoc(doc(music, P), { lastMessage: 'hi', pinned: true })));
+    await t('[dm-conv-fields] removing participantNames denied (not written by clients)', () => deny(updateDoc(doc(music, P), { participantNames: deleteField() })));
+
+    // denied: lastSenderId
+    await seedConv();
+    await t('[dm-conv-fields] lastSenderId set to an outsider uid denied', () => deny(updateDoc(doc(music, P), { lastSenderId: 'leader' })));
+    await t('[dm-conv-fields] lastSenderId set to a non-string denied', () => deny(updateDoc(doc(music, P), { lastSenderId: 42 })));
+    // Not the strict "lastSenderId == caller" rule: #59 unsend legitimately writes the other
+    // participant's uid, so a participant can attribute the preview to the other person (Low, documented).
+    await t('[dm-conv-fields] lastSenderId set to the other participant allowed (needed by #59 unsend)', () => allow(updateDoc(doc(music, P), { lastMessage: 'spoof', lastSenderId: 'nursery' })));
+
+    // denied: lastMessage
+    await seedConv();
+    await t('[dm-conv-fields] lastMessage over 200 chars denied', () => deny(updateDoc(doc(music, P), { lastMessage: 'x'.repeat(201) })));
+    await t('[dm-conv-fields] lastMessage non-string (number) denied', () => deny(updateDoc(doc(music, P), { lastMessage: 123 })));
+    await t('[dm-conv-fields] lastMessage null denied', () => deny(updateDoc(doc(music, P), { lastMessage: null })));
+    await t('[dm-conv-fields] lastMessage list denied', () => deny(updateDoc(doc(music, P), { lastMessage: ['a'] })));
+
+    // denied: timestamps
+    await seedConv();
+    await t('[dm-conv-fields] lastMessageAt non-timestamp (string) denied', () => deny(updateDoc(doc(music, P), { lastMessageAt: 'yesterday' })));
+    await t('[dm-conv-fields] lastMessageAt non-timestamp (number) denied', () => deny(updateDoc(doc(music, P), { lastMessageAt: 12345 })));
+    await t('[dm-conv-fields] lastMessageAt in the future denied', () => deny(updateDoc(doc(music, P), { lastMessageAt: Timestamp.fromMillis(Date.now() + 86400000) })));
+    await t('[dm-conv-fields] updatedAt client past date denied', () => deny(updateDoc(doc(music, P), { updatedAt: past })));
+    await t('[dm-conv-fields] updatedAt non-timestamp denied', () => deny(updateDoc(doc(music, P), { updatedAt: 'now' })));
+    await t('[dm-conv-fields] updatedAt removed denied', () => deny(updateDoc(doc(music, P), { updatedAt: deleteField() })));
+    await t('[dm-conv-fields] sendDM-style merge set with client updatedAt denied', () => deny(setDoc(doc(music, P), { ...sendPreview('music', 'nursery', 'hi'), updatedAt: past }, { merge: true })));
+
+    // denied: participantNames
+    await seedConv();
+    await t('[dm-conv-fields] participantNames non-map denied', () => deny(updateDoc(doc(music, P), { participantNames: 'music, nursery' })));
+    await t('[dm-conv-fields] participantNames with an outsider key denied', () => deny(updateDoc(doc(music, P), { participantNames: { music: 'm', leader: 'l' } })));
+    await t('[dm-conv-fields] participantNames with more than 2 entries denied', () => deny(updateDoc(doc(music, P), { participantNames: { music: 'm', nursery: 'n', leader: 'l' } })));
+
+    // unchanged: participants, approval, outsider
+    await seedConv();
+    await t('[dm-conv-fields] participants still cannot change', () => deny(updateDoc(doc(music, P), { participants: ['leader', 'music'] })));
+    await t('[dm-conv-fields] outsider still cannot update preview fields', () => deny(updateDoc(doc(leader, P), { lastMessage: 'outsider' })));
+    await t('[dm-conv-fields] non-participant admin still cannot update preview fields', () => deny(updateDoc(doc(admin, P), { lastMessage: 'admin' })));
+    await env.withSecurityRulesDisabled(async (ctx) => { await updateDoc(doc(ctx.firestore(), 'users', 'nursery'), { approved: false }); });
+    await t('[dm-conv-fields] valid preview update still denied when other participant suspended', () => deny(setDoc(doc(music, P), sendPreview('music', 'nursery', 'hi'), { merge: true })));
+    await env.withSecurityRulesDisabled(async (ctx) => { await updateDoc(doc(ctx.firestore(), 'users', 'nursery'), { approved: true }); });
+    await t('[dm-conv-fields] valid preview update allowed again after re-approval', () => allow(setDoc(doc(music, P), sendPreview('music', 'nursery', 'hi'), { merge: true })));
+  }
+
+  console.log('\n== D-6 follow-up (Low): conversation creates limited to the fields sendDM writes');
+  {
+    const cidOf = (a, b) => [a, b].sort().join('__');
+    const P = (a, b) => 'conversations/' + cidOf(a, b);
+    // Each case uses a fresh conversation id, so the write is a create and not an update.
+    const fresh = (a, b) => env.withSecurityRulesDisabled(async (ctx) => { await deleteDoc(doc(ctx.firestore(), P(a, b))); });
+    // Exactly what comms.js sendDM writes when the conversation does not exist yet.
+    const sendCreate = (from, to, extra) => ({
+      participants: [from, to].sort(), updatedAt: serverTimestamp(), lastMessage: 'first message',
+      lastSenderId: from, lastMessageAt: serverTimestamp(), ...(extra || {}),
+    });
+    const without = (d, k) => { const c = { ...d }; delete c[k]; return c; };
+    const past = Timestamp.fromMillis(2000);
+    const future = Timestamp.fromMillis(Date.now() + 86400000);
+    const create = async (name, db, a, b, data, expectAllow, merge = true) => {
+      await fresh(a, b);
+      await t(name, () => (expectAllow ? allow : deny)(setDoc(doc(db, P(a, b)), data, merge ? { merge: true } : {})));
+    };
+
+    // allowed
+    await create('[dm-conv-create] sendDM create (merge set, with participantNames) allowed', music, 'music', 'swlead', sendCreate('music', 'swlead', { participantNames: { music: 'music', swlead: 'sw' } }), true);
+    await create('[dm-conv-create] sendDM create (merge set, without participantNames) allowed', swlead, 'swlead', 'nursery', sendCreate('swlead', 'nursery'), true);
+    await create('[dm-conv-create] sendDM create as plain set allowed', nursery, 'nursery', 'leader', sendCreate('nursery', 'leader', { participantNames: { nursery: 'n', leader: 'l' } }), true, false);
+    await create('[dm-conv-create] lastMessage of exactly 200 chars allowed', music, 'music', 'nurlead', sendCreate('music', 'nurlead', { lastMessage: 'x'.repeat(200) }), true);
+    await create('[dm-conv-create] admin participant sendDM create allowed', admin, 'admin', 'plain', sendCreate('admin', 'plain', { participantNames: { admin: 'a', plain: 'p' } }), true);
+
+    // denied: extra fields
+    await create('[dm-conv-create] extra arbitrary field denied', music, 'music', 'claimadm', sendCreate('music', 'claimadm', { extra: 'x' }), false);
+    await create('[dm-conv-create] createdAt field denied', music, 'music', 'musicrole', sendCreate('music', 'musicrole', { createdAt: serverTimestamp() }), false);
+
+    // denied: lastSenderId
+    await create('[dm-conv-create] lastSenderId set to the other participant denied', music, 'music', 'swlead', sendCreate('music', 'swlead', { lastSenderId: 'swlead' }), false);
+    await create('[dm-conv-create] lastSenderId set to an outsider uid denied', music, 'music', 'plain', sendCreate('music', 'plain', { lastSenderId: 'leader' }), false);
+    await create('[dm-conv-create] lastSenderId empty string denied', music, 'music', 'nurlead', sendCreate('music', 'nurlead', { lastSenderId: '' }), false);
+    await create('[dm-conv-create] lastSenderId missing denied', nursery, 'nursery', 'music2', without(sendCreate('nursery', 'music2'), 'lastSenderId'), false);
+    await create('[dm-conv-create] lastSenderId non-string denied', nursery, 'nursery', 'plain', sendCreate('nursery', 'plain', { lastSenderId: 7 }), false);
+
+    // denied: lastMessage
+    await create('[dm-conv-create] lastMessage over 200 chars denied', music, 'music', 'swlead', sendCreate('music', 'swlead', { lastMessage: 'x'.repeat(201) }), false);
+    await create('[dm-conv-create] lastMessage non-string denied', leader, 'leader', 'swlead', sendCreate('leader', 'swlead', { lastMessage: 5 }), false);
+    await create('[dm-conv-create] lastMessage null denied', leader, 'leader', 'nursery', sendCreate('leader', 'nursery', { lastMessage: null }), false);
+    await create('[dm-conv-create] lastMessage missing denied', leader, 'leader', 'music2', without(sendCreate('leader', 'music2'), 'lastMessage'), false);
+
+    // denied: timestamps
+    await create('[dm-conv-create] lastMessageAt client past date denied', swlead, 'swlead', 'music2', sendCreate('swlead', 'music2', { lastMessageAt: past }), false);
+    await create('[dm-conv-create] lastMessageAt future date denied', swlead, 'swlead', 'plain', sendCreate('swlead', 'plain', { lastMessageAt: future }), false);
+    await create('[dm-conv-create] lastMessageAt null denied', swlead, 'swlead', 'leader', sendCreate('swlead', 'leader', { lastMessageAt: null }), false);
+    await create('[dm-conv-create] lastMessageAt missing denied', swlead, 'swlead', 'admin', without(sendCreate('swlead', 'admin'), 'lastMessageAt'), false);
+    await create('[dm-conv-create] updatedAt client past date denied', nursery, 'nursery', 'admin', sendCreate('nursery', 'admin', { updatedAt: past }), false);
+    await create('[dm-conv-create] updatedAt non-timestamp denied', music2, 'music2', 'plain', sendCreate('music2', 'plain', { updatedAt: 'now' }), false);
+    await create('[dm-conv-create] updatedAt missing denied', music2, 'music2', 'leader', without(sendCreate('music2', 'leader'), 'updatedAt'), false);
+
+    // denied: participantNames
+    await create('[dm-conv-create] participantNames non-map denied', music, 'music', 'admin', sendCreate('music', 'admin', { participantNames: ['music', 'admin'] }), false);
+    await create('[dm-conv-create] participantNames with an outsider key denied', leader, 'leader', 'admin', sendCreate('leader', 'admin', { participantNames: { leader: 'l', plain: 'p' } }), false);
+    await create('[dm-conv-create] participantNames with more than 2 entries denied', admin, 'admin', 'leader', sendCreate('admin', 'leader', { participantNames: { admin: 'a', leader: 'l', music: 'm' } }), false);
+
+    // unchanged: approval, shape, outsider
+    await create('[dm-conv-create] sendDM create to pending recipient still denied', music, 'music', 'pend2', sendCreate('music', 'pend2'), false);
+    await create('[dm-conv-create] sendDM create by pending creator still denied', pend2, 'pend2', 'nursery', sendCreate('pend2', 'nursery'), false);
+    await fresh('music', 'swlead');
+    await t('[dm-conv-create] sendDM create with mismatched id still denied', () => deny(setDoc(doc(music, 'conversations/dcc_wrongid'), sendCreate('music', 'swlead'), { merge: true })));
+    await create('[dm-conv-create] sendDM create by non-participant still denied', leader, 'music', 'plain', { ...sendCreate('leader', 'plain'), participants: ['music', 'plain'].sort() }, false);
+    await fresh('music', 'swlead');
+    await t('[dm-conv-create] signed-out sendDM create denied', () => deny(setDoc(doc(dbOf(null), P('music', 'swlead')), sendCreate('music', 'swlead'), { merge: true })));
   }
 
   const pass = results.filter(r => r.ok).length, fail = results.length - pass;
