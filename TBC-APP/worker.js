@@ -54,14 +54,18 @@ export default {
     if (env.ASSETS) {
       return env.ASSETS.fetch(request);
     }
-    return new Response('Not found', { status: 404 });
+    return new Response('Not found', { status: 404, headers: { 'X-Content-Type-Options': 'nosniff' } });
   }
 };
 
 async function proxyWebster1828(url) {
   let word = (url.searchParams.get('word') || '').trim();
   if (!word && url.pathname.startsWith('/api/webster1828/')) {
-    word = decodeURIComponent(url.pathname.replace(/^\/api\/webster1828\/?/, '') || '');
+    try {
+      word = decodeURIComponent(url.pathname.replace(/^\/api\/webster1828\/?/, '') || '');
+    } catch {
+      return json({ error: 'Missing or invalid word' }, 400);
+    }
   }
   word = word.replace(/[^a-zA-Z'\-\s]/g, ' ').trim().split(/\s+/)[0] || '';
   if (!word || word.length > 40) {
@@ -213,7 +217,7 @@ async function proxyYouTube(url, env, request) {
     const ttl = live ? 60 : 300;
     const out = new Response(JSON.stringify(parsed), {
       status: 200,
-      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=' + ttl }
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=' + ttl, 'X-Content-Type-Options': 'nosniff' }
     });
     if (cache) await cache.put(cacheKey, out.clone()).catch(() => {});
     return out;
@@ -253,6 +257,7 @@ function json(obj, status, cache) {
     headers: {
       'Content-Type': 'application/json',
       'Cache-Control': cache || 'no-store',
+      'X-Content-Type-Options': 'nosniff',
       'Access-Control-Allow-Origin': '*'
     }
   });
