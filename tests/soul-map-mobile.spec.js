@@ -38,6 +38,16 @@ const TERRITORIES = {
     assignedUids: ["qa-admin"],
   },
 };
+const ASSIGNMENTS = {
+  "LOADTEST-assign-1": {
+    assignedToUid: "qa-admin",
+    territoryId: "LOADTEST-area-1",
+    territoryName: "LOADTEST Area North",
+    createdByName: "LOADTEST Leader",
+    notes: "LOADTEST please cover this block",
+    status: "pending",
+  },
+};
 
 async function stubFirebase(page) {
   await page.route("**/firebase-app-compat.js", (route) =>
@@ -54,6 +64,7 @@ async function stubFirebase(page) {
         "var USERS = " + JSON.stringify(USERS) + ";\n" +
         "var LEADS = " + JSON.stringify(LEADS) + ";\n" +
         "var TERRITORIES = " + JSON.stringify(TERRITORIES) + ";\n" +
+        "var ASSIGNMENTS = " + JSON.stringify(ASSIGNMENTS) + ";\n" +
         [
           "function snapDoc(id, data) { return { id: id, exists: !!data, data: function () { return data; } }; }",
           "function snapList(docs) { return { docs: docs, empty: !docs.length, size: docs.length, forEach: function (f) { docs.forEach(f); } }; }",
@@ -61,6 +72,7 @@ async function stubFirebase(page) {
           "  if (name === 'users') return USERS;",
           "  if (name === 'soulWinningLeads') return LEADS;",
           "  if (name === 'soulWinningTerritories') return TERRITORIES;",
+          "  if (name === 'soulWinningAssignments') return ASSIGNMENTS;",
           "  return {};",
           "}",
           "function query(name, filters) { filters = filters || [];",
@@ -84,7 +96,7 @@ async function stubFirebase(page) {
           "  return {",
           "    id: id,",
           "    get: function () { return Promise.resolve(snapDoc(id, src[id] || null)); },",
-          "    set: function () { return Promise.resolve(); }, update: function () { return Promise.resolve(); }, delete: function () { return Promise.resolve(); },",
+          "    set: function () { return Promise.resolve(); }, update: function (data) { var src = collectionData(name); if (src[id]) Object.keys(data || {}).forEach(function (k) { src[id][k] = data[k]; }); return Promise.resolve(); }, delete: function () { return Promise.resolve(); },",
           "    onSnapshot: function (a, b) { var cb = typeof a === 'function' ? a : b; setTimeout(function () { cb(snapDoc(id, src[id] || null)); }, 0); return function () {}; },",
           "    collection: function (sub) { return query(sub); }",
           "  };",
@@ -148,11 +160,24 @@ test.describe("soul map mobile toolbar", () => {
   test("phone map is on the first screen and Area tools collapse", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openMap(page);
+    await expect(page.locator("#assignmentsToggle")).toBeVisible();
+    await expect(page.locator("#assignmentsToggle")).toHaveText("Area assignments (1 pending)");
+    await expect(page.getByRole("button", { name: "Accept" })).toBeHidden();
     const box = await mapBox(page);
+    const visible = Math.max(0, Math.min(box.bottom, box.vh) - Math.max(box.top, 0));
     expect(box.scrollY).toBe(0);
     expect(box.top).toBeGreaterThanOrEqual(0);
-    expect(box.top).toBeLessThan(box.vh);
-    expect(box.height).toBeGreaterThanOrEqual(box.vh * 0.5);
+    expect(box.top).toBeLessThanOrEqual(340);
+    expect(box.top).toBeLessThanOrEqual(box.vh * 0.4);
+    expect(visible).toBeGreaterThanOrEqual(box.height * 0.5);
+    await page.locator("#assignmentsToggle").click();
+    await expect(page.locator("#assignmentsToggle")).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByRole("button", { name: "Accept" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Decline" })).toBeVisible();
+    await page.getByRole("button", { name: "Accept" }).click();
+    await expect(page.locator("#toast")).toContainText("Area accepted");
+    await page.locator("#assignmentsToggle").click();
+    await expect(page.getByRole("button", { name: "Accept" })).toBeHidden();
     await expect(page.locator("#filterAll")).toBeVisible();
     await expect(page.locator("#filterMine")).toBeVisible();
     await expect(page.locator("#filterPrayer")).toBeVisible();
@@ -184,13 +209,20 @@ test.describe("soul map mobile toolbar", () => {
     await openMap(page);
     await page.locator("#areaToolsToggle").click();
     await page.getByRole("button", { name: "Draw area" }).click();
-    await page.locator("#areaToolsToggle").click();
+    await expect(page.locator("#areaToolsToggle")).toHaveAttribute("aria-expanded", "true");
     await expect(page.locator("#drawModeBar")).toBeVisible();
     await expect(page.locator("#drawModeBar").getByRole("button", { name: "Finish area" })).toBeVisible();
     await expect(page.locator("#drawModeBar").getByRole("button", { name: "Undo point" })).toBeVisible();
     await expect(page.locator("#drawModeBar").getByRole("button", { name: "Straight line" })).toBeVisible();
     await expect(page.locator("#drawModeBar").getByRole("button", { name: "Cancel draw" })).toBeVisible();
+    await expect(page.locator("#mapTools")).toBeHidden();
     await expect(page.locator("#mapTools").getByRole("button", { name: "Draw area" })).toBeHidden();
+    await expect(page.locator("#mapTools").getByRole("button", { name: "Finish area" })).toBeHidden();
+    await expect(page.locator("#mapTools").getByRole("button", { name: "Undo point" })).toBeHidden();
+    await expect(page.locator("#mapTools").getByRole("button", { name: "Cancel draw" })).toBeHidden();
+    await expect(page.locator("#mapTools").getByRole("button", { name: "Straight line" })).toBeHidden();
+    expect(await page.getByRole("button", { name: "Finish area" }).count()).toBe(1);
+    expect(await page.getByRole("button", { name: "Undo point" }).count()).toBe(1);
     await page.screenshot({ path: path.join(ARTIFACTS, "soul_map_phone_draw_mode.png"), fullPage: false });
     await page.locator("#drawModeBar").getByRole("button", { name: "Cancel draw" }).click();
     await expect(page.locator("#drawModeBar")).toBeHidden();

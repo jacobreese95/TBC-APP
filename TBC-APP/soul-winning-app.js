@@ -768,16 +768,35 @@ function loadMyAssignments() {
     });
 }
 
+function toggleAssignmentsPanel() {
+  var section = document.getElementById('my-assignments-section');
+  var btn = document.getElementById('assignmentsToggle');
+  if (!section) return;
+  var open = !section.classList.contains('open');
+  section.classList.toggle('open', open);
+  if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
 function renderMyAssignments() {
   var section = document.getElementById('my-assignments-section');
   var list = document.getElementById('my-assignments-list');
+  var toggle = document.getElementById('assignmentsToggle');
   if (!section || !list) return;
   if (!myAssignments.length) {
     section.style.display = 'none';
+    section.classList.remove('open');
     list.innerHTML = '';
+    if (toggle) {
+      toggle.hidden = true;
+      toggle.setAttribute('aria-expanded', 'false');
+    }
     return;
   }
   section.style.display = 'block';
+  if (toggle) {
+    toggle.hidden = false;
+    toggle.textContent = 'Area assignments (' + myAssignments.length + ' pending)';
+  }
   list.innerHTML = myAssignments.map(function (a) {
     return '<div class="req-card">' +
       '<h4 style="margin:0 0 6px">' + escapeHtml(a.territoryName || 'Soul winning area') + '</h4>' +
