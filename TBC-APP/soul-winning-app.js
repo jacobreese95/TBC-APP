@@ -269,8 +269,6 @@ async function saveResnappedTerritory(pts, snap) {
       snappedByUid: auth.currentUser.uid
     }
   };
-  var corridor = window.SoulStreets ? SoulStreets.corridorFromPoints(pts) : null;
-  if (corridor) payload.corridorGeoJSON = corridor;
   try {
     await db.collection('soulWinningTerritories').doc(id).update(payload);
     var local = territories.find(function (t) { return t.id === id; });
@@ -278,8 +276,21 @@ async function saveResnappedTerritory(pts, snap) {
     await recomputeRecordsForTerritories();
     showToast('Area re-snapped to streets');
     await retagHousesInsideTerritory(id, pts);
+    await saveTerritoryCorridor(id, pts);
   } catch (err) {
     showResyncFailure('Could not update area: ' + err.message);
+  }
+}
+
+async function saveTerritoryCorridor(territoryId, points) {
+  if (!territoryId || !window.SoulStreets) return;
+  var corridor = SoulStreets.corridorFromPoints(points);
+  var encoded = SoulStreets.encodeCorridorForFirestore(corridor);
+  if (!encoded) return;
+  try {
+    await db.collection('soulWinningTerritories').doc(territoryId).update({ corridorGeoJSON: encoded });
+  } catch (err) {
+    console.warn('corridor', err);
   }
 }
 
@@ -421,7 +432,11 @@ function loadTerritories() {
   db.collection('soulWinningTerritories').orderBy('createdAt', 'desc').onSnapshot(function (snap) {
     territories = [];
     snap.forEach(function (doc) {
-      territories.push(Object.assign({ id: doc.id }, doc.data()));
+      var data = Object.assign({ id: doc.id }, doc.data());
+      if (window.SoulStreets && data.corridorGeoJSON != null) {
+        data.corridorGeoJSON = SoulStreets.decodeCorridor(data.corridorGeoJSON);
+      }
+      territories.push(data);
     });
     renderTerritoriesList();
     renderTerritoriesOnMap();
@@ -648,10 +663,7 @@ async function saveTerritory() {
     }
     showToast('Area assigned — notifications sent');
     await retagHousesInsideTerritory(ref.id, pendingShape);
-    var corridor = window.SoulStreets ? SoulStreets.corridorFromPoints(pendingShape) : null;
-    if (corridor) {
-      try { await ref.update({ corridorGeoJSON: corridor }); } catch (e) { console.warn('corridor', e); }
-    }
+    await saveTerritoryCorridor(ref.id, pendingShape);
     pendingStreetSnap = null;
     cancelTerritoryDraw();
     switchTab('map');

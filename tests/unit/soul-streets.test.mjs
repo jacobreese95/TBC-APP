@@ -34,3 +34,17 @@ test('corridor is omitted when it would be huge', () => {
   ]);
   assert.equal(small.geometry.type, 'Polygon');
 });
+
+test('corridor GeoJSON has nested arrays and the Firestore encoding does not', () => {
+  const geo = streets.corridorFromPoints([
+    { lat: 37.688, lng: -97.332 },
+    { lat: 37.688, lng: -97.328 },
+    { lat: 37.685, lng: -97.328 }
+  ]);
+  assert.equal(streets.firestoreValueHasNestedArray(geo), true);
+  const encoded = streets.encodeCorridorForFirestore(geo);
+  assert.equal(typeof encoded, 'string');
+  assert.equal(streets.firestoreValueHasNestedArray({ corridorGeoJSON: encoded }), false);
+  assert.equal(streets.decodeCorridor(encoded).geometry.type, 'Polygon');
+  assert.equal(streets.decodeCorridor(geo).geometry.type, 'Polygon');
+});
