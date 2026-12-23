@@ -55,7 +55,7 @@ jobs:
         run: |
           printf 'Acquire::Retries "3";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' | sudo tee /etc/apt/apt.conf.d/99-ci-retry >/dev/null
           for attempt in 1 2 3; do
-            if sudo -E timeout -k 10 240 "$(command -v npx)" playwright install-deps chromium webkit; then exit 0; fi
+            if sudo env PATH="$PATH" DEBIAN_FRONTEND="$DEBIAN_FRONTEND" timeout -k 10 210 "$(command -v npx)" playwright install-deps chromium webkit; then exit 0; fi
             echo "Playwright install-deps attempt $attempt failed; cleaning up and switching mirror..." >&2
             sudo pkill -9 apt-get || true
             sudo timeout 60 dpkg --configure -a || true
@@ -73,7 +73,7 @@ jobs:
         run: |
           printf 'Acquire::Retries "3";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' | sudo tee /etc/apt/apt.conf.d/99-ci-retry >/dev/null
           for attempt in 1 2 3; do
-            if sudo -E timeout -k 10 240 "$(command -v npx)" playwright install-deps chromium webkit && timeout 240 npx playwright install chromium webkit; then exit 0; fi
+            if sudo env PATH="$PATH" DEBIAN_FRONTEND="$DEBIAN_FRONTEND" timeout -k 10 210 "$(command -v npx)" playwright install-deps chromium webkit && timeout 240 npx playwright install chromium webkit; then exit 0; fi
             echo "Playwright install attempt $attempt failed; cleaning up and switching mirror..." >&2
             sudo pkill -9 apt-get || true
             sudo timeout 60 dpkg --configure -a || true
