@@ -4,12 +4,59 @@ import { eventAudience, canAnnounceEvent, dedupeTokens, isDeadTokenResult, build
  * Cloudflare Worker: static assets + YouTube API proxy + Webster 1828 proxy
  * Secrets: YOUTUBE_API_KEY, FCM_SERVICE_ACCOUNT (set with wrangler secret / Cloudflare dashboard, not in git)
  */
+/* ------------------------------------------------------------------
+ * Plain HTTP -> HTTPS redirect (301), modelled on generation-one PR #25.
+ * Scheme resolution: CF-Visitor ({"scheme":"..."}) is authoritative, then
+ * X-Forwarded-Proto, then the request URL's protocol. Loopback hosts
+ * (localhost, 127.0.0.1, [::1]; wrangler dev / Playwright) are left on http
+ * unless a header explicitly says the client used http.
+ */
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+function parseCfVisitorScheme(header) {
+  if (!header) return null;
+  try {
+    const parsed = JSON.parse(header);
+    return parsed && typeof parsed.scheme === 'string' ? parsed.scheme.toLowerCase() : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+export function isPlainHttp(request) {
+  const url = new URL(request.url);
+  const cfScheme = parseCfVisitorScheme(request.headers.get('cf-visitor'));
+  const xfp = (request.headers.get('x-forwarded-proto') || '').split(',')[0].trim().toLowerCase();
+
+  if (LOOPBACK_HOSTS.has(url.hostname)) {
+    if (cfScheme !== null) return cfScheme === 'http';
+    return xfp === 'http';
+  }
+
+  if (cfScheme !== null) return cfScheme === 'http';
+  if (xfp) return xfp === 'http';
+  return url.protocol === 'http:';
+}
+
+export function httpsRedirect(request) {
+  if (!isPlainHttp(request)) return null;
+  const target = new URL(request.url);
+  target.protocol = 'https:';
+  return new Response(null, {
+    status: 301,
+    headers: { Location: target.toString(), 'X-Content-Type-Options': 'nosniff' },
+  });
+}
+
 export default {
   async scheduled(controller, env, ctx) {
     ctx.waitUntil(runEventReminders(env, controller.scheduledTime).catch(err => console.error('event reminders failed', err && err.message)));
   },
 
   async fetch(request, env) {
+    const redirect = httpsRedirect(request);
+    if (redirect) return redirect;
+
     const url = new URL(request.url);
 
     // Health check — confirms this worker.js is the active entrypoint

@@ -55,7 +55,7 @@ test('D-3: TBC-APP/_headers sets CSP, HSTS, nosniff, Referrer-Policy, Permission
   assert.match(headersFile, /Content-Security-Policy:\s*default-src 'self'/);
   assert.match(headersFile, /frame-ancestors 'none'/);
   assert.ok(!headersFile.includes("'unsafe-eval'"), 'CSP must not allow unsafe-eval');
-  assert.match(headersFile, /Strict-Transport-Security:\s*max-age=31536000/);
+  assert.match(headersFile, /Strict-Transport-Security:\s*max-age=31536000; includeSubDomains\s*$/m);
   assert.match(headersFile, /X-Content-Type-Options:\s*nosniff/);
   assert.match(headersFile, /Referrer-Policy:\s*strict-origin-when-cross-origin/);
   assert.match(headersFile, /Permissions-Policy:\s*camera=\(\), microphone=\(\), geolocation=\(self\), payment=\(\), usb=\(\)/);
