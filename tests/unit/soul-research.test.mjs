@@ -166,7 +166,7 @@ test('SM-25 verification errors return 401 and JWKS honor Cache-Control max-age'
   }
   const res = await handleResearch(new Request('https://app.example/api/research/notes?houseId=LOADTEST-house', {
     headers: { Authorization: 'Bearer not-a-token' },
-  }), { SOUL_RESEARCH_DB: fakeDb() });
+  }), { RESEARCH_ENABLED: 'true', SOUL_RESEARCH_DB: fakeDb() });
   assert.equal(res.status, 401);
 });
 
@@ -176,12 +176,14 @@ test('leader check allows admin and Soul Winning leaders only', () => {
   assert.equal(isResearchLeader({ role: 'member', leaderOf: [] }), false);
 });
 
-test('RESEARCH_ENABLED=false returns 503 for research routes', async () => {
-  const res = await handleResearch(new Request('https://app.example/api/research/notes?houseId=LOADTEST-house'), {
-    RESEARCH_ENABLED: 'false',
-  });
-  assert.equal(res.status, 503);
-  assert.deepEqual(await res.json(), { error: 'research disabled' });
+test('SM-36 research stays off unless RESEARCH_ENABLED is exactly true', async () => {
+  const values = [undefined, 'false', '0', 'off', 'no', 'TRUE ', 'true '];
+  for (const value of values) {
+    const env = value === undefined ? {} : { RESEARCH_ENABLED: value };
+    const res = await handleResearch(new Request('https://app.example/api/research/notes?houseId=LOADTEST-house'), env);
+    assert.equal(res.status, 503, String(value));
+    assert.deepEqual(await res.json(), { error: 'research disabled' });
+  }
 });
 
 test('bot write returns 503 when the secret is unset', async () => {
@@ -189,7 +191,7 @@ test('bot write returns 503 when the secret is unset', async () => {
     method: 'POST',
     headers: { Authorization: 'Bearer anything' },
     body: JSON.stringify({ houseId: 'LOADTEST-house' }),
-  }), {});
+  }), { RESEARCH_ENABLED: 'true' });
   assert.equal(res.status, 503);
   assert.deepEqual(await res.json(), { error: 'research disabled' });
 });
@@ -199,7 +201,7 @@ test('bot write rejects a wrong bearer token', async () => {
     method: 'POST',
     headers: { Authorization: 'Bearer wrong-token' },
     body: JSON.stringify({ houseId: 'LOADTEST-house', sources: [{ kind: 'public_listing', url: 'https://example.invalid' }] }),
-  }), { SOUL_RESEARCH_BOT_TOKEN: 'LOADTEST-bot-token', SOUL_RESEARCH_DB: {} });
+  }), { RESEARCH_ENABLED: 'true', SOUL_RESEARCH_BOT_TOKEN: 'LOADTEST-bot-token', SOUL_RESEARCH_DB: {} });
   assert.equal(res.status, 401);
 });
 
@@ -226,6 +228,61 @@ test('SM-29 minor probes cover words, ages, zero-width, and fullwidth digits', (
   assert.equal(mentionsMinor('adult neighbor on Main'), false);
   assert.equal(mentionsMinor('age 18'), false);
   assert.equal(mentionsMinor('eighteen years old'), false);
+});
+
+test('SM-29 bypass cases stay blocked and adult phrases stay allowed', () => {
+  const blocked = [
+    't\u0435en', 'te\u0301en', 'b\u0430by', 't\u03bfddler', 'teen_ager', 'adolescent', 'kiddo',
+    '8 y.o.', 't33n', 'k1d', 't e e n', 't-e-e-n', 'teen', 'ＴＥＥＮ', 'minor',
+    'eight yrs', 'age eight', '13yo', 'children', 'sons',
+  ];
+  blocked.forEach((probe) => assert.equal(mentionsMinor(probe), true, probe));
+  const allowed = [
+    'son-in-law', 'daughter-in-law', 'youth pastor', 'youth leader',
+    'high school teacher', 'elementary teacher', 'Sonic Drive-In', 'Johnson',
+    'kidney', 'Grandsons Roofing', '18 years old', 'age 45',
+  ];
+  allowed.forEach((probe) => assert.equal(mentionsMinor(probe), false, probe));
+});
+
+test('SM-29 source URLs block encoded minor text and allow benign names', () => {
+  const blocked = [
+    'https://example.com/te%2565n',
+    'https://example.com/?q=8+yo',
+    'https://example.com/t-e-e-n',
+    'https://example.com/k%C3%ADd',
+    'https://example.com/te%65n',
+    'https://example.com/?q=teen',
+    'https://example.com/listing#teen',
+    'https://teen.example.com/listing',
+    'https://example.com/TEEN',
+  ];
+  blocked.forEach((url) => assert.equal(safeSourceUrl(url), false, url));
+  const allowed = [
+    'https://sonicdrivein.example/listing',
+    'https://example.com/johnson-family',
+    'https://kidney.org/listing',
+    'https://example.com/sonsofnorway',
+  ];
+  allowed.forEach((url) => assert.equal(safeSourceUrl(url), true, url));
+});
+
+test('SM-30 IPv6 allows only global unicast outside 6to4 and NAT64', () => {
+  const blocked = [
+    'https://[::127.0.0.1]/secret',
+    'https://[::ffff:0:127.0.0.1]/secret',
+    'https://[fec0::1]/secret',
+    'https://[::2]/secret',
+    'https://[::1]/secret',
+    'https://[fd00::1]/secret',
+    'https://[fe80::]/secret',
+    'https://[2002::1]/secret',
+    'https://[64:ff9b::1]/secret',
+  ];
+  blocked.forEach((url) => assert.equal(safeSourceUrl(url), false, url));
+  assert.equal(safeSourceUrl('https://[2001:db8::1]/listing'), true);
+  assert.equal(safeSourceUrl('https://fdic.gov/listing'), true);
+  assert.equal(safeSourceUrl('https://fcbarcelona.com/listing'), true);
 });
 
 test('SM-24 source URLs reject private and non-http hosts', () => {
@@ -265,7 +322,7 @@ async function botWrite(body, db, fetchImpl) {
       'CF-Connecting-IP': '203.0.113.' + (10 + botWriteSeq),
     },
     body: JSON.stringify(body),
-  }), { SOUL_RESEARCH_BOT_TOKEN: 'LOADTEST-bot-token', SOUL_RESEARCH_DB: db }, { fetchImpl });
+  }), { RESEARCH_ENABLED: 'true', SOUL_RESEARCH_BOT_TOKEN: 'LOADTEST-bot-token', SOUL_RESEARCH_DB: db }, { fetchImpl });
 }
 
 test('SM-23 bot write rejects a missing contains_minor flag', async () => {
@@ -327,13 +384,13 @@ test('SM-26 and SM-23 worker refuse a teen or foreign person', async () => {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + signed.token, 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.11' },
     body: JSON.stringify({ houseId: 'LOADTEST-house', personMetId: 'LOADTEST-teen' }),
-  }), {}, { fetchJwks: async () => ({ keys: [signed.jwk] }), fetchImpl });
+  }), { RESEARCH_ENABLED: 'true' }, { fetchJwks: async () => ({ keys: [signed.jwk] }), fetchImpl });
   assert.equal(teen.status, 400);
   const foreign = await handleResearch(new Request('https://app.example/api/research/requests', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + signed.token, 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.12' },
     body: JSON.stringify({ houseId: 'LOADTEST-house', personMetId: 'LOADTEST-other' }),
-  }), {}, { fetchJwks: async () => ({ keys: [signed.jwk] }), fetchImpl });
+  }), { RESEARCH_ENABLED: 'true' }, { fetchJwks: async () => ({ keys: [signed.jwk] }), fetchImpl });
   assert.equal(foreign.status, 400);
 });
 
@@ -359,7 +416,7 @@ test('SM-21 create, read-log, and delete each use one D1 batch', async () => {
   });
   const read = await handleResearch(new Request('https://app.example/api/research/notes?houseId=LOADTEST-house', {
     headers: { Authorization: 'Bearer ' + signed.token, 'CF-Connecting-IP': '203.0.113.13' },
-  }), { SOUL_RESEARCH_DB: readDb }, { fetchJwks: async () => ({ keys: [signed.jwk] }), fetchImpl });
+  }), { RESEARCH_ENABLED: 'true', SOUL_RESEARCH_DB: readDb }, { fetchJwks: async () => ({ keys: [signed.jwk] }), fetchImpl });
   assert.equal(read.status, 200);
   assert.equal(readDb.calls.filter((call) => call.batch).length, 1);
 
@@ -367,7 +424,7 @@ test('SM-21 create, read-log, and delete each use one D1 batch', async () => {
   const del = await handleResearch(new Request('https://app.example/api/research/notes/LOADTEST-note', {
     method: 'DELETE',
     headers: { Authorization: 'Bearer ' + signed.token, 'CF-Connecting-IP': '203.0.113.14' },
-  }), { SOUL_RESEARCH_DB: delDb }, { fetchJwks: async () => ({ keys: [signed.jwk] }), fetchImpl });
+  }), { RESEARCH_ENABLED: 'true', SOUL_RESEARCH_DB: delDb }, { fetchJwks: async () => ({ keys: [signed.jwk] }), fetchImpl });
   assert.equal(del.status, 200);
   const batch = delDb.calls.find((call) => call.batch);
   assert.ok(batch.batch.some((sql) => /DELETE FROM research_sources/.test(sql)));
@@ -383,7 +440,7 @@ test('SM-21 a failed read-log batch returns 500 and no notes', async () => {
   });
   const res = await handleResearch(new Request('https://app.example/api/research/notes?houseId=LOADTEST-house', {
     headers: { Authorization: 'Bearer ' + signed.token, 'CF-Connecting-IP': '203.0.113.15' },
-  }), { SOUL_RESEARCH_DB: db }, {
+  }), { RESEARCH_ENABLED: 'true', SOUL_RESEARCH_DB: db }, {
     fetchJwks: async () => ({ keys: [signed.jwk] }),
     fetchImpl: leaderFetch({}),
   });
@@ -410,7 +467,7 @@ test('SM-32 malformed DELETE ids return 400', async () => {
   const res = await handleResearch(new Request('https://app.example/api/research/notes/%E0%A4%A', {
     method: 'DELETE',
     headers: { Authorization: 'Bearer ' + signed.token, 'CF-Connecting-IP': '203.0.113.17' },
-  }), { SOUL_RESEARCH_DB: fakeDb() }, {
+  }), { RESEARCH_ENABLED: 'true', SOUL_RESEARCH_DB: fakeDb() }, {
     fetchJwks: async () => ({ keys: [signed.jwk] }),
     fetchImpl: leaderFetch({}),
   });
@@ -422,7 +479,7 @@ test('SM-28 constraint errors return 409 without SQL text', async () => {
   const db = fakeDb({ fail: 'D1_ERROR: UNIQUE constraint failed: research_notes.id' });
   const res = await handleResearch(new Request('https://app.example/api/research/notes?houseId=LOADTEST-house', {
     headers: { Authorization: 'Bearer ' + signed.token, 'CF-Connecting-IP': '203.0.113.16' },
-  }), { SOUL_RESEARCH_DB: db }, {
+  }), { RESEARCH_ENABLED: 'true', SOUL_RESEARCH_DB: db }, {
     fetchJwks: async () => ({ keys: [signed.jwk] }),
     fetchImpl: leaderFetch({}),
   });
@@ -457,7 +514,7 @@ test('SM-34 rate limit ignores X-Forwarded-For', async () => {
         'X-Forwarded-For': '198.51.100.' + i,
       },
       body: JSON.stringify({ houseId: 'LOADTEST-house' }),
-    }), { SOUL_RESEARCH_BOT_TOKEN: 'LOADTEST-bot-token', SOUL_RESEARCH_DB: fakeDb() });
+    }), { RESEARCH_ENABLED: 'true', SOUL_RESEARCH_BOT_TOKEN: 'LOADTEST-bot-token', SOUL_RESEARCH_DB: fakeDb() });
     last = res.status;
   }
   assert.equal(last, 429);
@@ -471,7 +528,7 @@ test('research rate limit trips per IP', async () => {
       method: 'POST',
       headers: { Authorization: 'Bearer LOADTEST-bot-token', 'CF-Connecting-IP': '203.0.113.99' },
       body: JSON.stringify({ houseId: 'LOADTEST-house' }),
-    }), { SOUL_RESEARCH_BOT_TOKEN: 'LOADTEST-bot-token', SOUL_RESEARCH_DB: db });
+    }), { RESEARCH_ENABLED: 'true', SOUL_RESEARCH_BOT_TOKEN: 'LOADTEST-bot-token', SOUL_RESEARCH_DB: db });
     last = res.status;
   }
   assert.equal(last, 429);

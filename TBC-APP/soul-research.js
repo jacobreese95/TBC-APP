@@ -7,7 +7,19 @@ const PROJECT_ID = 'tbc-app-60125';
 const JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 const SOURCE_KINDS = new Set(['public_social', 'public_listing']);
 const CLOCK_SKEW_SEC = 60;
-const MINOR_WORD = /\b(?:children|child|kids?|minors?|teens?|teenagers?|toddlers?|infants?|bab(?:y|ies)|grandchildren|grandchild|juveniles?|youths?|preschool|elementary|middle\s+school|high\s+school|sons?|daughters?)\b/;
+const MINOR_WORD = /\b(?:children|child|kids?|kiddos?|minors?|teens?|teenagers?|teen\s*ager|toddlers?|infants?|bab(?:y|ies)|grandchildren|grandchild|juveniles?|youths?|youngsters?|adolescents?|schoolchildren|schoolchild|preschool|elementary|middle\s+school|high\s+school|sons?|daughters?)\b/;
+const ADULT_PHRASES = [
+  'son in law',
+  'daughter in law',
+  'youth pastor',
+  'youth leader',
+  'high school teacher',
+  'elementary teacher',
+];
+const LOOKALIKE = {
+  '\u0430': 'a', '\u0435': 'e', '\u043e': 'o', '\u0440': 'p', '\u0441': 'c', '\u0443': 'y', '\u0445': 'x', '\u043a': 'k', '\u0456': 'i',
+  '\u03bf': 'o', '\u03b1': 'a', '\u03b5': 'e', '\u03b9': 'i', '\u03ba': 'k', '\u03bd': 'v', '\u03c1': 'p', '\u03c4': 't', '\u03c5': 'y', '\u03c7': 'x',
+};
 const AGE_TOKEN = '(?:1[0-7]|[0-9]|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)';
 const MINOR_AGE = new RegExp(
   '\\b' + AGE_TOKEN + '\\s*-?\\s*year\\s*-?\\s*olds?\\b' +
@@ -113,17 +125,54 @@ export function isResearchLeader(userDoc) {
   return Array.isArray(userDoc.leaderOf) && userDoc.leaderOf.indexOf('Soul Winning') !== -1;
 }
 
-export function mentionsMinor(text) {
-  const value = String(text || '').normalize('NFKC').replace(/\p{Cf}/gu, '').toLowerCase();
+function mapLookalikes(value) {
+  return value.replace(/[\u0430\u0435\u043e\u0440\u0441\u0443\u0445\u043a\u0456\u03bf\u03b1\u03b5\u03b9\u03ba\u03bd\u03c1\u03c4\u03c5\u03c7]/g, (ch) => LOOKALIKE[ch] || ch);
+}
+
+function collapseSpacedLetters(value) {
+  return value.replace(/\b(?:[a-z]\s+){1,}[a-z]\b/g, (match) => match.replace(/\s+/g, ''));
+}
+
+function stripAdultPhrases(value) {
+  let out = value;
+  ADULT_PHRASES.forEach((phrase) => {
+    out = out.replace(new RegExp('\\b' + phrase.replace(/ /g, '\\s+') + '\\b', 'g'), ' ');
+  });
+  return out;
+}
+
+function prepareMinorText(text) {
+  let value = String(text || '').normalize('NFKC').replace(/\p{Cf}/gu, '');
+  value = value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+  value = mapLookalikes(value);
+  value = value.replace(/[_./-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  value = collapseSpacedLetters(value);
+  return stripAdultPhrases(value);
+}
+
+function leetVariant(value, one) {
+  return value.replace(/0/g, 'o').replace(/1/g, one).replace(/3/g, 'e').replace(/4/g, 'a').replace(/5/g, 's').replace(/7/g, 't');
+}
+
+function minorHit(value) {
   return MINOR_WORD.test(value) || MINOR_AGE.test(value);
 }
 
+export function mentionsMinor(text) {
+  const value = prepareMinorText(text);
+  return minorHit(value) || minorHit(leetVariant(value, 'i')) || minorHit(leetVariant(value, 'l'));
+}
+
 function decodedSourceUrl(raw) {
-  try {
-    return decodeURIComponent(String(raw || ''));
-  } catch (e) {
-    return null;
+  let value = String(raw || '');
+  for (let i = 0; i < 2; i++) {
+    try {
+      value = decodeURIComponent(value);
+    } catch (e) {
+      return null;
+    }
   }
+  return value.replace(/\+/g, ' ');
 }
 
 function ipv4Parts(host) {
@@ -132,14 +181,34 @@ function ipv4Parts(host) {
   return parts.map(Number);
 }
 
-function mappedIpv4(name) {
-  const dotted = name.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
-  if (dotted) return dotted[1];
-  const hex = name.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
-  if (!hex) return '';
-  const hi = parseInt(hex[1], 16);
-  const lo = parseInt(hex[2], 16);
-  return [(hi >> 8) & 255, hi & 255, (lo >> 8) & 255, lo & 255].join('.');
+function parseIpv6(name) {
+  let input = name;
+  const tail = input.match(/^(.*:)(\d{1,3}(?:\.\d{1,3}){3})$/);
+  if (tail) {
+    const parts = ipv4Parts(tail[2]);
+    if (!parts) return null;
+    input = tail[1] + ((parts[0] << 8) | parts[1]).toString(16) + ':' + ((parts[2] << 8) | parts[3]).toString(16);
+  }
+  const halves = input.split('::');
+  if (halves.length > 2) return null;
+  const head = halves[0] ? halves[0].split(':') : [];
+  const rest = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  if (halves.length === 1 && head.length !== 8) return null;
+  const missing = 8 - head.length - rest.length;
+  if (missing < 0 || (halves.length === 2 && missing < 1)) return null;
+  const groups = halves.length === 2 ? head.concat(Array(missing).fill('0'), rest) : head;
+  if (groups.length !== 8 || groups.some((group) => !/^[0-9a-f]{1,4}$/.test(group))) return null;
+  return groups.map((group) => parseInt(group, 16));
+}
+
+function blockedIpv6(name) {
+  const groups = parseIpv6(name);
+  if (!groups) return true;
+  const first = groups[0];
+  if (first < 0x2000 || first > 0x3fff) return true;
+  if (first === 0x2002) return true;
+  if (groups[0] === 0x64 && groups[1] === 0xff9b && groups[2] === 0 && groups[3] === 0 && groups[4] === 0 && groups[5] === 0) return true;
+  return false;
 }
 
 function privateHost(host) {
@@ -156,13 +225,7 @@ function privateHost(host) {
     return false;
   }
   if (!name.includes(':')) return false;
-  if (name === '::' || name === '::1') return true;
-  const mapped = mappedIpv4(name);
-  if (mapped) return privateHost(mapped);
-  const first = name.split(':')[0];
-  if (/^fe[89ab][0-9a-f]$/.test(first)) return true;
-  if (/^f[cd][0-9a-f]{2}$/.test(first)) return true;
-  return false;
+  return blockedIpv6(name);
 }
 
 export function safeSourceUrl(raw) {
@@ -254,7 +317,7 @@ export async function handleResearch(request, env, options) {
   const url = new URL(request.url);
   const db = env && env.SOUL_RESEARCH_DB;
   const now = options.now || Date.now();
-  if (env && String(env.RESEARCH_ENABLED || '').toLowerCase() === 'false') {
+  if (!env || env.RESEARCH_ENABLED !== 'true') {
     return json({ error: 'research disabled' }, 503);
   }
 

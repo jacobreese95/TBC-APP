@@ -14,7 +14,7 @@ The preview config is committed at `TBC-APP/wrangler.soulmap-preview.jsonc`. It 
 
 The preview config:
 - sets the Worker name to `tbc-app-soulmap-preview`
-- sets `RESEARCH_ENABLED` to `false`, so `/api/research` returns 503
+- does not set `RESEARCH_ENABLED`, so research stays off and `/api/research` returns 503
 - does not bind D1
 - does not set `SOUL_RESEARCH_BOT_TOKEN`
 - does not add a cron trigger

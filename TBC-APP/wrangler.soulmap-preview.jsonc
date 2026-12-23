@@ -10,8 +10,5 @@
     "binding": "ASSETS",
     "run_worker_first": true
   },
-  "workers_dev": true,
-  "vars": {
-    "RESEARCH_ENABLED": "false"
-  }
+  "workers_dev": true
 }
