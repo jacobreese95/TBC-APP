@@ -1528,15 +1528,23 @@ async function loadHouseResearch(house) {
     if (statusEl) statusEl.textContent = 'Could not load research status.';
   }
   var notes = [];
-  try {
-    var token = auth.currentUser ? await auth.currentUser.getIdToken() : '';
-    var res = await fetch('/api/research/notes?houseId=' + encodeURIComponent(house.id), {
-      headers: { Authorization: 'Bearer ' + token }
-    });
-    var body = await res.json();
-    notes = (res.ok && body && body.notes) ? body.notes : [];
-  } catch (err) {
-    notes = [];
+  var isAdmin = !!(currentProfile && currentProfile.role === 'admin');
+  var skipNotes = !isAdmin && !SoulHouses.houseHasTerritory(house);
+  if (!skipNotes) {
+    try {
+      var token = auth.currentUser ? await auth.currentUser.getIdToken() : '';
+      var res = await fetch('/api/research/notes?houseId=' + encodeURIComponent(house.id), {
+        headers: { Authorization: 'Bearer ' + token }
+      });
+      if (res.status === 403) {
+        notes = [];
+      } else {
+        var body = await res.json();
+        notes = (res.ok && body && body.notes) ? body.notes : [];
+      }
+    } catch (err) {
+      notes = [];
+    }
   }
   var label = window.SoulResearchDisplay
     ? SoulResearchDisplay.researchStateLabel(latest, notes)

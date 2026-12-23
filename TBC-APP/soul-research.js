@@ -518,7 +518,6 @@ export async function handleResearch(request, env, options) {
     if (!house) return json({ error: 'House not found' }, 404);
     const houseTerritories = Array.isArray(house.territoryIds) ? house.territoryIds.filter(Boolean) : [];
     let allowed = authz.profile && authz.profile.role === 'admin';
-    if (!allowed && !houseTerritories.length && isResearchLeader(authz.profile)) allowed = true;
     if (!allowed) {
       for (const territoryId of houseTerritories) {
         if (await territoryLeader(authz.uid, authz.profile, territoryId, authz.token, options.fetchImpl)) {

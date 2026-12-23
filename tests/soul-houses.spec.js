@@ -519,6 +519,38 @@ test.describe("soul winning houses and visits", () => {
     await expect(page.locator("#researchAreaHint")).toBeVisible();
   });
 
+  test("non-admin leader opening an untagged house does not call notes and keeps the area hint", async ({ page }) => {
+    const notesCalls = [];
+    const consoleErrors = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+    await page.route("**/api/research/notes**", (route) => {
+      notesCalls.push(route.request().url());
+      return route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: "Leaders only" }) });
+    });
+    await openMap(page);
+    await page.evaluate(() => {
+      window.currentProfile = Object.assign({}, window.currentProfile, { role: "leader", leaderOf: ["Soul Winning"] });
+      window.__LOADTEST_DB.houses["LOADTEST-house-no-area"] = {
+        address: "LOADTEST No Area House",
+        addressKey: "LOADTEST-house-no-area",
+        lat: 37.7000,
+        lng: -97.3301,
+        territoryIds: [],
+        assignedUids: ["qa-admin"],
+        visitCount: 0,
+      };
+      window.houses = Object.keys(window.__LOADTEST_DB.houses).map((id) => Object.assign({ id }, window.__LOADTEST_DB.houses[id]));
+    });
+    await page.evaluate(() => window.openHouseById("LOADTEST-house-no-area"));
+    await expect(page.locator("#houseSheet.open")).toBeVisible();
+    await expect(page.locator("#researchAreaHint")).toHaveText("Add this house to an area first: draw or edit an area around it, then try again.");
+    await page.waitForTimeout(400);
+    expect(notesCalls).toEqual([]);
+    expect(consoleErrors.filter((text) => /403|notes/i.test(text))).toEqual([]);
+  });
+
   test("re-snap save writes no nested arrays and still retags houses", async ({ page }) => {
     await openMap(page);
     await page.evaluate(async () => {

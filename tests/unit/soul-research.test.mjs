@@ -180,13 +180,69 @@ test('leader check allows admin and Soul Winning leaders only', () => {
   assert.equal(isResearchLeader({ role: 'member', leaderOf: [] }), false);
 });
 
-test('GET notes allows a Soul Winning leader when the house has no area yet', async () => {
+test('GET notes denies a non-admin research leader when the house has no area', async () => {
   const signed = await leaderToken();
   const res = await handleResearch(new Request('https://app.example/api/research/notes?houseId=LOADTEST-house', {
     headers: { Authorization: 'Bearer ' + signed.token, 'CF-Connecting-IP': '203.0.113.40' },
   }), { RESEARCH_ENABLED: 'true', SOUL_RESEARCH_DB: fakeDb() }, {
     fetchJwks: async () => ({ keys: [signed.jwk] }),
     fetchImpl: leaderFetch({ 'LOADTEST-house': { territoryIds: [] } }),
+  });
+  assert.equal(res.status, 403);
+});
+
+test('GET notes allows an admin when the house has no area', async () => {
+  const signed = await leaderToken();
+  const adminFetch = async (url) => {
+    const href = String(url);
+    if (href.includes('/users/')) {
+      return new Response(JSON.stringify(firestoreDoc({
+        role: 'admin',
+        approved: true,
+        leaderOf: [],
+      })), { status: 200 });
+    }
+    return leaderFetch({ 'LOADTEST-house': { territoryIds: [] } })(url);
+  };
+  const res = await handleResearch(new Request('https://app.example/api/research/notes?houseId=LOADTEST-house', {
+    headers: { Authorization: 'Bearer ' + signed.token, 'CF-Connecting-IP': '203.0.113.41' },
+  }), { RESEARCH_ENABLED: 'true', SOUL_RESEARCH_DB: fakeDb() }, {
+    fetchJwks: async () => ({ keys: [signed.jwk] }),
+    fetchImpl: adminFetch,
+  });
+  assert.equal(res.status, 200);
+});
+
+test('GET notes allows a leader of the second house territory', async () => {
+  const signed = await leaderToken();
+  const fetchImpl = async (url) => {
+    const href = String(url);
+    const id = decodeURIComponent(href.split('/').pop());
+    if (href.includes('/users/')) {
+      return new Response(JSON.stringify(firestoreDoc({
+        role: 'leader',
+        approved: true,
+        leaderOf: ['Soul Winning'],
+      })), { status: 200 });
+    }
+    if (href.includes('/soulWinningTerritories/LOADTEST-area-1')) {
+      return new Response(JSON.stringify(firestoreDoc({ assignedUids: ['LOADTEST-other'] })), { status: 200 });
+    }
+    if (href.includes('/soulWinningTerritories/LOADTEST-area-2')) {
+      return new Response(JSON.stringify(firestoreDoc({ assignedUids: ['LOADTEST-leader'] })), { status: 200 });
+    }
+    if (id === 'LOADTEST-house') {
+      return new Response(JSON.stringify(firestoreDoc({
+        territoryIds: ['LOADTEST-area-1', 'LOADTEST-area-2'],
+      })), { status: 200 });
+    }
+    return new Response('{}', { status: 404 });
+  };
+  const res = await handleResearch(new Request('https://app.example/api/research/notes?houseId=LOADTEST-house', {
+    headers: { Authorization: 'Bearer ' + signed.token, 'CF-Connecting-IP': '203.0.113.42' },
+  }), { RESEARCH_ENABLED: 'true', SOUL_RESEARCH_DB: fakeDb() }, {
+    fetchJwks: async () => ({ keys: [signed.jwk] }),
+    fetchImpl,
   });
   assert.equal(res.status, 200);
 });
