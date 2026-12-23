@@ -170,8 +170,11 @@ test("creating, re-saving and extending a recurring series produces exactly 1 sc
       window.startEditEvent(id);
     }, first.seriesId + "@" + sundays[0]);
     await page.locator('button[data-scope="series"]').click();
-    await page.fill("#personSearch", "LOADTEST-feat-m1");
-    await page.locator(".person-result-item", { hasText: "LOADTEST-feat-m1" }).first().click();
+    // fix/series-edit-assignee: the edit form now pre-fills m1, so only pick if missing.
+    if (!(await page.locator("#selectedPersonChip", { hasText: "LOADTEST-feat-m1" }).count())) {
+      await page.fill("#personSearch", "LOADTEST-feat-m1");
+      await page.locator(".person-result-item", { hasText: "LOADTEST-feat-m1" }).first().click();
+    }
     await page.click("#saveEventBtn");
     await expect(page.locator("#cancelEditBtn")).toBeHidden();
   }
@@ -187,8 +190,11 @@ test("creating, re-saving and extending a recurring series produces exactly 1 sc
     window.startEditEvent(id);
   }, first.seriesId + "@" + sundays[0]);
   await page.locator('button[data-scope="series"]').click();
-  await page.fill("#personSearch", "LOADTEST-feat-m1");
-  await page.locator(".person-result-item", { hasText: "LOADTEST-feat-m1" }).first().click();
+  // fix/series-edit-assignee: the edit form now pre-fills m1, so only pick if missing.
+  if (!(await page.locator("#selectedPersonChip", { hasText: "LOADTEST-feat-m1" }).count())) {
+    await page.fill("#personSearch", "LOADTEST-feat-m1");
+    await page.locator(".person-result-item", { hasText: "LOADTEST-feat-m1" }).first().click();
+  }
   await page.fill("#recur-count", "5");
   await page.click("#saveEventBtn");
   await expect(page.locator("#cancelEditBtn")).toBeHidden();

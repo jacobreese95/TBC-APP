@@ -49,6 +49,8 @@ function startEditEvent(eventId){
   var heading=document.querySelector('#add-event-section h3');
   if(heading)heading.textContent='Edit Event';
   if(section)section.scrollIntoView({behavior:'smooth',block:'start'});
+  // fix/series-edit-assignee: reload the existing assignee(s) / role slots into the edit form.
+  if(typeof tbcPrefillEditAssignees==='function'){try{tbcPrefillEditAssignees(ev);}catch(e){console.warn('prefill assignees',e)}}
 }
 function cancelEditEvent(){
   editingEventId=null;
