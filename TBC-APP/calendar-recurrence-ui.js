@@ -228,10 +228,17 @@
   function chooseScope(action, cb) {
     var modal = document.createElement('div');
     modal.className = 'day-modal open';
-    modal.style.zIndex = '200';
+    modal.style.zIndex = '2600'; // above the day modal (z-index 2500), which used to cover this dialog
     var c = document.createElement('div');
     c.className = 'day-modal-content';
+    // ux/scope-dialog-a11y: announce as a dialog, move focus in, close on Escape, return focus.
+    var opener = document.activeElement;
+    c.setAttribute('role', 'dialog');
+    c.setAttribute('aria-modal', 'true');
+    c.setAttribute('aria-labelledby', 'recur-scope-title');
+    c.setAttribute('tabindex', '-1');
     var h = document.createElement('h3');
+    h.id = 'recur-scope-title';
     h.textContent = action === 'delete' ? 'Delete repeating event' : 'Edit repeating event';
     c.appendChild(h);
     [['instance', action === 'delete' ? 'Only this occurrence' : 'Only this occurrence'],
@@ -239,17 +246,40 @@
       var b = document.createElement('button');
       b.type = 'button'; b.className = 'menu-btn'; b.style.marginTop = '8px';
       b.textContent = opt[1]; b.setAttribute('data-scope', opt[0]);
-      b.addEventListener('click', function () { modal.remove(); cb(opt[0]); });
+      b.addEventListener('click', function () {
+        modal.remove();
+        cb(opt[0]);
+        // Edit opens the form below; put keyboard focus there instead of leaving it on <body>.
+        if (action !== 'delete' && $('event-date') && $('cancelEditBtn') && $('cancelEditBtn').style.display !== 'none') $('event-date').focus({ preventScroll: true });
+      });
       c.appendChild(b);
     });
     var x = document.createElement('button');
     x.type = 'button'; x.className = 'menu-btn'; x.classList.add('btn-secondary'); x.style.cssText = 'margin-top:8px';
     x.textContent = 'Cancel';
-    x.addEventListener('click', function () { modal.remove(); });
+    x.addEventListener('click', function () { closeScope(); });
     c.appendChild(x);
     modal.appendChild(c);
-    modal.addEventListener('click', function (e) { if (e.target === modal) modal.remove(); });
+    // The day modal closes itself on any click inside it; keep clicks in this dialog from doing that,
+    // so the Edit/Delete button that opened the dialog is still there to get focus back.
+    c.addEventListener('click', function (e) { e.stopPropagation(); });
+    function closeScope() {
+      modal.remove();
+      if (opener && typeof opener.focus === 'function' && document.contains(opener)) opener.focus();
+    }
+    modal.addEventListener('click', function (e) { if (e.target === modal) closeScope(); });
+    modal.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeScope(); return; }
+      if (e.key !== 'Tab') return;
+      var f = [].slice.call(c.querySelectorAll('button'));
+      if (!f.length) return;
+      var first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === c)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    });
     document.body.appendChild(modal);
+    var firstBtn = c.querySelector('button');
+    if (firstBtn) firstBtn.focus();
   }
 
   // fix/role-ministry-edit-dupes: let the role-ministry save handlers respect edit mode.
