@@ -77,6 +77,37 @@ pass them as `env:` on the "Run tests" step.
 (project `demo-tbc-qa`, so nothing touches the live project). Config: `firebase.json`,
 `.firebaserc`. Needs Java 21+.
 
+### Emulator port
+
+`firebase.json` sets the Firestore emulator to `127.0.0.1:8185`. On a shared machine
+that port may already be used by another emulator, so the port is configurable.
+Both rules suites (`firestore.rules.suite.mjs` and `content.test.cjs`, plus the
+original `tests/rules/rules.test.cjs`) pick the emulator the same way, via
+`tests/rules/emulator-target.cjs`:
+
+1. `FIRESTORE_EMULATOR_HOST` (`host:port`), which `firebase emulators:exec` sets
+   automatically, so the tests follow the emulator it started, including one on an
+   alternate port or from a `--config` file;
+2. `RULES_EMULATOR_PORT` (port only);
+3. `FIRESTORE_EMULATOR_PORT` (legacy, set by `scripts/test-rules.mjs`);
+4. `emulators.firestore` in `firebase.json`.
+
+Run on an alternate port (starts the emulator on that port too):
+
+```bash
+RULES_EMULATOR_PORT=8297 npm run test:rules
+
+# original suite + content tests, from tests/rules (uses the repo's firebase-tools):
+cd tests/rules
+RULES_EMULATOR_PORT=8297 ../../node_modules/.bin/firebase emulators:exec \
+  --project demo-tbc --only firestore,storage --config /path/to/firebase.8297.json \
+  "node rules.test.cjs && node content.test.cjs"
+```
+
+For a `--config` file, copy `firebase.json` and change `emulators.firestore.port`.
+`npm run test:rules -- --config <file>` passes extra arguments to `emulators:exec`.
+CI sets none of these, so it still uses port 8185 from `firebase.json`.
+
 The rules file is looked up in this order: `$FIRESTORE_RULES`, `firestore.rules`,
 `TBC-APP/firestore.rules`. **If none exists the step prints `SKIP` and passes.** The
 rules are expected from the Security Bot's branch `security/firestore-rules`.
