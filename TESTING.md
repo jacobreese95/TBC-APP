@@ -90,7 +90,10 @@ original `tests/rules/rules.test.cjs`) pick the emulator the same way, via
    alternate port or from a `--config` file;
 2. `RULES_EMULATOR_PORT` (port only);
 3. `FIRESTORE_EMULATOR_PORT` (legacy, set by `scripts/test-rules.mjs`);
-4. `emulators.firestore` in `firebase.json`.
+
+If none of these is set, `emulator-target.cjs` throws an error instead of falling back
+to `emulators.firestore` in `firebase.json` (8185), so a suite run directly (outside
+`emulators:exec`) cannot silently talk to another emulator on a shared machine.
 
 Run on an alternate port (starts the emulator on that port too):
 
@@ -106,7 +109,20 @@ RULES_EMULATOR_PORT=8297 ../../node_modules/.bin/firebase emulators:exec \
 
 For a `--config` file, copy `firebase.json` and change `emulators.firestore.port`.
 `npm run test:rules -- --config <file>` passes extra arguments to `emulators:exec`.
-CI sets none of these, so it still uses port 8185 from `firebase.json`.
+
+`RULES_EMULATOR_PORT` and `-- --config <file>` cannot be combined: the passed-through
+`--config` replaces the config `scripts/test-rules.mjs` builds, so the env port would be
+ignored. `npm run test:rules` rejects that combination with an error. Use one or the other.
+
+`RULES_EMULATOR_PORT` must be an integer from 1 to 65535. `0`, non-integers and
+out-of-range values stop `npm run test:rules` with an error instead of falling back to 8185.
+
+The script logs the Firestore emulator port it will actually use and where it came from
+(`RULES_EMULATOR_PORT`, `firebase.json`, or the passed-through `--config` file).
+
+**On shared machines, set `RULES_EMULATOR_PORT`** to a free port (for example
+`RULES_EMULATOR_PORT=8397 npm run test:rules`), because 8185 may already be taken by
+another task's emulator. CI sets none of these, so it still uses port 8185 from `firebase.json`.
 
 The rules file is looked up in this order: `$FIRESTORE_RULES`, `firestore.rules`,
 `TBC-APP/firestore.rules`. **If none exists the step prints `SKIP` and passes.** The
