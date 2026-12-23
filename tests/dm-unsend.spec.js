@@ -198,6 +198,15 @@ async function checkPopover(page, id, width) {
   expect(g.follows).toBe(true);
   // dark surface (#1e222b), not white
   expect(g.bg).toBe("rgb(30, 34, 43)");
+  // #58 sticky header bar: the popover must sit fully below the header, not under it.
+  const hb = await page.evaluate((mid) => {
+    const h = document.querySelector("body > header").getBoundingClientRect();
+    const m = document.querySelector('.dm-messages .dm-msg-below[data-for="' + mid + '"] .dm-msg-menu').getBoundingClientRect();
+    const hit = document.elementFromPoint(m.left + m.width / 2, m.top + m.height / 2);
+    return { headerBottom: h.bottom, top: m.top, visible: !!(hit && hit.closest(".dm-msg-menu")) };
+  }, id);
+  expect(hb.top, "popover is below the sticky header bar").toBeGreaterThanOrEqual(hb.headerBottom - 0.5);
+  expect(hb.visible, "popover is not covered by another element").toBe(true);
 }
 
 async function openThread(page) {
@@ -360,6 +369,20 @@ for (const width of [390, 1280]) {
       await expect(below(page, "m4").locator(".dm-msg-confirm")).toBeVisible();
       const c = await below(page, "m4").locator(".dm-msg-confirm").boundingBox();
       expect(c.y + c.height).toBeLessThanOrEqual(composer.y + 1);
+    });
+  });
+}
+
+for (const width of [390, 1280]) {
+  test.describe("DM unsend popover and the sticky header @ " + width + "px", () => {
+    test.use({ viewport: { width, height: width === 390 ? 844 : 800 } });
+    test("popover on a message near the top stays below the header bar", async ({ page }) => {
+      await stubFirebase(page);
+      await openThread(page);
+      await page.evaluate(() => { document.getElementById("dm-messages").scrollTop = 0; window.scrollTo(0, 0); });
+      await own(page, "m2").locator(".dm-msg-more").click();
+      await checkPopover(page, "m2", width);
+      await shot(page, "top-message-menu-v2", width);
     });
   });
 }
