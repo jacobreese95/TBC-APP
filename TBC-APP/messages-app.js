@@ -205,7 +205,7 @@
     var box = $('dm-picker-list');
     box.textContent = '';
     // Only leaders and admins can receive direct messages.
-    var list = directory.filter(function (p) { return p.uid !== myUid && C.canUseDMs(p) && (!q || p.name.toLowerCase().indexOf(q) !== -1); });
+    var list = directory.filter(function (p) { return p.uid !== myUid && C.canReceiveDM(p) && (!q || p.name.toLowerCase().indexOf(q) !== -1); });
     if (!list.length) { var e = document.createElement('p'); e.className = 'dm-empty'; e.textContent = 'No leaders or admins found.'; box.appendChild(e); return; }
     list.forEach(function (p) {
       var btn = document.createElement('button');

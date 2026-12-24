@@ -60,7 +60,7 @@
       snap.forEach(function (doc) {
         var d = doc.data() || {};
         if (d.approved === false) return;
-        list.push({ uid: doc.id, name: d.name || d.email || 'Member', photoURL: d.photoURL || '', ministries: d.ministries || [], role: d.role || 'member', leaderOf: Array.isArray(d.leaderOf) ? d.leaderOf : [] });
+        list.push({ uid: doc.id, name: d.name || d.email || 'Member', photoURL: d.photoURL || '', ministries: d.ministries || [], role: d.role || 'member', isBot: d.isBot === true, leaderOf: Array.isArray(d.leaderOf) ? d.leaderOf : [] });
       });
       list.sort(function (a, b) { return a.name.localeCompare(b.name); });
       dirCache = list;
@@ -532,6 +532,16 @@
   // Same notion of "leader" as the admin screen and firestore.rules: an approved user whose
   // leaderOf lists at least one group (leadership is per group). Admins: role 'admin'.
   // Used for the signed-in profile and for directory entries (both carry role + leaderOf).
+  // Accounts that are not people and must never be offered as a DM recipient (client-side only).
+  var NON_PERSON_UIDS = ['qyV4VdYfi7YeZCttirdxrLEMFNr1']; // Soul Map Research Bot
+  function isNonPerson(p) {
+    return !!p && (NON_PERSON_UIDS.indexOf(p.uid) !== -1 || p.isBot === true);
+  }
+  // Directory entry that may be offered as a DM recipient: a leader or admin who is a person.
+  function canReceiveDM(p) {
+    return canUseDMs(p) && !isNonPerson(p);
+  }
+
   function canUseDMs(p) {
     if (!p) return false;
     if (p.role === 'admin') return p.approved !== false;
@@ -755,6 +765,8 @@
     summarizeConversations: summarizeConversations,
     notifyPush: notifyPush,
     canUseDMs: canUseDMs,
+    canReceiveDM: canReceiveDM,
+    NON_PERSON_UIDS: NON_PERSON_UIDS.slice(),
     sortMsgs: sortMsgs
   };
 
