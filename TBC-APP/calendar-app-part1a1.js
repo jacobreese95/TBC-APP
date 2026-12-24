@@ -103,8 +103,14 @@ if(ministry!=='Whole Church'&&!(isAdmin||userMinistries.includes(ministry)))retu
 const btn=document.createElement('button');
 btn.type='button';
 btn.className='option-tile'+(selectedFilters.has(ministry)?' active':'');
+// ux/calendar-controls-a11y: tell screen readers whether this ministry filter is on.
+btn.setAttribute('aria-pressed',selectedFilters.has(ministry)?'true':'false');
+btn.setAttribute('data-ministry',ministry);
 btn.innerHTML='<span class="tile-icon" aria-hidden="true">'+(ministryIcons[ministry]||'📅')+'</span><span class="tile-label">'+ministry+'</span>';
-btn.onclick=()=>{if(selectedFilters.has(ministry))selectedFilters.delete(ministry);else selectedFilters.add(ministry);if(selectedFilters.size===0)selectedFilters.add('Whole Church');renderFilterBar(userMinistries,isAdmin);renderCalendar()};
+btn.onclick=()=>{if(selectedFilters.has(ministry))selectedFilters.delete(ministry);else selectedFilters.add(ministry);if(selectedFilters.size===0)selectedFilters.add('Whole Church');const hadFocus=document.activeElement===btn;renderFilterBar(userMinistries,isAdmin);renderCalendar();
+// The filter bar is rebuilt on every toggle, which dropped keyboard focus to <body>. Put it back on the same filter.
+if(hadFocus){const again=[].slice.call(container.querySelectorAll('.option-tile')).find(function(b){return b.getAttribute('data-ministry')===ministry;});if(again)again.focus({preventScroll:true});}};
+
 container.appendChild(btn);
 });
 }
